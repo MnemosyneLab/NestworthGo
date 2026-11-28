@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 
 	"github.com/waltwang/nestworth-go/internal/application"
 	"github.com/waltwang/nestworth-go/internal/domain"
@@ -128,9 +130,35 @@ func TestReconciliationJournalPagesAndReceiptBackMatchWails(t *testing.T) {
 	h.click("Tasks & checks", false)
 	settle()
 	click("Reconciliation")
-	h.router.Source().Execute(key.FocusCmd{Tag: c.sessionButtons[session.ID]})
+	// The inline account picker can put the completed history below the
+	// viewport. Reveal this partial session so its keyboard target exists.
+	tab := semanticBounds(t, &h.router, "Reconciliation", false)
+	revealed := false
+	var lastPartialBounds image.Rectangle
+	for range 20 {
+		if row := findPageLabel(&h.router, "Partially completed"); row != nil {
+			lastPartialBounds = row.Desc.Bounds
+			if row.Desc.Bounds.Min.Y >= tab.Max.Y && row.Desc.Bounds.Min.Y <= h.size.Y-24 {
+				revealed = true
+				break
+			}
+		}
+		h.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse,
+			Position: f32.Pt(float32(h.size.X*3/4), float32(h.size.Y*3/4)), Scroll: f32.Pt(0, 144)})
+		h.frame()
+	}
+	if !revealed {
+		t.Fatalf("could not reveal the partial session in completed history: row=%v tab=%v, list=%+v", lastPartialBounds, tab, tasks.list.Position)
+	}
+	sessionButton := c.sessionButtons[session.ID]
+	h.router.Source().Execute(key.FocusCmd{Tag: sessionButton})
+	h.frame()
+	h.focused(sessionButton)
 	h.press(key.NameReturn)
 	settle()
+	if c.session == nil || c.session.ID != session.ID {
+		t.Fatal("keyboard activation did not open the selected reconciliation session")
+	}
 	if !reflect.DeepEqual(wantLinks, c.links) || !c.changesFailed {
 		t.Fatal("a recent journal failure suppressed the working session or linked evidence")
 	}
