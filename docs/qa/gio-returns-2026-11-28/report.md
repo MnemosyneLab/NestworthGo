@@ -57,3 +57,26 @@ git diff --check
 - `TestPortfolioMyHoldingsGroupedAmountsAndCompactNavigation`
 
 最终源码提交通过 23 项收益相关定向回归，以及本地化、UI 与无障碍包。云端工作流按分支公开的 commit SHA 查阅。原生检查使用键盘与 macOS AX 树，VoiceOver 朗读、完整收益序列逐行穷举、所有筛选排列和大数据性能未测。
+
+## 2026-11-29 草稿 #305 补验
+
+本轮固定 Mac QA 包的实际运行提交分别为 Wails `b552df1a29efc7e454de5b6d7eaa9f91f0095b1d` 和 Gio `9c3d29067002e0899fbe7be214809fb7dc1ccd8b`。Gio 包从干净提交构建，校验签名、内嵌 SHA、固定 Bundle ID 和原安装路径后启动。两个窗口使用各自的合成账本副本，简体中文、Asia/Singapore。证据提交仅追加报告和未裁切的原图。
+
+| 窗口 | Wails 原图 | Gio 原图 |
+| --- | --- | --- |
+| 1280×800 浅色 | [日历](screenshots/pr305-wails-1280-light-calendar.jpg) · [趋势](screenshots/pr305-wails-1280-light-trend.jpg) · [贡献](screenshots/pr305-wails-1280-light-contribution.jpg) | [日历](screenshots/pr305-gio-1280-light-calendar.jpg) · [趋势](screenshots/pr305-gio-1280-light-trend.jpg) · [贡献](screenshots/pr305-gio-1280-light-contribution.jpg) |
+| 900×600 深色 | [日历](screenshots/pr305-wails-900-dark-calendar.jpg) · [趋势](screenshots/pr305-wails-900-dark-trend.jpg) · [贡献](screenshots/pr305-wails-900-dark-contribution.jpg) | [日历](screenshots/pr305-gio-900-dark-calendar.jpg) · [趋势](screenshots/pr305-gio-900-dark-trend.jpg) · [贡献](screenshots/pr305-gio-900-dark-contribution.jpg) |
+
+- **文案与范围**。日期快捷项和周期按钮使用 Wails 的称呼，包括「1 天」「最近 1 周」「全部历史」和「上一周期」。贡献使用「分组方式」「按投资标的」「按资产类别」与「贡献金额从高到低」等文案。现金保留货币提示，例如「现金 · AUD」，并统一账务记录提示。股票和 ETF 保留可读名称。两端 11 月 1–28 日为 +US$174.94 和 +0.44%，28/28 天可计算。
+- **趋势**。收益页启用浅色面积，并在 24 个及以上观测值时隐藏连续序列的普通点。短序列、孤立点、估算点、悬停和键盘选中仍保留点标记。1280 浅色用 Tab 聚焦图表后，方向键读出 11 月 2 日 +US$13.33。900 深色验证每日 Modified Dietz 与串联期间收益率仍分别说明。Gio 保留紧凑日期刻度及独立的刻度密度。[Wails 绘图区](screenshots/pr305-wails-1280-light-trend-chart.jpg) · [Gio 绘图区](screenshots/pr305-gio-1280-light-trend-chart.jpg) · [Wails 深色绘图区](screenshots/pr305-wails-900-dark-trend-chart.jpg) · [Gio 深色绘图区](screenshots/pr305-gio-900-dark-trend-chart.jpg) · [Gio 方向键选中](screenshots/pr305-gio-1280-light-trend-selected.jpg) · [Gio 每日收益率](screenshots/pr305-gio-900-dark-trend-daily.jpg)
+- **贡献排行与账务**。右侧金额按原始十进制金额的正负着色。1280 浅色的短标签留位缩小，原图中 AAPL 柱起点约在 x807，Wails 约在 x744。长中文标签需要时保留原宽度，窄窗沿用原布局。现金类别在两端均为 −US$31.43 / −0.09%，含三个账户。两端进入 11 月 1–28 日的账务记录，Gio 显示已加载 4 条。本轮两端均抽查首屏手续费和股息，Gio 返回后恢复分组、滚动位置和原现金行焦点。[Wails 宽窗排行](screenshots/pr305-wails-1280-light-ranking.jpg) · [Gio 宽窗排行](screenshots/pr305-gio-1280-light-ranking.jpg) · [Wails 资产类别](screenshots/pr305-wails-900-dark-cash-ranking.jpg) · [Gio 资产类别](screenshots/pr305-gio-900-dark-cash-ranking.jpg) · [Wails 现金拆解](screenshots/pr305-wails-900-dark-cash-detail.jpg) · [Gio 现金拆解](screenshots/pr305-gio-900-dark-cash-detail.jpg) · [Wails 账务记录](screenshots/pr305-wails-900-dark-cash-ledger.jpg) · [Gio 账务记录](screenshots/pr305-gio-900-dark-cash-ledger.jpg) · [Gio 原现金行回焦](screenshots/pr305-gio-900-dark-cash-back.jpg)
+- **缺 FX 与缺估值**。11 月 2–3 日原币仍显示 +CN¥7.00 / +7%（2/2），月历回退至 USD，10 月 26 日详情金额和收益率都不可用。恢复组合默认范围后，11 月 1 日的趋势线留出断点，表格和同日日详情均显示暂无估值。相邻的 11 月 2 日在趋势读数中仍为 +US$0.70。[原币与网格回退](screenshots/pr305-gio-adverse-900-dark-summary.jpg) · [10 月 26 日详情](screenshots/pr305-gio-adverse-900-dark-day.jpg) · [趋势断点](screenshots/pr305-gio-adverse-900-dark-trend-gap.jpg) · [表格缺值](screenshots/pr305-gio-adverse-900-dark-trend-gap-table.jpg) · [11 月 1 日详情](screenshots/pr305-gio-adverse-900-dark-trend-gap-day.jpg)
+
+最终运行提交通过 Mac 上 19 项 Gio 桌面定向测试、29 项共享收益定向测试及本地化、图表和无障碍包。五份本轮运行副本的 21 张主要数据表与各自的源账本逐行一致。现有跨页和缺 FX 回归保持通过。
+
+```sh
+sh experiments/gio/preview-macos.sh --build-only
+go -C experiments/gio test -p 4 -mod=readonly -count=1 ./internal/desktop -run '^(TestReturn|TestContribution|TestStage6Paired.*(Contribution|Return|Analysis)|TestPagesNameTheirResponsiveThresholds)'
+go -C experiments/gio test -p 4 -mod=readonly -count=1 ./internal/i18n ./internal/ui/charts ./internal/accessibility
+go test -p 4 -mod=readonly -count=1 ./internal/application -run '^(TestReturn|TestContribution)'
+```
