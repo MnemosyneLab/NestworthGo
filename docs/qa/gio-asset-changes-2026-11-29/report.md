@@ -67,3 +67,35 @@
 - 本机 macOS 在 `24b58838` 通过 Gio 资产变动定向用例、图表／本地化／辅助功能支持包及共享应用趋势回归。命令以 `go -C experiments/gio test -mod=readonly -count=1` 运行对应的 `./internal/desktop`、`./internal/ui/charts`、`./internal/i18n`、`./internal/accessibility`，另运行 `go test -count=1 ./internal/application -run 'TestAssetTrend'`。
 - 本机完整 Gio 命令 `go -C experiments/gio test -mod=readonly -count=1 ./...` 有两项失败。独立干净的 `1b548bc4` 用相同主机和测试复现 `TestMacThemeMixedScriptFontFallback` 及 `TestPortfolioMyHoldingsGroupedAmountsAndCompactNavigation`，坐标和字体断言相同。资产变动定向检查通过。
 - 两端退出后复查 15 份已运行的合成复制品。使用 SQLite 只读连接（有 WAL 时读入 WAL）比对 34 张权威表的排序行数和 SHA-256，活动、持仓、余额、报价、汇率等均无差异。差异只出现在派生日估值快照及其明细。复现用 `python3 fixtures/readback.py STAGE KIND PROFILE...`，输出保存在本机任务目录的 `native-readback/`。
+
+## 2026-11-29 筛选与紧凑布局补验
+
+草稿 #306 的源分支从 `b1f3be449a3216b95ec7c70d356fe1af7c19a6a3` 继续。Mac mini 使用上面两个固定 QA 包和新的合成账本副本。Wails 对照仍为 `1b548bc47cd26b5ec98ef0148ba963650b5d5a2c`，Gio 首轮布局和流程验证为 `ff6996d68f5000db287a226156f2cc5af63d640d`，最终舍入弹层和布局复测为 `ca5aac3f9c829876a1e2c2d0806540b06e6d728d`。每次启动核对签名、包名和 Bundle ID、干净的二进制源码 SHA、数据库及设置路径和合成家庭标记。编译与运行分开。
+
+- 资产变动和收益分析复用同一套筛选工具栏和金额舍入说明。资产变动首行是范围、起止日期、恢复默认值和说明入口，再下方为日期快捷项及一行可折叠摘要。关闭现金后收起仍显示「基础货币（USD） · 不含现金」。资产变动保留可搜索的账户和标的范围。
+- 两个尺寸的趋势图卡标题行容纳「粒度」与「指标」，图区上方显示实际范围。1280 浅色趋势摘要为四列，900 深色为两行两列。两端均为 +US$1,164.99 / +3.03%，公式说明和金额不变。分类选择框贴近说明，空态保留标题和下一步。归因说明放在图上，原生 AX 读回一条说明。
+- 两页原生实走 Tab 到舍入、Return 打开、AX 读出舍入正文、Escape 回到图标。Gio 的弹层有可聚焦的「关闭」，Wails 弹层布局沿用自身实现。900 深色窗折叠及展开时，资产变动弹层均位于筛选区下方，日期导航和筛选保持可见。弹层打开时可能临时盖住摘要右侧，Escape 可退回说明按钮。收益分析沿用原位置。趋势粒度选择后回原控件，价格归因进入收益分析后回原价格行，窄窗分类从账务入口 Escape 后回 AAPL 行。重新打开并进入 11/12 08:00 的精确股息回执，返回仍显示同一日期、账户和标的的一条账务，焦点回原账务行，再返回到 AAPL 行。
+- 复跑独立空账本的粒度、空态和分类。缺值账本中 2/3 仍绘制 +32%，1/3 无图点并读出覆盖原因。完整样本首周表键仍为 10/26，图点和行情日仍为 11/1，US$38,422.66。财务计算、自然周/月主键、证据日和缺值判定沿用上一轮。
+
+| 原生场景 | Wails 未裁切原图 | Gio 未裁切原图 |
+| --- | --- | --- |
+| 1280×800 浅色三个页签 | [趋势](screenshots/compact-wails-1280-light-trend.jpg) · [归因](screenshots/compact-wails-1280-light-driver-chart.jpg) · [分类](screenshots/compact-wails-1280-light-categories.jpg) | [趋势](screenshots/compact-final-gio-1280-light-trend.jpg) · [归因](screenshots/compact-final-gio-1280-light-driver-chart.jpg) · [分类](screenshots/compact-final-gio-1280-light-categories.jpg) |
+| 900×600 深色三个页签 | [趋势](screenshots/compact-wails-900-dark-trend.jpg) · [归因](screenshots/compact-wails-900-dark-driver-chart.jpg) · [分类](screenshots/compact-wails-900-dark-categories.jpg) | [趋势](screenshots/compact-final-gio-900-dark-trend.jpg) · [归因](screenshots/compact-final-gio-900-dark-driver-chart.jpg) · [分类](screenshots/compact-final-gio-900-dark-categories.jpg) |
+| 900×600 资产变动舍入、避让和回焦 | [打开](screenshots/compact-wails-900-dark-asset-rounding.jpg) · [Escape](screenshots/compact-wails-900-dark-asset-rounding-escape.jpg) | [折叠筛选](screenshots/compact-final-gio-900-dark-asset-rounding.jpg) · [展开筛选](screenshots/compact-final-gio-900-dark-asset-expanded-rounding.jpg) · [Escape](screenshots/compact-final-gio-900-dark-asset-rounding-escape.jpg) |
+| 900×600 收益分析舍入 | [打开](screenshots/compact-wails-900-dark-returns-rounding.jpg) | [打开](screenshots/compact-final-gio-900-dark-returns-rounding.jpg) · [Escape](screenshots/compact-final-gio-900-dark-returns-rounding-escape.jpg) |
+| 900×600 现金摘要 | [不含现金](screenshots/compact-wails-900-dark-cash-collapsed.jpg) | [不含现金](screenshots/compact-final-gio-900-dark-cash-collapsed.jpg) |
+| Gio 流程回读 | 参见上轮配对 | [自然周](screenshots/compact-gio-1280-light-week.jpg) · [归因返回](screenshots/compact-gio-1280-light-price-back.jpg) · [股息原行焦点](screenshots/compact-gio-900-dark-aapl-ledger-back.jpg) |
+| Gio 账本边界 | 参见上轮配对 | [空态换周](screenshots/compact-gio-900-dark-empty-week.jpg) · [2/3 周](screenshots/compact-gio-1280-light-coverage-2of3.jpg) · [1/3 周](screenshots/compact-gio-1280-light-coverage-1of3.jpg) |
+
+布局保留 Gio 的原生标题栏、字体和图表轴，关闭控件保留键盘焦点。补验原图与 AX 回读存于本机 `/private/tmp/nestworth-299-native.YWrFAF/asset-changes/compact-raw/`。本轮覆盖简中、AX 和真实键盘操作，错误及加载切换由定向夹具重现。未重跑 VoiceOver、多语言原生矩阵或线上故障场景。
+
+补验共比对 8 份已运行的隔离账本及各自基线。SQLite 只读验收覆盖 34 张权威表，全部相同。派生估值快照另计。原生只读比对命令为 `python3 fixtures/readback.py compact complete wails-1280-light wails-900-dark gio-1280-light gio-900-dark`，空态、缺值与 `compact-final` 使用各自配置。
+
+Mac 在最终 Gio 运行源码上通过 32 项桌面定向用例，以及图表、本地化、辅助功能和默认弹层位置回归。共享 Go 服务的 6 项资产趋势回归通过。命令如下。
+
+```sh
+go -C experiments/gio test -mod=readonly -count=1 ./internal/desktop -run 'Test(Asset|Stage6Paired|ReturnAnalysis|ReturnTrendChart|ReturnCalendarUsesEffectiveGridBasisForUnavailableDay|AnalysisDateShortcutsMatchCivilRanges|HistoryFiltersAndDetailsMatchWailsAndPreserveVisits|HistoryBackAndForwardIgnoreAnObsoleteDetail)'
+go -C experiments/gio test -mod=readonly -count=1 ./internal/ui/charts ./internal/i18n ./internal/accessibility
+go -C experiments/gio test -mod=readonly -count=1 ./internal/ui -run '^TestPopoverPlacement'
+go test -count=1 ./internal/application -run TestAssetTrend
+```
