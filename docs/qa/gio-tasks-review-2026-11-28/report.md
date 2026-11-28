@@ -2,7 +2,7 @@
 
 ## 环境与证据
 
-2026-11-28，在 Apple Silicon Mac mini（macOS 27.2，SDK 27.2）上以简体中文实测。Wails 对照包为 `443e13385293a85e716a9f6b0943b5c087986d2e`，Gio 最终原生包为 `04647c2ef008a4b19dbf755c22fe36b86cbd0289`。两包均在干净源码上构建并验证签名和内嵌 Git 版本。应用使用固定身份 `com.nestworth.dev` 和 `com.nestworth.gio`，各次启动均校验隔离数据库与设置路径及合成家庭标记。会话和草稿的写入对比在两端独立副本上复现。Gio 首次端到端写入于 `67453156758ecf03eb818365b867ad1b1583eb26`，最终包重跑投资确认和刷新，重新打开并读回账户会话。原图保留 macOS 截图的像素，Wails 窗口内容因边框在 Retina 截图中少 2 像素。
+2026-11-28，在 Apple Silicon Mac mini（macOS 27.2，SDK 27.2）上以简体中文实测。Wails 对照包为 `443e13385293a85e716a9f6b0943b5c087986d2e`，首轮 Gio 原生包为 `04647c2ef008a4b19dbf755c22fe36b86cbd0289`。两包均在干净源码上构建并验证签名和内嵌 Git 版本。应用使用固定身份 `com.nestworth.dev` 和 `com.nestworth.gio`，各次启动均校验隔离数据库与设置路径及合成家庭标记。会话和草稿的写入对比在两端独立副本上复现。Gio 首次端到端写入于 `67453156758ecf03eb818365b867ad1b1583eb26`，最终包重跑投资确认和刷新，重新打开并读回账户会话。原图保留 macOS 截图的像素，Wails 窗口内容因边框在 Retina 截图中少 2 像素。
 
 | 窗口与主题 | Wails | Gio |
 | --- | --- | --- |
@@ -27,18 +27,31 @@
 - 两端读到 3 项待处理、1 项近期安排、1 项到账待核实、1 项预留异常。Sydney Reserve Account 的两笔原币预留为 AUD 12,500.00 和 AUD 515.00，合计 AUD 13,015.00，缺口 AUD 12,515.00，本位币换算缺值。最终包实测页面只有一个刷新动作。打开原来源后，关闭侧栏并返回，Gio 恢复焦点至「检查预留」。[Wails 预留](screenshots/native-wails-upcoming-reservations.jpg) · [Gio 近期事项](screenshots/final-gio-upcoming.jpg) · [Gio 同一来源](screenshots/native-gio-upcoming-reservation-target.jpg)
 - 到期的 Due Deposit 已过预计到账日 7 天，估计净到账 USD 606.25。Gio 打开同一产品到账草稿，读取返还本金 USD 600，返回后焦点回原按钮。近期安排 Winter Deposit 的 12 月 20 日到期动作打开条款。扩充账本显示 11 月 22 日起可申请的 Synthetic locked product，打开该产品条款。两套账本六个原始和运行副本以 WAL 感知的只读连接校验，现金、持仓、预留、产品及回执均无写入。[Wails 到账草稿](screenshots/native-wails-upcoming-due-target.jpg) · [Gio 到账草稿](screenshots/native-gio-upcoming-due-target.jpg) · [Gio 近期安排](screenshots/native-gio-upcoming-scheduled.jpg) · [Wails 可申请产品](screenshots/native-wails-upcoming-eligible-expanded.jpg) · [Gio 可申请产品](screenshots/native-gio-upcoming-eligible.jpg)
 
+## PR #304 补验
+
+本轮仍用 macOS 27.2 / arm64 和两个固定 QA 包。Wails 对照源码为 `443e1338`，首次 Gio 业务复验为 `998500bd`，后续 Gio 原生包为 `799972b2103465aba41d90b7974d1f2dce81a0be`。各流程从相同的合成源账本独立复制。两端的规则和忽略在 1280×800 浅色窗口验证，复选框另外在 900×600 验证。
+
+| 流程 | 原生操作和读回 | 成对原图 |
+| --- | --- | --- |
+| 新建和旧规则编辑 | 修改旧规则草稿后 Escape，重开读回 USD 100.12。改成 100.13 并预览，11 月 21–27 日命中 4 天、未命中 1 天、未知 2 天。保存后重开仍读到嵌套全部／任一、原两项标的、EUR 20.06 与当日换汇、滚动 3／7 和 America/New_York。SQLite 确认只改变一个阈值，行修订 2→3、条件版本 1→2。两端新建规则的规范化规格一致，行修订和条件版本均为 1。Gio 空名称保存留在草稿并指出必填字段。 | [Wails 旧规则](screenshots/pr304-wails-old-rule-saved.jpg) · [Gio 旧规则](screenshots/pr304-gio-old-rule-saved.jpg) · [Wails 预览](screenshots/pr304-wails-old-rule-preview.jpg) · [Gio 预览](screenshots/pr304-gio-old-rule-preview.jpg) · [Wails 新建](screenshots/pr304-wails-new-rule.jpg) · [Gio 新建](screenshots/pr304-gio-new-rule.jpg) · [Gio 校验拦截](screenshots/pr304-gio-new-rule-invalid.jpg) |
+| 归档 | 两端确认框默认聚焦取消，Esc 或取消后目标规则仍可操作。再次归档后规则从可编辑列表移出。Gio 自动重新发布，原 AAPL 提醒从历史读回「规则归档」，保留条件版本 1 和触发事件，另新增一条归档结束事件。SQLite 确认同一规则行修订 1→2、条件版本保持为 1。 | [Wails 确认](screenshots/pr304-wails-archive-confirm.jpg) · [Gio 确认](screenshots/pr304-gio-archive-confirm.jpg) · [Wails 历史](screenshots/pr304-wails-archive-history-after-reopen.jpg) · [Gio 历史](screenshots/pr304-gio-archive-history.jpg) · [Gio 事件](screenshots/pr304-gio-archive-events.jpg) |
+| 从提醒行忽略和恢复 | AAPL 有两条待关注提醒。两端分别提交 7 天、30 天、指定日期与永久忽略，并从忽略名单恢复各次操作。恢复日依次为 12 月 5 日、12 月 28 日与 11 月 30 日，永久选项覆盖同标的所有当前及未来规则。日期必须晚于 Asia/Singapore 的今天。Gio 取消日期和永久确认后均回到原行操作。只读回执核对每端恰有 4 次写入、4 次恢复，原 ETF 忽略仍存在。 | [Wails 菜单](screenshots/pr304-wails-ignore-menu.jpg) · [Gio 菜单](screenshots/pr304-gio-ignore-menu.jpg) · [Wails 日期](screenshots/pr304-wails-ignore-date-selected.jpg) · [Gio 日期](screenshots/pr304-gio-ignore-date-selected.jpg) · [Wails 永久确认](screenshots/pr304-wails-ignore-permanent-cancel.jpg) · [Gio 永久确认](screenshots/pr304-gio-ignore-permanent-cancel.jpg) · [Wails 恢复日](screenshots/pr304-wails-ignore-seven-readback.jpg) · [Gio 恢复日](screenshots/pr304-gio-ignore-seven-readback.jpg) |
+| 核对复选框 | 四项待核对的 Harbor Brokerage 会话里，打开整户确认与部分完成后直接聚焦相应复选框。macOS AX 树读到名称、复选框角色及勾选值，Space 往返切换。Escape 回到各自按钮。重开仍为未勾选。SQLite 逐条核对会话、账户、检查项、回执和账务活动，取消前后内容一致。 | [Wails 整户](screenshots/pr304-wails-narrow-ax-whole.jpg) · [Gio 整户](screenshots/pr304-gio-narrow-ax-whole.jpg) · [Wails 部分完成](screenshots/pr304-wails-narrow-ax-finish.jpg) · [Gio 部分完成](screenshots/pr304-gio-narrow-ax-finish.jpg) |
+
+Go 回归另覆盖规则及忽略响应丢失后复用同一命令、并发旧修订拒绝写入、日界线过后的日期拒绝与可继续编辑、快速忽略结束时保留已移开的焦点、归档后自动读回历史，以及长窗体复选框入视口。账务活动、影响明细、持仓与核对关联变动在所有配对只读对照中一致。
+
 ## 回归命令
 
 以下为 Mac 上运行的定向 Go 测试和本地化测试。包括同一请求在丢失回执后重试、并发更新拒绝旧修订、历史分页独立重试和返回焦点。窄窗历史测试先通过实际滚动露出目标会话，再用键盘打开并保留原断言。
 
 ```sh
-go -C experiments/gio test -p 4 -mod=readonly -count=1 -timeout=2m ./internal/desktop -run '^(TestTask|TestUpcoming|TestCreateMixedReconciliation|TestTermDepositTasks|TestReconciliation|TestHoldingReconciliation)'
-go -C experiments/gio test -p 4 -mod=readonly -count=1 ./internal/i18n
+go -C experiments/gio test -p 4 -mod=readonly -count=1 -timeout=2m ./internal/desktop -run '^(TestTask|TestUpcoming|TestCreateMixedReconciliation|TestTermDepositTasks|TestReconciliation|TestHoldingReconciliation|TestHoldingCheck|TestConfirmHoldingAccount|TestReviewRuleEditor)'
+go -C experiments/gio test -p 4 -mod=readonly -count=1 ./internal/i18n ./internal/accessibility
 git diff --check
 ```
 
-## 仍有差异
+## 验收范围
 
-Gio 规则页可读条件与暂停或启用，仍缺规则树的原生新建、编辑、归档，以及提醒行就地设定忽略。复核刷新保留显式触发。Gio 到账和条款入口使用已有的定向页面，预留使用已有资金侧栏，原生已验证返回范围和焦点。账户核对的整组和部分完成复选框可用鼠标勾选，在本轮 macOS AX 树中只看到对应文本。
+Gio 首次打开投资复核时保留显式刷新。规则写入成功后会自动刷新提醒和历史。Gio 规则编辑取消后返回规则列表并恢复原编辑按钮焦点。近期事项继续使用定向产品页和预留侧栏。无障碍使用 macOS AX 树读取复选框角色和状态，并以原生键盘交互复现。VoiceOver 朗读未单独验证。
 
 截图中出现的账户、证券、产品和预留名称均取自隔离合成样本。
