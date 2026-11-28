@@ -55,15 +55,14 @@ func (p *returnAnalysisPage) layout(gtx layout.Context, view ui.View) layout.Dim
 			}),
 		)
 	}
-	origin := p.refs.origin
 	width := gtx.Constraints.Max.X
 	gtx.Constraints.Min.Y = 0
 	offset := tabs(gtx).Size.Y + gtx.Dp(12)
 	filter := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
 		now := p.clock()
 		effective := p.periodQuery(p.month, now)
-		style := returnFilterLayout{baseCurrency: p.refs.baseCurrency, compact: p.tab == returnContributionTab}
-		return p.filters.layoutFilters(gtx, view, p.refs.analysisReferences, origin, now, effective, &style, p.changeFilters)
+		style := returnFilterLayout{compact: p.tab == returnContributionTab}
+		return p.filters.layoutFilters(gtx, view, p.refs, now, effective, &style, p.changeFilters)
 	})
 	offset += filter.Size.Y + gtx.Dp(12)
 	layoutBody := p.layoutCalendar

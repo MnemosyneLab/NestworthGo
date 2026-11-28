@@ -43,6 +43,7 @@ func (p *assetChangesPage) categoryButton(gtx layout.Context, view ui.View, row 
 	if button.Clicked(gtx) {
 		p.categoryDetail = &assetCategorySheet{analysisSheet: newAnalysisSheet(), row: row,
 			query: p.current.query, kind: p.categoryType(), trigger: button}
+		p.categoryDetail.modal = true
 		p.readCategoryDetail(p.categoryDetail)
 		gtx.Execute(op.InvalidateCmd{})
 	}
@@ -78,7 +79,14 @@ func (p *assetChangesPage) closeCategoryDetail(sheet *assetCategorySheet) {
 
 func (p *assetChangesPage) layoutCategorySheet(gtx layout.Context, view ui.View) {
 	sheet := p.categoryDetail
-	if sheet.dismissed(gtx) {
+	var focusedLink []event.Tag
+	for i := range sheet.links {
+		if gtx.Focused(&sheet.links[i]) {
+			focusedLink = append(focusedLink, &sheet.links[i])
+			break
+		}
+	}
+	if sheet.dismissed(gtx, focusedLink...) {
 		p.closeCategoryDetail(sheet)
 		gtx.Execute(op.InvalidateCmd{})
 		return
@@ -99,12 +107,9 @@ func (p *assetChangesPage) layoutCategorySheet(gtx layout.Context, view ui.View)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	title := p.categoryName(view.Language, sheet.row.Key, sheet.row.AccountID, sheet.row.InstrumentID)
-	sheet.layout(gtx, view, title, func(gtx layout.Context) layout.Dimensions {
-		rows := p.categoryDetails(view, sheet)
-		return view.List(&sheet.list).Layout(gtx, len(rows), func(gtx layout.Context, index int) layout.Dimensions {
-			return (layout.Inset{Bottom: 8}).Layout(gtx, rows[index])
-		})
-	}, i18n.NoMessage)
+	sheet.layoutPanel(gtx, view, title, func(gtx layout.Context, view ui.View) layout.Dimensions {
+		return assetDetailList(gtx, view, &sheet.list, title, p.categoryDetails(view, sheet))
+	}, nil, true)
 }
 
 func (p *assetChangesPage) categoryDetails(view ui.View, sheet *assetCategorySheet) []layout.Widget {
@@ -119,18 +124,17 @@ func (p *assetChangesPage) categoryDetails(view ui.View, sheet *assetCategoryShe
 	}
 
 	data := sheet.value
-	rows = append(rows, view.Body(ui.TextLabel, l.Text(i18n.AssetCategoryTotal)+" · "+assetSignedMoney(view, sheet.row.Amount), view.Colors.Ink))
-	if data.ValuationForced != nil {
-		rows = append(rows, view.Message(l.Text(i18n.AnalysisBaseFallback), view.Colors.SecondaryInk))
+	if data == nil {
+		return append(rows, view.Message(l.Text(i18n.AssetCategoryNoRecords), view.Colors.SecondaryInk))
 	}
-	if data.Status == domain.CompletenessPartial {
-		rows = append(rows, view.Message(l.Text(i18n.OverviewIncomplete), view.Colors.SecondaryInk))
-	}
+	rows = append(rows, assetDetailTotal(view, i18n.AssetCategoryTotal, sheet.row.Amount))
+	rows = append(rows, assetDetailAvailability(view, data.AnalysisAvailability)...)
 	if len(data.Children) > 0 {
 		rows = append(rows, view.Body(ui.TextLabel, l.Text(i18n.AssetCategoryComponents), view.Colors.Ink))
 		for _, item := range data.Children {
 			label := p.categoryName(l, item.Key, item.AccountID, item.InstrumentID)
-			rows = append(rows, view.Message(label+" · "+assetSignedMoney(view, item.Amount), view.Colors.Ink))
+			amount := assetSignedMoney(view, item.Amount)
+			rows = append(rows, labeledRow(view, label+" · "+amount, label, amount, view.Colors.Ink))
 		}
 	}
 	rows = append(rows, view.Body(ui.TextLabel, l.Text(i18n.AssetCategoryRecords), view.Colors.Ink))
@@ -138,11 +142,16 @@ func (p *assetChangesPage) categoryDetails(view ui.View, sheet *assetCategoryShe
 		return append(rows, view.Message(l.Text(i18n.AssetCategoryNoRecords), view.Colors.SecondaryInk))
 	}
 	for i, ref := range data.ActivityRefs {
-		rows = append(rows, view.Message(wealthDay(view, ref.Date)+" · "+assetSignedMoney(view, ref.Amount), view.Colors.Ink))
+		day, amount := wealthDay(view, ref.Date), assetSignedMoney(view, ref.Amount)
 		if p.openHistory == nil {
+			rows = append(rows, assetDetailRecord(view, day, amount, nil, false))
 			continue
 		}
 		button := &sheet.links[i]
+		action := view.ButtonOf(button, ui.ButtonSpec{
+			Title: l.Text(i18n.ContributionOpenHistory), Description: day + " · " + amount, Variant: ui.ButtonLink, Size: ui.ButtonSmall,
+		})
+		record := assetDetailRecord(view, day, amount, action, false)
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			if button.Clicked(gtx) {
 				p.closeCategoryDetail(sheet)
@@ -150,7 +159,7 @@ func (p *assetChangesPage) categoryDetails(view ui.View, sheet *assetCategoryShe
 					Instrument: domain.InstrumentID(ref.InstrumentID)}, domain.ActivityID(ref.ActivityID), sheet.trigger)
 				gtx.Execute(op.InvalidateCmd{})
 			}
-			return view.Button(button, l.Text(i18n.ContributionOpenHistory))(gtx)
+			return record(gtx)
 		})
 	}
 	return rows

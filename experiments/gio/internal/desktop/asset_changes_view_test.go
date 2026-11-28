@@ -52,6 +52,24 @@ func TestAssetDriverSummaryKeepsScopeAndFigures(t *testing.T) {
 	}
 }
 
+func TestAssetTrendSummaryDistinguishesValueChangeFromReturn(t *testing.T) {
+	view := ui.View{Theme: ui.NewTheme(), Language: i18n.SimplifiedChinese, Colors: &lightPalette, DecimalSeparator: ".", GroupingSeparator: ","}
+	rate := decimal.RequireFromString("0.03")
+	totals := application.AssetChangeSummary{
+		BeginningValue: assetTestMoney(t, "1000", "USD"),
+		EndingValue:    assetTestMoney(t, "1030", "USD"),
+		Change:         assetTestMoney(t, "30", "USD"),
+		ChangeRate:     &rate,
+	}
+	gtx := chartTableContext(610)
+	assetSummary(view, totals, false)(gtx)
+	var router input.Router
+	router.Frame(gtx.Ops)
+	assertPageLabel(t, &router, "+US$30.00")
+	assertPageLabel(t, &router, "+3.00%")
+	assertPageLabel(t, &router, "变化率 =（期末价值 − 期初价值）÷ 期初价值，包含资金进出，不代表投资收益率。")
+}
+
 func TestAssetCategoryEmptyHasLocalizedNextStepWithoutAnInventedTotal(t *testing.T) {
 	for _, tc := range []struct {
 		language i18n.Language
@@ -75,7 +93,7 @@ func TestAssetCategoryEmptyHasLocalizedNextStepWithoutAnInventedTotal(t *testing
 			router.Frame(gtx.Ops)
 			assertPageLabel(t, &router, tc.title)
 			assertPageLabel(t, &router, tc.hint)
-			if findPageLabel(&router, view.Language.Text(i18n.AssetCategoryTotal)+" · "+view.Language.Text(i18n.OverviewNoValue)) != nil {
+			if findPageLabel(&router, view.Language.Text(i18n.AssetCategoryTotal)) != nil {
 				t.Fatal("empty category includes an invented total")
 			}
 		})
@@ -114,7 +132,8 @@ func TestAssetCategoryTotalRendersPlainLocalizedLabelAndMoney(t *testing.T) {
 				ui.Column{}.Layout(gtx, page.categoryRows(view, result)...)
 				var router input.Router
 				router.Frame(gtx.Ops)
-				assertPageLabel(t, &router, tc.label+" · "+figure.display)
+				assertPageLabel(t, &router, tc.label)
+				assertPageLabel(t, &router, figure.display)
 				assertPageLabel(t, &router, tc.coverage)
 				if tc.language.Text(i18n.AssetCategoryTotal) != tc.label || total.CanonicalAmount() != figure.amount {
 					t.Fatal("category display changed the translation key or the exact amount")

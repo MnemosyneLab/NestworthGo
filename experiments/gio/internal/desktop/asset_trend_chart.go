@@ -17,7 +17,7 @@ var assetTrendMetrics = []struct {
 	metric application.AssetTrendMetric
 	label  i18n.MessageID
 }{
-	{application.TrendNetWorth, i18n.NetWorth}, {application.TrendAssets, i18n.Assets}, {application.TrendLiabilities, i18n.Liabilities},
+	{application.TrendNetWorth, i18n.AssetTrendNetWorth}, {application.TrendAssets, i18n.AssetTrendAssets}, {application.TrendLiabilities, i18n.AssetTrendLiabilities},
 	{application.TrendExternalFlow, i18n.AssetExternalFlow}, {application.TrendIncome, i18n.AssetIncome},
 	{application.TrendSpending, i18n.AssetSpending}, {application.TrendFees, i18n.AssetFees},
 	{application.TrendInvestmentReturn, i18n.AssetTrendInvestmentReturn}, {application.TrendReturnRate, i18n.ReturnRate},
@@ -41,6 +41,10 @@ func assetTrendTitle(l i18n.Language, metric application.AssetTrendMetric) strin
 		}
 	}
 	return l.Text(i18n.AssetTrend)
+}
+
+func assetTrendIsLevel(metric application.AssetTrendMetric) bool {
+	return metric == application.TrendNetWorth || metric == application.TrendAssets || metric == application.TrendLiabilities
 }
 
 type assetTrendPeriod struct {
@@ -87,8 +91,15 @@ func assetTrendLine(view ui.View, trend application.AssetTrendResult, query doma
 	}
 	for _, point := range trend.Points {
 		points[point.Period] = point
-		if point.DisplayValuation != nil && currency == "" {
-			currency = point.DisplayValuation.Currency
+		if value := point.DisplayValuation; value != nil && currency == "" {
+			switch {
+			case value.Currency != "":
+				currency = value.Currency
+			case value.Total != nil:
+				currency = value.Total.Currency
+			case value.KnownSubtotal != nil:
+				currency = value.KnownSubtotal.Currency
+			}
 		}
 		if point.Value != nil && currency == "" {
 			currency = point.Value.Currency()
@@ -104,8 +115,16 @@ func assetTrendLine(view ui.View, trend application.AssetTrendResult, query doma
 	}
 	start, _ := ui.ParseCivilDay(query.From)
 	end, _ := ui.ParseCivilDay(query.To)
+	if metric != application.TrendReturnRate && currency != "" {
+		label += " · " + string(currency)
+	}
+	missingLabel := i18n.AssetTrendCoverageUnavailable
+	if assetTrendIsLevel(metric) {
+		missingLabel = i18n.OverviewNoValue
+	}
 	return charts.LineSpec{
 		Label: label, Summary: l.Text(i18n.AssetTrendChartHelp), Series: []charts.LineSeries{series}, From: start, To: end,
+		Area: true, AreaOpacity: 0.10, MarkerThreshold: 24,
 		FormatTime: func(day time.Time) string { return ui.FormatDay(day, l, view.DateFormat) },
 		FormatValue: func(value float64) string {
 			amount := decimal.NewFromFloat(value)
@@ -114,7 +133,7 @@ func assetTrendLine(view ui.View, trend application.AssetTrendResult, query doma
 			}
 			return chartAxisNumber(view, value)
 		},
-		Messages: charts.Messages{Empty: l.Text(i18n.AssetNoData), Missing: l.Text(i18n.OverviewNoValue), Selected: l.Text(i18n.ChartSelected)},
+		Messages: charts.Messages{Empty: l.Text(i18n.AssetNoData), Missing: l.Text(missingLabel), Selected: l.Text(i18n.ChartSelected)},
 	}, missing
 }
 
@@ -122,12 +141,11 @@ func assetTrendChartPoint(view ui.View, metric application.AssetTrendMetric, per
 	l := view.Language
 	point := charts.LinePoint{ID: charts.ID(period.key), Time: period.day}
 	debts := metric == application.TrendLiabilities
-	level := metric == application.TrendNetWorth || metric == application.TrendAssets || debts
 	var money *domain.MoneyView
 	if value.Value != nil {
 		money = &domain.MoneyView{Currency: value.Value.Currency(), Amount: value.Value.CanonicalAmount()}
 	}
-	if display := value.DisplayValuation; level && display != nil && display.Quality.Availability != "" {
+	if display := value.DisplayValuation; assetTrendIsLevel(metric) && display != nil && display.Quality.Availability != "" {
 		quality := display.Quality
 		money, point.Provisional = display.Total, quality.Coverage == domain.CoverageProvisional
 		if money == nil && display.KnownSubtotal != nil {
@@ -137,22 +155,22 @@ func assetTrendChartPoint(view ui.View, metric application.AssetTrendMetric, per
 			}
 			point.Detail = append(point.Detail, l.Text(label)+" · "+valuationMoney(view, *display.KnownSubtotal, debts))
 		}
-		if point.Provisional {
+		switch {
+		case quality.Availability == domain.ValuationPartial:
+			point.Detail = append(point.Detail, l.Text(i18n.WealthCoveragePartial))
+		case point.Provisional:
 			point.Detail = append(point.Detail, l.Text(i18n.WealthHistoryProvisional))
+		case quality.Availability == domain.ValuationFull && (quality.CarriedCount > 0 || quality.Coverage == domain.CoverageUnavailable):
+			point.Detail = append(point.Detail, l.Text(i18n.WealthCoverageEstimated))
+		case quality.Coverage == domain.CoverageVerified:
+			point.Detail = append(point.Detail, l.Text(i18n.WealthCoverageComplete))
 		}
 		if quality.UnpricedCount > 0 {
 			point.Detail = append(point.Detail, fmt.Sprintf(l.Text(i18n.WealthHistoryMissing), quality.UnpricedCount))
 		}
-		if quality.OldestMarketDate != nil {
-			date := wealthDay(view, *quality.OldestMarketDate)
-			if quality.NewestMarketDate != nil && *quality.NewestMarketDate != *quality.OldestMarketDate {
-				date += " – " + wealthDay(view, *quality.NewestMarketDate)
-			}
-			point.Detail = append(point.Detail, fmt.Sprintf(l.Text(i18n.OverviewQuoteDates), date))
-		}
-		if quality.CarriedCount > 0 || quality.StaleCount > 0 {
-			point.Detail = append(point.Detail, fmt.Sprintf(l.Text(i18n.WealthHistoryQuoteAge), quality.CarriedCount, quality.StaleCount))
-		}
+		point.Detail = append(point.Detail, trendQuoteCoverage(view, quality)...)
+	} else if status := assetTrendCoverageCopy(value.AnalysisAvailability); status != i18n.NoMessage {
+		point.Detail = append(point.Detail, l.Text(status))
 	}
 	switch {
 	case metric == application.TrendReturnRate:
@@ -176,6 +194,39 @@ func assetTrendChartPoint(view ui.View, metric application.AssetTrendMetric, per
 	return point
 }
 
+func assetTrendCoverageCopy(availability application.AnalysisAvailability) i18n.MessageID {
+	switch availability.MissingReason {
+	case "one or more analysis days are incomplete":
+		return i18n.AssetTrendAnalysisDaysIncomplete
+	case "no complete analysis inputs are available for this period":
+		return i18n.AssetTrendInputsUnavailable
+	case "rate coverage is partial":
+		return i18n.AssetTrendRatePartial
+	case "valuation available; return pending":
+		return i18n.AssetTrendValuationReturnPending
+	}
+	switch availability.Status {
+	case domain.CompletenessOK:
+		return i18n.AssetTrendCoverageComplete
+	case domain.CompletenessPartial:
+		return i18n.AssetPartialCoverage
+	case domain.CompletenessUnavailable:
+		return i18n.AssetTrendCoverageUnavailable
+	default:
+		return i18n.NoMessage
+	}
+}
+
+func assetTrendTable(view ui.View, spec charts.LineSpec) charts.Table {
+	table := spec.Table(chartTableLabels(view.Language, i18n.ChartCoverage))
+	// The single series is ordered by period. Its plotted dates may be clipped
+	// to the query range, but each table row describes its natural period.
+	for i, point := range spec.Series[0].Points {
+		table.Rows[i][0] = wealthDay(view, string(point.ID))
+	}
+	return table
+}
+
 func (p *assetChangesPage) assetTrendRows(view ui.View, data application.AssetTrendResult, query domain.AnalysisQuery) []ui.ColumnChild {
 	l := view.Language
 	metric := p.trendMetric()
@@ -184,11 +235,19 @@ func (p *assetChangesPage) assetTrendRows(view ui.View, data application.AssetTr
 		rows = append(rows, ui.Rigid(assetSummary(view, *data.ValueChange, metric == application.TrendLiabilities)))
 	}
 	rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.options(gtx, view) }))
-	if !data.Available {
-		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.AssetNoData), view.Colors.SecondaryInk)))
-	}
 	if data.ValuationForced != nil {
-		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.AnalysisBaseFallback), view.Colors.SecondaryInk)))
+		rows = append(rows, ui.Rigid(assetValuationWarning(view)))
+	}
+	switch {
+	case data.Status == domain.CompletenessPartial:
+		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return view.Badge(gtx, ui.BadgeWarning, l.Text(i18n.AssetPartialCoverage))
+		}))
+		if data.MissingReason != "" {
+			rows = append(rows, ui.Rigid(view.Message(l.Text(assetCoverageCopy(data.MissingReason)), view.Colors.WarningInk)))
+		}
+	case !data.Available:
+		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.AssetNoData), view.Colors.SecondaryInk)))
 	}
 	if len(data.Points) == 0 && data.ValueChange == nil {
 		return rows
@@ -200,7 +259,9 @@ func (p *assetChangesPage) assetTrendRows(view ui.View, data application.AssetTr
 			rows = append(rows, ui.Rigid(p.assetCoverageLink(view, query)))
 		}
 	}
-	rows = append(rows, ui.Rigid(analysisLineCard(view, &p.trendChart, spec, &p.trendSelected, &p.trendTable, chartTableLabels(l, i18n.ChartCoverage))))
+	rows = append(rows, ui.Rigid(analysisLineCardTable(view, &p.trendChart, spec, &p.trendSelected, &p.trendTable, lineTableItems(spec), func(current charts.LineSpec) charts.Table {
+		return assetTrendTable(view, current)
+	})))
 	if data.ValueChange == nil {
 		value := returnMoney(view, data.Summary)
 		if metric == application.TrendReturnRate {

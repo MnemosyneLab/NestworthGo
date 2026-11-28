@@ -102,7 +102,8 @@ func TestAssetCategoryRecordsMatchWailsAndRestoreOriginFocus(t *testing.T) {
 	if p.categoryType() != application.CategorySpending || p.current == nil || p.current.categories == nil || len(p.current.categories.Rows) != 1 {
 		t.Fatal("spending did not select the seeded category")
 	}
-	assertPageLabel(t, &h.router, "Total · -US$25.12")
+	assertPageLabel(t, &h.router, "Total")
+	assertPageLabel(t, &h.router, "-US$25.12")
 	assertPageLabel(t, &h.router, "Synthetic expense account · -US$25.12")
 	row := p.current.categories.Rows[0]
 	button := p.categoryButtons[row.Key]
@@ -134,6 +135,23 @@ func TestAssetCategoryRecordsMatchWailsAndRestoreOriginFocus(t *testing.T) {
 	h.size = image.Pt(650, 480)
 	h.frame()
 	assertPageLabel(t, &h.router, "Records")
+	assertPageLabel(t, &h.router, "Total · -US$25.12")
+	assertPageLabel(t, &h.router, "2026-08-02 · -US$25.12")
+	h.router.Source().Execute(key.FocusCmd{Tag: &sheet.links[0]})
+	h.frame()
+	h.focused(&sheet.links[0])
+	h.press(key.NameEscape)
+	if p.categoryDetail != nil {
+		t.Fatal("Escape from the Ledger action did not dismiss the category sheet")
+	}
+	h.focused(button)
+	h.press(key.NameReturn)
+	p.workers.Wait()
+	h.frame()
+	sheet = p.categoryDetail
+	if sheet == nil || sheet.value == nil || len(sheet.links) != 1 {
+		t.Fatal("keyboard did not reopen the original category with its exact evidence")
+	}
 	h.router.Source().Execute(key.FocusCmd{Tag: &sheet.links[0]})
 	h.frame()
 	h.focused(&sheet.links[0])

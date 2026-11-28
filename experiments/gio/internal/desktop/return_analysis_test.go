@@ -377,7 +377,7 @@ func TestReturnAnalysisCalendarAndDayMatchWails(t *testing.T) {
 	}
 	h.click("View data table", false)
 	h.frame()
-	assertPageLabel(t, &h.router, "2026-02-02 · +25% · Rated days 1/1")
+	assertPageLabel(t, &h.router, "2026-02-02 · +25% · Complete · Rated days 1/1")
 	wailsCategories, err := adapter.Categories(ctx, dayQuery, string(application.CategoryInvestmentReturn))
 	if err != nil {
 		t.Fatal(err)
