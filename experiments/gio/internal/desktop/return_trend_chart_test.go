@@ -70,6 +70,9 @@ func TestReturnTrendChartProjectionKeepsCivilDatesAndGaps(t *testing.T) {
 			if !spec.Area || spec.FormatTick(points[0].Time) != tc.from[5:] || spec.FormatTime(points[0].Time) != tc.from {
 				t.Fatalf("chart needs area and distinct axis and readout dates: %v, %q, %q", spec.Area, spec.FormatTick(points[0].Time), spec.FormatTime(points[0].Time))
 			}
+			if spec.AreaOpacity != 0.10 || spec.MarkerThreshold != 24 {
+				t.Fatalf("return chart did not select the uniform fill and daily marker policy: opacity=%v threshold=%d", spec.AreaOpacity, spec.MarkerThreshold)
+			}
 			if tc.baseline {
 				if len(points) != 4 || points[0].Time != spec.From || points[0].Value != charts.Num(0) || rows[0].Value != "US$0.00" {
 					t.Fatalf("prior civil day is not the zero observation: %+v", points)

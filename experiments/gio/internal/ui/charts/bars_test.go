@@ -3,6 +3,7 @@ package charts
 import (
 	"image"
 	"math"
+	"strings"
 	"testing"
 
 	"gioui.org/layout"
@@ -167,5 +168,64 @@ func TestToneColorsAreDistinctInBothThemes(t *testing.T) {
 	}
 	if testPalette(true).Success == testPalette(false).Success {
 		t.Fatal("light and dark success colors should differ")
+	}
+}
+
+func TestCompactBarLabelsKeepLongNamesAndNarrowLayout(t *testing.T) {
+	rig := newRig(960, false)
+	spec := BarSpec{CompactLabels: true, Bars: []Bar{
+		{ID: "equity", Label: "AAPL", Value: Num(10)},
+		{ID: "cash", Label: "现金 · AUD", Value: Num(-3)},
+	}}
+	rig.frame(func(gtx layout.Context, view ui.View, _ Selection) (layout.Dimensions, []Event) {
+		const inner, original = 960, 260
+		if got := spec.compactLabelWidth(gtx, view, inner, original); got != 192 {
+			t.Fatalf("wide short labels reserve %dpx, want 192px", got)
+		}
+		if got := spec.compactLabelWidth(gtx, view, 480, 144); got != 128 {
+			t.Fatalf("minimum wide label column = %dpx, want 128px", got)
+		}
+		long := Bar{ID: "fund", Label: strings.Repeat("长期债券收益 ", 12), Value: Num(4)}
+		spec.Bars = append(spec.Bars, long)
+		if got := spec.compactLabelWidth(gtx, view, inner, original); got != original {
+			t.Fatalf("long Chinese label lost its original column: %dpx", got)
+		}
+		return layout.Dimensions{}, nil
+	}, Selection{})
+	size := func(compact bool) image.Point {
+		spec.CompactLabels = compact
+		var chart BarChart
+		size, _ := newRig(400, false).frame(func(gtx layout.Context, view ui.View, _ Selection) (layout.Dimensions, []Event) {
+			return chart.Layout(gtx, view, spec)
+		}, Selection{})
+		return size
+	}
+	if got, want := size(true), size(false); got != want {
+		t.Fatalf("compact labels changed the narrow stack: got %v, want %v", got, want)
+	}
+}
+
+func TestBarValueColorsAreOptInAndUseSemanticTones(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		colors := testPalette(dark)
+		colors.SecondaryInk = rgbaOf(dark, 0xb0a9a5, 0x655f58)
+		colored, plain := BarSpec{ColorValues: true}, BarSpec{}
+		for _, bar := range []Bar{
+			{Value: Num(1), Tone: ToneLoss},
+			{Value: Num(-1), Tone: ToneGain},
+			{Value: Num(0), Tone: ToneNeutral},
+		} {
+			if got := colored.valueInk(colors, bar); got != toneColor(colors, bar.Tone, bar.Value.Number) {
+				t.Fatalf("dark=%v: value %v did not use its explicit tone %v", dark, bar.Value, bar.Tone)
+			}
+			if got := plain.valueInk(colors, bar); got != colors.Ink {
+				t.Fatalf("dark=%v: the default value color changed", dark)
+			}
+		}
+		for _, spec := range []BarSpec{colored, plain} {
+			if got := spec.valueInk(colors, Bar{Tone: ToneGain}); got != colors.SecondaryInk {
+				t.Fatalf("dark=%v: missing value received signed ink", dark)
+			}
+		}
 	}
 }

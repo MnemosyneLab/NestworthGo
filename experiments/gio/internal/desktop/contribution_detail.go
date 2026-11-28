@@ -189,7 +189,7 @@ func (p *returnAnalysisPage) contributionDetails(gtx layout.Context, view ui.Vie
 		return (ui.Column{Gap: ui.Space2}).Layout(gtx, figures...)
 	}}
 	if value.ValuationForced != nil {
-		rows = append(rows, view.Message(l.Text(i18n.AnalysisBaseFallback), view.Colors.WarningInk))
+		rows = append(rows, view.Message(l.Text(i18n.ReturnBaseFallback), view.Colors.WarningInk))
 	}
 	if value.Status == domain.CompletenessPartial || value.Status == domain.CompletenessUnavailable {
 		note := view.Message(l.Text(contributionAvailabilityCopy(value.AnalysisAvailability)), view.Colors.WarningInk)

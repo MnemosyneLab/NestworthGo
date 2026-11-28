@@ -692,6 +692,52 @@ func (r *calendarFilterReader) ContributionItem(context.Context, domain.Analysis
 	return application.ContributionItemResult{}, nil
 }
 
+func TestReturnAnalysisChineseShortcutAndContributionLabels(t *testing.T) {
+	reader := &calendarFilterReader{
+		account: domain.NewAccountID(), instrument: domain.NewInstrumentID(),
+		secondary: domain.NewInstrumentID(), member: domain.NewMemberID(),
+	}
+	clock := func() time.Time { return time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC) }
+	p := &returnAnalysisPage{ctx: t.Context(), reader: reader, clock: clock, invalidate: func() {}}
+	t.Cleanup(p.workers.Wait)
+	h := newShellHarnessWithPages(t, ledgerPages{returns: p})
+	h.shell.prefs.saved.Language = settings.LanguageZhCN
+	h.frame()
+	settle := func() {
+		for range 3 {
+			p.workers.Wait()
+			h.frame()
+		}
+	}
+	h.click("收益分析", false)
+	settle()
+	for _, label := range []string{"1 天", "最近 1 周", "1 月", "3 月", "6 月", "1 年", "全部历史", "上一周期", "下一周期"} {
+		assertPageLabel(t, &h.router, label)
+	}
+	h.click("标的贡献", false)
+	settle()
+	h.click("分组方式", true)
+	assertPageLabel(t, &h.router, "按投资标的")
+	assertPageLabel(t, &h.router, "按资产类别")
+	h.press(key.NameEscape)
+	h.click("排序", true)
+	assertPageLabel(t, &h.router, "贡献金额从高到低")
+	assertPageLabel(t, &h.router, "贡献金额从低到高")
+	for _, item := range []struct {
+		group      application.ContributionGroupBy
+		key, label string
+	}{
+		{application.ContributionGroupAssetClass, "cash", "现金"},
+		{application.ContributionGroupAssetClass, "stock", "股票"},
+		{application.ContributionGroupAssetClass, "etf", "ETF"},
+		{application.ContributionGroupInstrument, "cash:AUD", "现金 · AUD"},
+	} {
+		if got := p.contributionName(i18n.SimplifiedChinese, item.group, application.ContributionRow{Key: item.key}); got != item.label {
+			t.Errorf("contribution label for %q = %q, want %q", item.key, got, item.label)
+		}
+	}
+}
+
 func TestReturnAnalysisTabsKeepWailsMonthAndFilters(t *testing.T) {
 	reader := &calendarFilterReader{account: domain.NewAccountID(), instrument: domain.NewInstrumentID(),
 		secondary: domain.NewInstrumentID(), member: domain.NewMemberID()}
@@ -724,12 +770,12 @@ func TestReturnAnalysisTabsKeepWailsMonthAndFilters(t *testing.T) {
 	if page := p.filters.selection; page.from != "2026-08-31" || page.to != "2026-09-06" {
 		t.Fatalf("last week bounds = %+v", page)
 	}
-	h.click("Previous date range", false)
+	h.click("Previous period", false)
 	settle()
 	if page := p.filters.selection; page.from != "2026-08-24" || page.to != "2026-08-30" {
 		t.Fatalf("previous week bounds = %+v", page)
 	}
-	h.click("Next date range", false)
+	h.click("Next period", false)
 	settle()
 	if page := p.filters.selection; page.from != "2026-08-31" || page.to != "2026-09-06" {
 		t.Fatalf("next week bounds = %+v", page)

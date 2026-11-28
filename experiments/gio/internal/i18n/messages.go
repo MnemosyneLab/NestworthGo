@@ -783,6 +783,17 @@ const (
 	ReturnDayValuation
 	ReturnBaseAmount
 	ReturnNativeAmount
+	ReturnShortcutDay
+	ReturnShortcutWeek
+	ReturnShortcutMonth
+	ReturnShortcutQuarter
+	ReturnShortcutHalfYear
+	ReturnShortcutYear
+	ReturnShortcutAll
+	ReturnPreviousPeriod
+	ReturnNextPeriod
+	ReturnFilterNative
+	ReturnBaseFallback
 	ReturnFilterStart
 	ReturnFilterReset
 	ReturnFilterScopeTarget

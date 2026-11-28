@@ -20,6 +20,16 @@ const (
 	returnFilterActionsWidth unit.Dp = 224
 )
 
+var returnDateCopy = analysisDateCopy{
+	presets: [len(analysisDatePresets)]i18n.MessageID{
+		i18n.ReturnShortcutDay, i18n.ReturnShortcutWeek, i18n.ReturnShortcutMonth,
+		i18n.ReturnShortcutQuarter, i18n.ReturnShortcutHalfYear, i18n.ReturnShortcutYear,
+		i18n.ReturnShortcutAll,
+	},
+	previous: i18n.ReturnPreviousPeriod,
+	next:     i18n.ReturnNextPeriod,
+}
+
 type returnFilterLayout struct {
 	baseCurrency domain.CurrencyCode
 	compact      bool
@@ -81,6 +91,7 @@ func (c *analysisFilterControls) layoutReturnFilters(gtx layout.Context, view ui
 			offset := max(fields.Size.Y, actionsY+actions.Size.Y)
 			if earliest <= latest {
 				c.shortcuts.showRange = true
+				c.shortcuts.copy = &returnDateCopy
 				dims := ui.Place(gtx, view, image.Pt(0, offset+gap), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
 					return c.shortcuts.layout(gtx, view, window, earliest, latest, func(window analysisDateWindow) {
 						next := c.selection
@@ -142,7 +153,7 @@ func (c *analysisFilterControls) layoutReturnFilterDisclosure(gtx layout.Context
 	l := view.Language
 	basis := style.baseLabel(l)
 	if selection.valuation == domain.ValuationNative {
-		basis = l.Text(i18n.AnalysisNative)
+		basis = l.Text(i18n.ReturnFilterNative)
 	}
 	cash := i18n.ReturnFilterCashYes
 	if selection.excludeCash {

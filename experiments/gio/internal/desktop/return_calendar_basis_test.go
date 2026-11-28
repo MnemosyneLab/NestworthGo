@@ -100,7 +100,7 @@ func TestReturnCalendarUsesEffectiveGridBasisForUnavailableDay(t *testing.T) {
 		t.Fatalf("summary and grid requests = %+v", reader.calendarReads)
 	}
 	for _, label := range []string{"Summary valuation · Native (CNY)", "+CN¥10.00", "+2%",
-		"This rate links 2 of 2 days.", "Calendar valuation · Base (USD)", "Base currency used for a mixed-currency scope"} {
+		"This rate links 2 of 2 days.", "Calendar valuation · Base (USD)", "Native currency valuation is unavailable. Showing base currency."} {
 		assertPageLabel(t, &h.router, label)
 	}
 

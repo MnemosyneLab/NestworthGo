@@ -311,7 +311,7 @@ func (p *returnAnalysisPage) contributionName(l i18n.Language, group application
 	}
 	kind, currency, _ := strings.Cut(row.Key, ":")
 	if kind == domain.BucketCash {
-		name := l.Text(i18n.AccountCash)
+		name := l.Text(i18n.AnalysisCash)
 		if currency != "" {
 			name += " · " + currency
 		}

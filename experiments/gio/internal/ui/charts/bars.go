@@ -44,6 +44,11 @@ type BarSpec struct {
 	// lengths on both sides. By default the axis sits where zero falls between
 	// the smallest and largest value, which uses the full width.
 	Symmetric bool
+	// CompactLabels gives the track more width in wide rows when the labels fit.
+	// Labels still wrap where needed and narrow rows keep their usual layout.
+	CompactLabels bool
+	// ColorValues uses each bar's semantic tone for its printed amount.
+	ColorValues bool
 	// ActionableRows exposes each row as a native accessibility action while
 	// the chart still owns pointer and keyboard input.
 	ActionableRows bool
@@ -286,6 +291,9 @@ func (c *BarChart) Layout(gtx layout.Context, view ui.View, spec BarSpec) (layou
 	if wide && inner-2*inset-labelW-valueW-2*gap < gtx.Dp(80) {
 		labelW = max(gtx.Dp(80), inner-2*inset-valueW-2*gap-gtx.Dp(80))
 	}
+	if wide && spec.CompactLabels {
+		labelW = spec.compactLabelWidth(gtx, view, inner, labelW)
+	}
 	g := barGeometry{
 		width: inner, wide: wide, labelW: labelW, valueW: valueW, gap: gap, inset: inset,
 		barHeight: gtx.Dp(barRowHeight), rowGap: gtx.Dp(ui.Space8),
@@ -366,6 +374,20 @@ func (c *BarChart) Layout(gtx layout.Context, view ui.View, spec BarSpec) (layou
 		return layout.Dimensions{Size: size}
 	})
 	return dims, events
+}
+
+// Keep the original label width wherever fitting a label would need it.
+func (s BarSpec) compactLabelWidth(gtx layout.Context, view ui.View, innerWidth, originalWidth int) int {
+	const minimumWidth unit.Dp = 128
+	width := min(originalWidth, max(gtx.Dp(minimumWidth), innerWidth/5))
+	for _, bar := range s.Bars {
+		if width == originalWidth {
+			break
+		}
+		label := textBlock{style: ui.TextBody, content: bar.Label}
+		width = min(originalWidth, max(width, label.natural(gtx, view)))
+	}
+	return width
 }
 
 func (c *BarChart) nativePress(gtx layout.Context, order []Selection) Selection {
@@ -494,12 +516,8 @@ func (c *BarChart) drawRowLabels(gtx layout.Context, view ui.View, spec BarSpec,
 	content := func(gtx layout.Context) layout.Dimensions {
 		colors := view.Colors
 		textBlock{style: ui.TextBody, content: b.Label, ink: colors.Ink, maxWidth: max(1, row.labelWidth)}.draw(gtx, view, row.label.Sub(row.row.Min))
-		ink := colors.Ink
-		if !row.present {
-			ink = colors.SecondaryInk
-		}
 		valueW := row.row.Max.X - row.amount.X - gtx.Dp(ui.Space12)
-		textBlock{style: ui.TextLabel, content: amount, ink: ink, maxWidth: max(1, valueW), align: text.End}.draw(gtx, view, row.amount.Sub(row.row.Min))
+		textBlock{style: ui.TextLabel, content: amount, ink: spec.valueInk(colors, b), maxWidth: max(1, valueW), align: text.End}.draw(gtx, view, row.amount.Sub(row.row.Min))
 		return layout.Dimensions{Size: row.row.Size()}
 	}
 	selected := row.sel == spec.Selected
@@ -515,6 +533,16 @@ func (c *BarChart) drawRowLabels(gtx layout.Context, view ui.View, spec BarSpec,
 		return
 	}
 	accessibility.Summary(gtx, label, content)
+}
+
+func (s BarSpec) valueInk(colors *ui.Palette, bar Bar) color.NRGBA {
+	if !bar.Value.Valid() {
+		return colors.SecondaryInk
+	}
+	if s.ColorValues {
+		return toneColor(colors, bar.Tone, bar.Value.Number)
+	}
+	return colors.Ink
 }
 
 // drawScale labels the ends of the scale and zero under the bars and returns

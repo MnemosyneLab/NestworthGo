@@ -200,12 +200,14 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 		{ID: string(domain.ScopeInstrument), Label: l.Text(i18n.AnalysisInstrument)},
 	}
 	baseLabel := l.Text(i18n.AnalysisBase)
+	nativeLabel := l.Text(i18n.AnalysisNative)
 	if returns != nil {
 		baseLabel = returns.baseLabel(l)
+		nativeLabel = l.Text(i18n.ReturnFilterNative)
 	}
 	values := []ui.Choice{
 		{ID: string(domain.ValuationBase), Label: baseLabel},
-		{ID: string(domain.ValuationNative), Label: l.Text(i18n.AnalysisNative)},
+		{ID: string(domain.ValuationNative), Label: nativeLabel},
 	}
 	fields := []analysisFilterField{
 		analysisSelect(&c.scope, i18n.AnalysisScope, scopes, string(scope), false, func(value string) {

@@ -615,7 +615,7 @@ func returnValuationLabel(view ui.View, section i18n.MessageID, basis returnValu
 	text := fmt.Sprintf(l.Text(section), fmt.Sprintf(l.Text(label), denomination))
 	rows := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextCaption, text, view.Colors.SecondaryInk))}
 	if basis.forced != nil {
-		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.AnalysisBaseFallback), view.Colors.WarningInk)))
+		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.ReturnBaseFallback), view.Colors.WarningInk)))
 	}
 	return func(gtx layout.Context) layout.Dimensions {
 		return (ui.Column{Gap: ui.Space2}).Layout(gtx, rows...)

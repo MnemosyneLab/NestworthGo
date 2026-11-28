@@ -38,6 +38,7 @@ func (p *returnAnalysisPage) contributionRankingChart(view ui.View, data applica
 func (p *returnAnalysisPage) contributionBars(view ui.View, data application.ContributionResult, ranked []application.ContributionRow) charts.BarSpec {
 	l := view.Language
 	spec := charts.BarSpec{Label: l.Text(i18n.RankingMain), Summary: l.Text(i18n.RankingChartSummary), Symmetric: true,
+		CompactLabels: true, ColorValues: true,
 		Messages: charts.Messages{Empty: l.Text(i18n.RankingNoMatches), Missing: l.Text(i18n.OverviewNoValue), Selected: l.Text(i18n.ChartSelected)}}
 	var currency domain.CurrencyCode
 	sameCurrency := true
@@ -49,8 +50,16 @@ func (p *returnAnalysisPage) contributionBars(view ui.View, data application.Con
 			currency = row.Amount.Currency()
 		}
 		sameCurrency = sameCurrency && currency == row.Amount.Currency()
+		amount := row.Amount.Amount()
+		tone := charts.ToneNeutral
+		switch amount.Sign() {
+		case 1:
+			tone = charts.ToneGain
+		case -1:
+			tone = charts.ToneLoss
+		}
 		bar := charts.Bar{ID: charts.ID(row.Key), Label: p.contributionName(l, data.GroupBy, row),
-			Value: charts.Num(row.Amount.Amount().InexactFloat64()), Text: returnSignedMoney(view, row.Amount)}
+			Value: charts.Num(amount.InexactFloat64()), Text: returnSignedMoney(view, row.Amount), Tone: tone}
 		if data.ReturnType == application.ContributionTotalReturn {
 			bar.Detail = append(bar.Detail, l.Text(i18n.ReturnRate)+" · "+returnRate(view, row.Rate))
 		}

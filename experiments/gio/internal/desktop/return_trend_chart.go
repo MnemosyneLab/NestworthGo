@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	returnTrendDisplayWidth unit.Dp = 182
-	returnTrendInlineWidth  unit.Dp = 540
-	returnTrendHintWidth    unit.Dp = 350
-	returnTrendShareWidth   unit.Dp = 70
+	returnTrendDisplayWidth    unit.Dp = 182
+	returnTrendInlineWidth     unit.Dp = 540
+	returnTrendHintWidth       unit.Dp = 350
+	returnTrendShareWidth      unit.Dp = 70
+	returnTrendMarkerThreshold         = 24
 )
 
 func (p *returnAnalysisPage) trendOptions(gtx layout.Context, view ui.View) layout.Dimensions {
@@ -209,7 +210,7 @@ func returnTrendLine(view ui.View, trend application.ReturnTrendResult, from, to
 	return charts.LineSpec{
 		Label: l.Text(label), Summary: l.Text(i18n.ReturnTrendChartSummary), Series: []charts.LineSeries{series},
 		From: start, To: end, IncludeZero: trend.Display != application.ReturnTrendLinkedRate,
-		Area: true, Height: 280,
+		Area: true, AreaOpacity: 0.10, MarkerThreshold: returnTrendMarkerThreshold, Height: 280,
 		FormatTime: func(day time.Time) string { return ui.FormatDay(day, l, view.DateFormat) },
 		FormatTick: func(day time.Time) string { return returnTrendAxisDate(view, day, start.AddDate(1, 0, 0).Before(end)) },
 		FormatValue: func(tick float64) string {
