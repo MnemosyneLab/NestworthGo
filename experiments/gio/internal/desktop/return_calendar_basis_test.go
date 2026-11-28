@@ -4,10 +4,14 @@ import (
 	"context"
 	"image"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
+	"gioui.org/f32"
+	"gioui.org/io/input"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/widget"
 	"github.com/shopspring/decimal"
@@ -105,10 +109,41 @@ func TestReturnCalendarUsesEffectiveGridBasisForUnavailableDay(t *testing.T) {
 	}
 
 	const dayLabel = "2026-11-02 · Rate days 0/1 · Amount unavailable"
-	if node := findPageLabel(&h.router, dayLabel); node == nil || node.Desc.Class != semantic.Button || !node.Desc.Selected {
-		t.Fatalf("unavailable date is not an operable selected-range button: %+v", node)
+	selectedDay := func() *input.SemanticNode {
+		t.Helper()
+		node := findPageLabel(&h.router, dayLabel)
+		if node == nil || node.Desc.Class != semantic.Button || node.Desc.Disabled || !node.Desc.Selected {
+			t.Fatalf("unavailable date is not an operable selected-range button: %+v", node)
+		}
+		return node
 	}
-	h.click(dayLabel, true)
+	// Semantic bounds can include content outside the stage clip. A
+	// wrapped toolbar may move the same date row below the window.
+	viewport := image.Rect(h.metric().Dp(h.shell.sidebarWidth()), h.shell.chrome.height, h.size.X, h.size.Y)
+	viewportCenter := viewport.Min.Add(viewport.Max).Div(2)
+	dayNode := selectedDay()
+	point := dayNode.Desc.Bounds.Min.Add(dayNode.Desc.Bounds.Max).Div(2)
+	if !dayNode.Desc.Bounds.In(viewport) {
+		h.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse,
+			Position: f32.Pt(float32(viewportCenter.X), float32(viewportCenter.Y)),
+			Scroll:   f32.Pt(0, float32(point.Y-viewportCenter.Y))})
+		h.frame()
+		dayNode = selectedDay()
+		point = dayNode.Desc.Bounds.Min.Add(dayNode.Desc.Bounds.Max).Div(2)
+	}
+	hit, ok := h.router.SemanticAt(f32.Pt(float32(point.X), float32(point.Y)))
+	var ownsHit func(input.SemanticNode) bool
+	ownsHit = func(node input.SemanticNode) bool {
+		return node.ID == hit || slices.ContainsFunc(node.Children, ownsHit)
+	}
+	if !dayNode.Desc.Bounds.In(viewport) || !ok || !ownsHit(*dayNode) {
+		t.Fatalf("date is not hittable: date=%v viewport=%v hit=%v scroll=%+v",
+			dayNode.Desc.Bounds, viewport, hit, h.shell.stage.Position)
+	}
+	h.clickAt(point)
+	if page.day == nil {
+		t.Fatal("clicking the visible date did not open its details")
+	}
 	page.workers.Wait()
 	h.frame()
 	if page.day == nil || !page.day.hasValue || !reflect.DeepEqual(reader.dayRead, grid) || reader.dayDate != date {

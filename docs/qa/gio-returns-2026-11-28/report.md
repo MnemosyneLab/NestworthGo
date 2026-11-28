@@ -72,7 +72,7 @@ git diff --check
 - **贡献排行与账务**。右侧金额按原始十进制金额的正负着色。1280 浅色的短标签留位缩小，原图中 AAPL 柱起点约在 x807，Wails 约在 x744。长中文标签需要时保留原宽度，窄窗沿用原布局。现金类别在两端均为 −US$31.43 / −0.09%，含三个账户。两端进入 11 月 1–28 日的账务记录，Gio 显示已加载 4 条。本轮两端均抽查首屏手续费和股息，Gio 返回后恢复分组、滚动位置和原现金行焦点。[Wails 宽窗排行](screenshots/pr305-wails-1280-light-ranking.jpg) · [Gio 宽窗排行](screenshots/pr305-gio-1280-light-ranking.jpg) · [Wails 资产类别](screenshots/pr305-wails-900-dark-cash-ranking.jpg) · [Gio 资产类别](screenshots/pr305-gio-900-dark-cash-ranking.jpg) · [Wails 现金拆解](screenshots/pr305-wails-900-dark-cash-detail.jpg) · [Gio 现金拆解](screenshots/pr305-gio-900-dark-cash-detail.jpg) · [Wails 账务记录](screenshots/pr305-wails-900-dark-cash-ledger.jpg) · [Gio 账务记录](screenshots/pr305-gio-900-dark-cash-ledger.jpg) · [Gio 原现金行回焦](screenshots/pr305-gio-900-dark-cash-back.jpg)
 - **缺 FX 与缺估值**。11 月 2–3 日原币仍显示 +CN¥7.00 / +7%（2/2），月历回退至 USD，10 月 26 日详情金额和收益率都不可用。恢复组合默认范围后，11 月 1 日的趋势线留出断点，表格和同日日详情均显示暂无估值。相邻的 11 月 2 日在趋势读数中仍为 +US$0.70。[原币与网格回退](screenshots/pr305-gio-adverse-900-dark-summary.jpg) · [10 月 26 日详情](screenshots/pr305-gio-adverse-900-dark-day.jpg) · [趋势断点](screenshots/pr305-gio-adverse-900-dark-trend-gap.jpg) · [表格缺值](screenshots/pr305-gio-adverse-900-dark-trend-gap-table.jpg) · [11 月 1 日详情](screenshots/pr305-gio-adverse-900-dark-trend-gap-day.jpg)
 
-最终运行提交通过 Mac 上 19 项 Gio 桌面定向测试、29 项共享收益定向测试及本地化、图表和无障碍包。五份本轮运行副本的 21 张主要数据表与各自的源账本逐行一致。现有跨页和缺 FX 回归保持通过。
+最终运行提交通过 Mac 上 19 项 Gio 桌面定向测试、29 项共享收益定向测试及本地化、图表和无障碍包。五份本轮运行副本的 21 张主要数据表与各自的源账本逐行一致。现有跨页和缺 FX 回归保持通过。 首轮 GitHub Linux 的日详情回归未发出读取请求。测试现按实际视口滚动并核对指针命中后点击，继续验证原有的网格请求、缺值、快捷键和回焦。本轮原生包及原图仍对应上方的运行提交。
 
 ```sh
 sh experiments/gio/preview-macos.sh --build-only
