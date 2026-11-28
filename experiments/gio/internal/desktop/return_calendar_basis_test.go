@@ -11,7 +11,6 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
-	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/widget"
 	"github.com/shopspring/decimal"
@@ -117,16 +116,15 @@ func TestReturnCalendarUsesEffectiveGridBasisForUnavailableDay(t *testing.T) {
 		}
 		return node
 	}
-	// Semantic bounds can include content outside the stage clip. A
-	// wrapped toolbar may move the same date row below the window.
+	// A wrapped toolbar can push the date below the stage clip. Set the
+	// stage position directly so revealing the target does not depend on
+	// which nested widget receives a wheel event at the viewport center.
 	viewport := image.Rect(h.metric().Dp(h.shell.sidebarWidth()), h.shell.chrome.height, h.size.X, h.size.Y)
 	viewportCenter := viewport.Min.Add(viewport.Max).Div(2)
 	dayNode := selectedDay()
 	point := dayNode.Desc.Bounds.Min.Add(dayNode.Desc.Bounds.Max).Div(2)
 	if !dayNode.Desc.Bounds.In(viewport) {
-		h.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse,
-			Position: f32.Pt(float32(viewportCenter.X), float32(viewportCenter.Y)),
-			Scroll:   f32.Pt(0, float32(point.Y-viewportCenter.Y))})
+		h.shell.stage.Position.Offset = max(0, h.shell.stage.Position.Offset+point.Y-viewportCenter.Y)
 		h.frame()
 		dayNode = selectedDay()
 		point = dayNode.Desc.Bounds.Min.Add(dayNode.Desc.Bounds.Max).Div(2)

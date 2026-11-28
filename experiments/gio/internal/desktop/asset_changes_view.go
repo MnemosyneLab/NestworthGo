@@ -58,6 +58,12 @@ func (p *assetChangesPage) layout(gtx layout.Context, view ui.View) layout.Dimen
 	return layout.Dimensions{Size: image.Pt(width, offset+body.Size.Y)}
 }
 
+const (
+	assetCategoryPickerWidth  = 184
+	assetCategoryHintMinWidth = 220
+	assetCategoryHintMaxWidth = 456
+)
+
 func (p *assetChangesPage) categoryOptions(gtx layout.Context, view ui.View) layout.Dimensions {
 	l := view.Language
 	kinds := [...]application.AnalysisCategoryType{application.CategoryIncome, application.CategorySpending, application.CategoryFees,
@@ -71,16 +77,16 @@ func (p *assetChangesPage) categoryOptions(gtx layout.Context, view ui.View) lay
 		p.change()
 	})
 	width, gap := gtx.Constraints.Max.X, gtx.Dp(ui.Space12)
-	pickerWidth := min(width, gtx.Dp(184))
+	pickerWidth := min(width, gtx.Dp(assetCategoryPickerWidth))
 	picker := ui.Place(gtx, view, image.Point{}, pickerWidth, selector)
 	hint := func(gtx layout.Context, view ui.View) layout.Dimensions {
 		gtx.Constraints.Min.X = 0
 		return view.Message(l.Text(i18n.AssetCategoryHint), view.Colors.SecondaryInk)(gtx)
 	}
-	if remaining := width - pickerWidth - gap; remaining >= gtx.Dp(220) {
+	if remaining := width - pickerWidth - gap; remaining >= gtx.Dp(assetCategoryHintMinWidth) {
 		// Align the explanation beside the trigger, below its field label.
 		y := picker.Size.Y - gtx.Dp(ui.ControlDefault)
-		next := ui.Place(gtx, view, image.Pt(pickerWidth+gap, y), min(remaining, gtx.Dp(456)), hint)
+		next := ui.Place(gtx, view, image.Pt(pickerWidth+gap, y), min(remaining, gtx.Dp(assetCategoryHintMaxWidth)), hint)
 		return layout.Dimensions{Size: image.Pt(width, max(picker.Size.Y, y+next.Size.Y))}
 	}
 	y := picker.Size.Y + gap

@@ -99,3 +99,5 @@ go -C experiments/gio test -mod=readonly -count=1 ./internal/ui/charts ./interna
 go -C experiments/gio test -mod=readonly -count=1 ./internal/ui -run '^TestPopoverPlacement'
 go test -count=1 ./internal/application -run TestAssetTrend
 ```
+
+首轮 Linux 全量发现分类的响应宽度需要命名，且收益日历旧夹具的滚轮事件未把目标日期滚进视口。后续提交命名原阈值并直接设置夹具的滚动位置。真实点击命中、缺值、汇率口径和回焦断言继续执行。运行 `go -C experiments/gio test -mod=readonly -count=1 ./internal/desktop -run 'Test(PagesNameTheirResponsiveThresholds|ReturnCalendarUsesEffectiveGridBasisForUnavailableDay)'`。 [首轮 Linux 日志](https://github.com/MnemosyneLab/NestworthGo/actions/runs/46172191427/job/141062862657)
