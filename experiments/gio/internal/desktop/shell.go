@@ -142,8 +142,8 @@ type shell struct {
 	titlebar                              titlebarMetrics
 	chrome                                titlebarLayout
 
-	accountTitleMenu                                      ui.Select
-	openWealthHistory, exitWealthHistory, refreshUpcoming widget.Clickable
+	accountTitleMenu                     ui.Select
+	openWealthHistory, exitWealthHistory widget.Clickable
 }
 
 func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {

@@ -55,19 +55,6 @@ func (s *shell) pageTitleAction(gtx layout.Context, view ui.View) layout.Widget 
 		if s.overviewPage != nil {
 			return s.headerDestination(view, &s.exitWealthHistory, i18n.WealthExit, overviewRoute)
 		}
-	case tasksRoute:
-		if p := s.tasks; p != nil && p.service != nil && p.tab == tasksUpcoming && !p.holdingRecon.active() {
-			action := accountDetailButton(view, &s.refreshUpcoming, i18n.TasksRefreshUpcoming, ui.ButtonOutline, func() {
-				p.invalidateTaskBadges()
-				p.read()
-			})
-			return func(gtx layout.Context) layout.Dimensions {
-				if p.request != nil {
-					gtx = gtx.Disabled()
-				}
-				return action(gtx)
-			}
-		}
 	}
 	return nil
 }

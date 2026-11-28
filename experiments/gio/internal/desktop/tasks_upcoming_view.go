@@ -63,7 +63,24 @@ func (p *tasksPage) upcomingSummary(view ui.View, data *domain.UpcomingActions) 
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
 			rows := []ui.ColumnChild{
-				ui.Rigid(view.Body(ui.TextHeading, countText, view.Colors.Ink)),
+				ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if p.request == nil && p.upcomingRefresh.Clicked(gtx) {
+						p.invalidateTaskBadges()
+						p.read()
+						gtx.Execute(op.InvalidateCmd{})
+					}
+					return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space12)}.Layout(gtx,
+						layout.Flexed(1, view.Body(ui.TextHeading, countText, view.Colors.Ink)),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if p.request != nil {
+								gtx = gtx.Disabled()
+							}
+							return view.ButtonOf(&p.upcomingRefresh, ui.ButtonSpec{
+								Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: l.Text(i18n.TasksRefreshUpcoming),
+							})(gtx)
+						}),
+					)
+				}),
 				ui.Rigid(view.Body(ui.TextCaption, window, view.Colors.SecondaryInk)),
 				ui.Rigid(view.Body(ui.TextCaption, readLabel, view.Colors.SecondaryInk)),
 			}

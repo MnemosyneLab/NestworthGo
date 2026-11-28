@@ -75,6 +75,7 @@ type tasksPage struct {
 	showEligible     bool
 	eligible         widget.Clickable
 	upcomingHealth   widget.Clickable
+	upcomingRefresh  widget.Clickable
 	upcomingFilter   taskUpcomingFilter
 	upcomingLimit    int
 	upcomingTabs     [len(taskUpcomingFilters)]widget.Clickable
@@ -343,7 +344,7 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 					})
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if p.err == nil || p.tab == tasksUpcoming {
+					if p.err == nil || p.tab == tasksUpcoming && p.current != nil {
 						return layout.Dimensions{}
 					}
 					return taskPagerButton(view, &p.reload, i18n.HistoryRetry, p.request == nil)(gtx)
