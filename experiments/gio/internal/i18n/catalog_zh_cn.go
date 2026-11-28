@@ -962,6 +962,7 @@ var simplifiedChineseCatalog = catalog{
 	ReturnAmountUnavailableLabel: "金额不可用",
 	ReturnWeekdayLabel:           "周%s",
 	ReturnCalendarDayLayout:      "1月2日",
+	ReturnTrendMonthLayout:       "2006年1月",
 	ReturnIssueAccountValueFX:    "缺少账户价值或汇率",
 	ReturnIssueInstrumentValueFX: "缺少投资标的价格或汇率",
 	RankingLimit:                 "显示数量",

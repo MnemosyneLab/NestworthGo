@@ -962,6 +962,7 @@ var traditionalChineseCatalog = catalog{
 	ReturnAmountUnavailableLabel: "金額無法取得",
 	ReturnWeekdayLabel:           "週%s",
 	ReturnCalendarDayLayout:      "1月2日",
+	ReturnTrendMonthLayout:       "2006年1月",
 	ReturnIssueAccountValueFX:    "缺少帳戶價值或匯率",
 	ReturnIssueInstrumentValueFX: "缺少投資標的價格或匯率",
 	RankingLimit:                 "顯示數量",

@@ -962,6 +962,7 @@ var englishCatalog = catalog{
 	ReturnAmountUnavailableLabel: "Amount unavailable",
 	ReturnWeekdayLabel:           "%s",
 	ReturnCalendarDayLayout:      "Jan 2",
+	ReturnTrendMonthLayout:       "Jan 2006",
 	ReturnIssueAccountValueFX:    "Missing account value or exchange rate",
 	ReturnIssueInstrumentValueFX: "Missing instrument price or exchange rate",
 	RankingLimit:                 "Display count",

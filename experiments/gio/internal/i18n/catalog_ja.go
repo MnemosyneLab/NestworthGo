@@ -961,6 +961,7 @@ var japaneseCatalog = catalog{
 	ReturnAmountUnavailableLabel: "金額を算出できません",
 	ReturnWeekdayLabel:           "%s",
 	ReturnCalendarDayLayout:      "1月2日",
+	ReturnTrendMonthLayout:       "2006年1月",
 	ReturnIssueAccountValueFX:    "口座価値または為替レートが不足しています",
 	ReturnIssueInstrumentValueFX: "銘柄価格または為替レートが不足しています",
 	RankingLimit:                 "表示件数",

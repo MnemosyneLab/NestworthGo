@@ -800,6 +800,7 @@ const (
 	ReturnAmountUnavailableLabel
 	ReturnWeekdayLabel
 	ReturnCalendarDayLayout
+	ReturnTrendMonthLayout
 	ReturnIssueAccountValueFX
 	ReturnIssueInstrumentValueFX
 	RankingLimit

@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image"
+	"strconv"
 	"strings"
 
 	"gioui.org/layout"
@@ -33,16 +34,12 @@ func (f returnFilterLayout) baseLabel(l i18n.Language) string {
 }
 
 func (c *analysisFilterControls) returnCashFilter(l i18n.Language, selection analysisSelection, set func(analysisSelection)) analysisFilterField {
-	const include, exclude = "include", "exclude"
+	include, exclude := strconv.FormatBool(false), strconv.FormatBool(true)
 	choices := []ui.Choice{
 		{ID: include, Label: l.Text(i18n.ReturnFilterCashYes)},
 		{ID: exclude, Label: l.Text(i18n.ReturnFilterCashNo)},
 	}
-	value := include
-	if selection.excludeCash {
-		value = exclude
-	}
-	return analysisSelect(&c.returnCash, i18n.AnalysisCash, choices, value, false, func(value string) {
+	return analysisSelect(&c.returnCash, i18n.AnalysisCash, choices, strconv.FormatBool(selection.excludeCash), false, func(value string) {
 		next := c.selection
 		next.excludeCash = value == exclude
 		set(next)

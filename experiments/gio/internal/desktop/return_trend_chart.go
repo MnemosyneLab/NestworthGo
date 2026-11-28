@@ -235,10 +235,7 @@ func returnTrendAxisDate(view ui.View, day time.Time, multiYear bool) string {
 		if view.DateFormat != settings.DateFormatLocalized {
 			return day.Format("2006-01")
 		}
-		if view.Language == i18n.English {
-			return day.Format("Jan 2006")
-		}
-		return day.Format("2006年1月")
+		return day.Format(view.Language.Text(i18n.ReturnTrendMonthLayout))
 	}
 	switch view.DateFormat {
 	case settings.DateFormatDayFirst:
@@ -246,10 +243,7 @@ func returnTrendAxisDate(view ui.View, day time.Time, multiYear bool) string {
 	case settings.DateFormatMonthFirst:
 		return day.Format("01/02")
 	case settings.DateFormatLocalized:
-		if view.Language == i18n.English {
-			return day.Format("Jan 2")
-		}
-		return day.Format("1月2日")
+		return day.Format(view.Language.Text(i18n.ReturnCalendarDayLayout))
 	default:
 		return day.Format("01-02")
 	}
