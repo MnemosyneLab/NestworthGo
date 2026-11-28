@@ -20,6 +20,7 @@ type analysisFilterLayout struct {
 	compact                bool
 	scopeTargetLabel       i18n.MessageID
 	searchableAccountScope bool
+	roundingBelowToolbar   bool
 }
 
 func (c *analysisFilterControls) layoutToolbar(gtx layout.Context, view ui.View, style analysisFilterLayout, refs analysisContext, selection analysisSelection,
@@ -89,6 +90,9 @@ func (c *analysisFilterControls) layoutToolbar(gtx layout.Context, view ui.View,
 					offset += gap + chips.Size.Y
 				}
 				offset += gap + drawFields(additional, width, offset+gap).Size.Y
+			}
+			if style.roundingBelowToolbar && view.Overlay != nil {
+				view.Overlay.PreferBelow(&c.roundingHelp, view.Origin.Y+offset+gtx.Dp(padding))
 			}
 			return layout.Dimensions{Size: image.Pt(width, offset)}
 		})

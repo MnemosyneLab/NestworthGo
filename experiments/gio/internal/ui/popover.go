@@ -45,6 +45,7 @@ type Overlay struct {
 	Anchor, Panel image.Rectangle
 	pane          Popover
 	anchorScroll  *widget.List
+	belowOffset   int
 	Dismiss       widget.Clickable
 	focusOnOpen   bool
 	closePending  bool
@@ -59,6 +60,7 @@ type Overlay struct {
 func (h *Overlay) BeginFrame(gtx layout.Context) {
 	// The trigger must register again to keep an overlay open.
 	h.pane.Body = nil
+	h.belowOffset = 0
 	h.dismissEvents(gtx)
 }
 
@@ -120,6 +122,14 @@ func (v View) RegisterPopover(gtx layout.Context, trigger *widget.Clickable, bou
 		h.dismissEvents(gtx)
 	}
 	return opened
+}
+
+// PreferBelow places the registered popup below bottom when it fits. The
+// offset is relative to the trigger, so scrolling still uses its real bounds.
+func (h *Overlay) PreferBelow(trigger *widget.Clickable, bottom int) {
+	if h.Trigger == trigger && h.pane.Body != nil {
+		h.belowOffset = max(0, bottom-h.Anchor.Max.Y)
+	}
 }
 
 // OffsetAnchor translates a registered trigger into the scroll viewport after
@@ -229,6 +239,12 @@ func (h *Overlay) Layout(gtx layout.Context, view View) {
 	event.Op(gtx.Ops, h)
 	mask.Pop()
 	h.Panel = placePopover(safe, h.Anchor, dims.Size, gap, below, above)
+	if h.belowOffset > 0 {
+		preferred := h.Anchor.Max.Y + gap + h.belowOffset
+		if preferred+dims.Size.Y <= safe.Max.Y {
+			h.Panel = h.Panel.Add(image.Pt(0, preferred-h.Panel.Min.Y))
+		}
+	}
 	// Fade in and settle a few dp toward the anchor, like Wails popovers.
 	if !h.entered {
 		h.enter.Snap(0)
@@ -283,6 +299,7 @@ func (h *Overlay) reset() {
 	h.Trigger, h.returnFocus = nil, nil
 	h.pane = Popover{}
 	h.anchorScroll = nil
+	h.belowOffset = 0
 	h.Anchor, h.Panel = image.Rectangle{}, image.Rectangle{}
 	h.focusOnOpen, h.closePending = false, false
 	h.entered = false

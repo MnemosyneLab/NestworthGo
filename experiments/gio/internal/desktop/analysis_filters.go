@@ -152,7 +152,7 @@ func readAnalysisContext(ctx context.Context, reader analysisContextReader) (ana
 }
 
 func (c *analysisFilterControls) layout(gtx layout.Context, view ui.View, refs analysisContext, now time.Time, effective domain.AnalysisQuery, change func(analysisSelection, analysisSelection)) layout.Dimensions {
-	return c.layoutFilters(gtx, view, refs, now, effective, analysisFilterLayout{compact: true, searchableAccountScope: true}, change)
+	return c.layoutFilters(gtx, view, refs, now, effective, analysisFilterLayout{compact: true, searchableAccountScope: true, roundingBelowToolbar: true}, change)
 }
 
 func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View, context analysisContext, now time.Time, effective domain.AnalysisQuery, style analysisFilterLayout, change func(analysisSelection, analysisSelection)) layout.Dimensions {

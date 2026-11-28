@@ -170,8 +170,17 @@ func TestAssetTrendHeaderPreservesPickerAnchorsAndFocusWhenDataChanges(t *testin
 	}
 	h.press(key.NameEscape)
 	h.focused(&page.interval.Trigger)
-	h.press(key.NameReturn)
-	h.click("Week", false)
+	selectNextInterval := func(want application.AssetTrendGranularity) {
+		t.Helper()
+		h.press(key.NameReturn)
+		h.focused(&page.interval)
+		h.press(key.NameDownArrow)
+		h.press(key.NameReturn)
+		if page.trendInterval() != want {
+			t.Fatalf("selected granularity = %q, want %q", page.trendInterval(), want)
+		}
+	}
+	selectNextInterval(application.TrendWeek)
 	assertPageLabel(t, &h.router, "Loading asset changes…")
 	semanticBounds(t, &h.router, "Metric", true)
 	h.focused(&page.interval.Trigger)
@@ -179,8 +188,7 @@ func TestAssetTrendHeaderPreservesPickerAnchorsAndFocusWhenDataChanges(t *testin
 	finish()
 	assertPageLabel(t, &h.router, "Could not load asset changes.")
 	h.focused(&page.interval.Trigger)
-	h.press(key.NameReturn)
-	h.click("Month", false)
+	selectNextInterval(application.TrendMonth)
 	finish()
 	assertPageLabel(t, &h.router, "No asset changes are available for this period.")
 	semanticBounds(t, &h.router, "Metric", true)

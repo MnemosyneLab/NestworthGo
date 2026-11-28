@@ -52,25 +52,36 @@ func TestAssetChangesCashAndDateFiltersReadBackTheirSelection(t *testing.T) {
 	if help.Min.X < reset.Max.X || shortcuts.Max.Y > more.Min.Y || !overlapRow(more, summary) {
 		t.Fatalf("actions, shortcuts, and filter summary should have separate rows: reset=%v help=%v shortcuts=%v more=%v summary=%v", reset, help, shortcuts, more, summary)
 	}
-	query := page.current.query
-	h.router.Source().Execute(key.FocusCmd{Tag: &page.filters.reset})
-	h.frame()
-	// Gio's window routes an unhandled Tab through MoveFocus.
-	h.router.MoveFocus(key.FocusForward)
-	h.frame()
-	h.focused(&page.filters.roundingHelp)
-	h.press(key.NameReturn)
-	assertPageLabel(t, &h.router, helpText)
-	panel := h.shell.overlay.Panel
-	endDate := semanticBounds(t, &h.router, "结束日期", true)
-	if !h.shell.overlay.ByKeyboard || panel.Overlaps(endDate) || panel.Min.X <= summary.Min.X {
-		t.Fatalf("rounding guidance should open by keyboard clear of the date and beside the filter summary: panel=%v end=%v summary=%v", panel, endDate, summary)
+	checkRoundingHelp := func(fields ...image.Rectangle) {
+		t.Helper()
+		query := page.current.query
+		h.router.Source().Execute(key.FocusCmd{Tag: &page.filters.reset})
+		h.frame()
+		// Gio's window routes an unhandled Tab through MoveFocus.
+		h.router.MoveFocus(key.FocusForward)
+		h.frame()
+		h.focused(&page.filters.roundingHelp)
+		h.press(key.NameReturn)
+		assertPageLabel(t, &h.router, helpText)
+		panel := h.shell.overlay.Panel
+		anchor := semanticBounds(t, &h.router, helpName, false)
+		if !h.shell.overlay.ByKeyboard || h.shell.overlay.Anchor != anchor {
+			t.Fatalf("rounding guidance should retain its real keyboard trigger: overlay=%v info=%v",
+				h.shell.overlay.Anchor, anchor)
+		}
+		for _, field := range fields {
+			if panel.Min.Y < field.Max.Y {
+				t.Fatalf("rounding guidance %v covers toolbar controls through %v", panel, field)
+			}
+		}
+		h.press(key.NameEscape)
+		h.focused(&page.filters.roundingHelp)
+		if page.current.query != query || findPageLabel(&h.router, helpText) != nil {
+			t.Fatal("rounding guidance changed the query or remained visible after Escape")
+		}
 	}
-	h.press(key.NameEscape)
-	h.focused(&page.filters.roundingHelp)
-	if page.current.query != query || findPageLabel(&h.router, helpText) != nil {
-		t.Fatal("rounding guidance changed the query or remained visible after Escape")
-	}
+	checkRoundingHelp(semanticBounds(t, &h.router, "结束日期", true), semanticBounds(t, &h.router, "上一周期", false),
+		semanticBounds(t, &h.router, "下一周期", false), more)
 	click("最近 1 周")
 	click("上一周期")
 	if got := page.current.query; got.From != "2026-08-24" || got.To != "2026-08-30" || !got.IncludeCash {
@@ -78,6 +89,8 @@ func TestAssetChangesCashAndDateFiltersReadBackTheirSelection(t *testing.T) {
 	}
 	click("下一周期")
 	click("更多筛选")
+	checkRoundingHelp(semanticBounds(t, &h.router, "更多筛选", false),
+		semanticBounds(t, &h.router, "现金", true), semanticBounds(t, &h.router, "投资标的筛选", true))
 	h.click("估值", true)
 	click("原生货币")
 	h.click("现金", true)
