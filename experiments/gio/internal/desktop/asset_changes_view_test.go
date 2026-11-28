@@ -66,7 +66,7 @@ func TestAssetTrendSummaryDistinguishesValueChangeFromReturn(t *testing.T) {
 	var router input.Router
 	router.Frame(gtx.Ops)
 	assertPageLabel(t, &router, "+US$30.00")
-	assertPageLabel(t, &router, "+3.00%")
+	assertPageLabel(t, &router, "+3%")
 	assertPageLabel(t, &router, "变化率 =（期末价值 − 期初价值）÷ 期初价值，包含资金进出，不代表投资收益率。")
 }
 

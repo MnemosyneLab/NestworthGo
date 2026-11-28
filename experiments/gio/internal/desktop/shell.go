@@ -530,6 +530,11 @@ func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {
 			request := navigationRequest{target: navigationTarget{route: historyRoute}}
 			if filters := s.trail.current().historyFilters; !filters.Equal(history.Filters{}) {
 				request.historyFilters = filters
+				// A receipt reached from Categories is the detail of this
+				// scoped list. Closing it leaves one visit from Assets.
+				if source := s.trail.adjacent(-1); source != nil && source.target.route == assetChangesRoute && source.asset.tab == assetCategoriesTab {
+					request.closeAssetReceipt = true
+				}
 				s.pendingNavigation = &request
 				return
 			}

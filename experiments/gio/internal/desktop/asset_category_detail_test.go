@@ -185,15 +185,36 @@ func TestAssetCategoryRecordsMatchWailsAndRestoreOriginFocus(t *testing.T) {
 	h.press(key.NameReturn)
 	p.workers.Wait()
 	h.frame()
+	categoryPosition := h.shell.stage.Position
 	h.click("View in Ledger activity", false)
 	ledger.reads.workers.Wait()
 	h.frame()
+	receiptCursor, receiptVisitID := h.shell.trail.cursor, h.shell.trail.current().id
 	h.click("Back to ledger activity", false)
+	h.frame()
 	ledger.model.Wait()
+	ledger.reads.workers.Wait()
 	h.frame()
 	filters := ledger.model.Filters()
+	rows := ledger.model.Rows()
 	if h.shell.trail.current().target.activity != "" || filters.Account != bank.Account.ID ||
-		filters.From != "2026-08-02" || filters.To != "2026-08-02" {
-		t.Fatalf("closing the activity lost its scoped timeline: %+v", filters)
+		filters.From != "2026-08-02" || filters.To != "2026-08-02" || len(rows) != 1 || rows[0].ID != activity.Activity.ID {
+		t.Fatalf("closing the activity lost its scoped timeline: filters %+v, rows %+v, read error %v", filters, rows, ledger.model.Err())
 	}
+	if h.shell.trail.cursor != receiptCursor || h.shell.trail.current().id == receiptVisitID {
+		t.Fatal("closing the category receipt should replace it with a new timeline visit")
+	}
+	h.focused(ledger.detailButton(activity.Activity.ID))
+	h.click("Back", false)
+	h.frame()
+	p.workers.Wait()
+	h.frame()
+	if h.shell.activeRoute() != assetChangesRoute || p.state.tab != assetCategoriesTab ||
+		p.categoryType() != application.CategorySpending || p.current == nil || p.current.query != sheet.query {
+		t.Fatal("one Back from the scoped timeline did not restore the original category")
+	}
+	if position := h.shell.stage.Position; position.First != categoryPosition.First || position.Offset != categoryPosition.Offset {
+		t.Fatalf("Back restored the category to the wrong position: got %+v, want %+v", position, categoryPosition)
+	}
+	h.focused(button)
 }
