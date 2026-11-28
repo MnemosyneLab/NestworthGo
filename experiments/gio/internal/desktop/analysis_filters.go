@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,12 +72,11 @@ func (s analysisSelection) clearAdditional() analysisSelection {
 type analysisFilterControls struct {
 	selection                analysisSelection
 	scope, target, valuation ui.Select
-	account, currency        ui.Select
-	returnCash               ui.Select
+	account, currency, cash  ui.Select
 	assetClass, member       ui.Select
 	instrument               ui.Select
 	from, to                 ui.DatePicker
-	cash, more, reset, clear widget.Clickable
+	more, reset, clear       widget.Clickable
 	roundingHelp             widget.Clickable
 	chips                    [5]widget.Clickable
 	shortcuts                analysisDateShortcuts
@@ -141,14 +141,22 @@ func readAnalysisContext(ctx context.Context, reader analysisContextReader) (ana
 	for _, member := range members {
 		out.members = append(out.members, ui.Choice{ID: member.ID.String(), Label: member.Name})
 	}
+	if source, ok := reader.(interface {
+		Household(context.Context) (domain.Household, error)
+	}); ok {
+		if household, err := source.Household(ctx); err == nil {
+			out.baseCurrency = household.BaseCurrency
+		}
+	}
 	return out, nil
 }
 
-func (c *analysisFilterControls) layout(gtx layout.Context, view ui.View, refs analysisReferences, origin *wealthHistoryOrigin, now time.Time, effective domain.AnalysisQuery, change func(analysisSelection, analysisSelection)) layout.Dimensions {
-	return c.layoutFilters(gtx, view, refs, origin, now, effective, nil, change)
+func (c *analysisFilterControls) layout(gtx layout.Context, view ui.View, refs analysisContext, now time.Time, effective domain.AnalysisQuery, change func(analysisSelection, analysisSelection)) layout.Dimensions {
+	return c.layoutFilters(gtx, view, refs, now, effective, analysisFilterLayout{compact: true, searchableAccountScope: true, roundingBelowToolbar: true}, change)
 }
 
-func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View, refs analysisReferences, origin *wealthHistoryOrigin, now time.Time, effective domain.AnalysisQuery, returns *returnFilterLayout, change func(analysisSelection, analysisSelection)) layout.Dimensions {
+func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View, context analysisContext, now time.Time, effective domain.AnalysisQuery, style analysisFilterLayout, change func(analysisSelection, analysisSelection)) layout.Dimensions {
+	refs, origin := context.analysisReferences, context.origin
 	l := view.Language
 	if c.more.Clicked(gtx) {
 		c.expanded = !c.expanded
@@ -171,10 +179,6 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 		set(selection.clearAdditional())
 		selection = c.selection
 		gtx.Execute(key.FocusCmd{Tag: &c.more})
-	}
-	if returns == nil && c.cash.Clicked(gtx) {
-		selection.excludeCash = !selection.excludeCash
-		set(selection)
 	}
 	if c.expanded {
 		for index := range c.chips {
@@ -199,15 +203,9 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 		{ID: string(domain.ScopeAccount), Label: l.Text(i18n.AnalysisAccount)},
 		{ID: string(domain.ScopeInstrument), Label: l.Text(i18n.AnalysisInstrument)},
 	}
-	baseLabel := l.Text(i18n.AnalysisBase)
-	nativeLabel := l.Text(i18n.AnalysisNative)
-	if returns != nil {
-		baseLabel = returns.baseLabel(l)
-		nativeLabel = l.Text(i18n.ReturnFilterNative)
-	}
 	values := []ui.Choice{
-		{ID: string(domain.ValuationBase), Label: baseLabel},
-		{ID: string(domain.ValuationNative), Label: nativeLabel},
+		{ID: string(domain.ValuationBase), Label: analysisBaseLabel(l, context.baseCurrency)},
+		{ID: string(domain.ValuationNative), Label: l.Text(i18n.ReturnFilterNative)},
 	}
 	fields := []analysisFilterField{
 		analysisSelect(&c.scope, i18n.AnalysisScope, scopes, string(scope), false, func(value string) {
@@ -221,13 +219,10 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 		if scope == domain.ScopeInstrument {
 			choices, label = refs.instruments, i18n.AnalysisInstrument
 		}
-		searchable := true
-		if returns != nil {
-			label = i18n.ReturnFilterScopeTarget
-			if scope == domain.ScopeAccount {
-				searchable = false
-			}
+		if style.scopeTargetLabel != i18n.NoMessage {
+			label = style.scopeTargetLabel
 		}
+		searchable := scope == domain.ScopeInstrument || style.searchableAccountScope
 		fields = append(fields, analysisSelect(&c.target, label, choices, selection.scope.ID, searchable, func(value string) {
 			next := c.selection
 			next.scope.ID = value
@@ -256,12 +251,8 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 		if selection.from != "" {
 			toOptions.Min = max(dates.Min, selection.from)
 		}
-		fromLabel := i18n.HistoryFilterFrom
-		if returns != nil {
-			fromLabel = i18n.ReturnFilterStart
-		}
 		fields = append(fields,
-			analysisDate(&c.from, fromLabel, fromOptions, from, func(value string) {
+			analysisDate(&c.from, i18n.ReturnFilterStart, fromOptions, from, func(value string) {
 				next := c.selection
 				next.from, next.to = value, to
 				set(next)
@@ -278,19 +269,12 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 		currencies := append([]ui.Choice{{Label: l.Text(i18n.AnalysisAllCurrencies)}}, supportedCurrencyChoices...)
 		members := append([]ui.Choice{{Label: l.Text(i18n.AnalysisAllMembers)}}, refs.members...)
 		instruments := append([]ui.Choice{{Label: l.Text(i18n.AnalysisAllInstruments)}}, refs.instruments...)
-		valuationLabel := i18n.AnalysisValuation
-		if returns != nil {
-			valuationLabel = i18n.ReturnFilterValuation
-		}
 		additional = append(additional,
-			analysisSelect(&c.valuation, valuationLabel, values, string(val), false, func(value string) {
+			analysisSelect(&c.valuation, i18n.ReturnFilterValuation, values, string(val), false, func(value string) {
 				next := c.selection
 				next.valuation = domain.Valuation(value)
 				set(next)
-			}))
-		if returns != nil {
-			additional = append(additional, c.returnCashFilter(l, selection, set))
-		}
+			}), c.cashFilter(l, selection, set))
 		additional = append(additional, analysisSelect(&c.account, i18n.AnalysisAccountFilter, accounts, selection.account, true, func(value string) {
 			next := c.selection
 			next.account = value
@@ -317,67 +301,7 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 				set(next)
 			}))
 	}
-	if returns != nil {
-		return c.layoutReturnFilters(gtx, view, *returns, refs, selection, fields, additional, analysisDateWindow{from, to}, origin.first, last, set)
-	}
-	return view.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			view.Origin = view.Origin.Add(image.Pt(gtx.Dp(12), gtx.Dp(12)))
-			width := gtx.Constraints.Max.X
-			drawFields := func(fields []analysisFilterField, offset int) layout.Dimensions {
-				return ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-					return (ui.Grid{MinColumn: 155, Gap: 10, MaxColumns: 4, Balanced: true}).Layout(gtx, view, len(fields),
-						func(gtx layout.Context, view ui.View, i int) layout.Dimensions { return fields[i](gtx, view) })
-				})
-			}
-			gap := gtx.Dp(10)
-			primary := drawFields(fields, 0)
-			offset := primary.Size.Y + gap
-			if origin.first <= last {
-				shortcuts := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-					return c.shortcuts.layout(gtx, view, analysisDateWindow{from, to}, origin.first, last, func(window analysisDateWindow) {
-						next := c.selection
-						next.from, next.to = window.from, window.to
-						set(next)
-					})
-				})
-				offset += shortcuts.Size.Y + gap
-			}
-			widgets := []layout.Widget{
-				view.ButtonOf(&c.reset, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Title: l.Text(i18n.AnalysisReset)}),
-				analysisToggle(view, &c.more, l.Text(i18n.AnalysisMoreFilters), c.expanded),
-			}
-			if c.expanded {
-				widgets = append(widgets, analysisToggle(view, &c.cash, l.Text(i18n.AnalysisIncludeCash), !selection.excludeCash))
-				if selection != selection.clearAdditional() {
-					widgets = append(widgets, view.Button(&c.clear, l.Text(i18n.AnalysisClearAdditional)))
-				}
-			}
-			buttons := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, _ ui.View) layout.Dimensions {
-				return (ui.Wrap{Gap: 8}).Layout(gtx, len(widgets), func(gtx layout.Context, i int) layout.Dimensions {
-					return widgets[i](gtx)
-				})
-			})
-			offset += buttons.Size.Y + gap
-			summary := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-				return view.Message(analysisFilterSummary(l, refs, selection), view.Colors.SecondaryInk)(gtx)
-			})
-			offset += summary.Size.Y
-			if len(additional) > 0 {
-				chips := c.chipWidgets(view, refs, selection)
-				if len(chips) > 0 {
-					dims := ui.Place(gtx, view, image.Pt(0, offset+gap), width, func(gtx layout.Context, _ ui.View) layout.Dimensions {
-						return (ui.Wrap{Gap: 8}).Layout(gtx, len(chips), func(gtx layout.Context, index int) layout.Dimensions {
-							return chips[index](gtx)
-						})
-					})
-					offset += dims.Size.Y + gap
-				}
-				offset += gap + drawFields(additional, offset+gap).Size.Y
-			}
-			return layout.Dimensions{Size: image.Pt(width, offset)}
-		})
-	})
+	return c.layoutToolbar(gtx, view, style, context, selection, fields, additional, analysisDateWindow{from, to}, origin.first, last, set)
 }
 
 func analysisAssetClasses(l i18n.Language) []ui.Choice {
@@ -388,17 +312,38 @@ func analysisAssetClasses(l i18n.Language) []ui.Choice {
 	return choices
 }
 
-func analysisFilterSummary(l i18n.Language, refs analysisReferences, s analysisSelection) string {
-	valuation := i18n.AnalysisBase
+func analysisBaseLabel(l i18n.Language, currency domain.CurrencyCode) string {
+	label := currency.String()
+	if label == "" {
+		label = "—"
+	}
+	return fmt.Sprintf(l.Text(i18n.ReturnFilterBase), label)
+}
+
+func (c *analysisFilterControls) cashFilter(l i18n.Language, selection analysisSelection, set func(analysisSelection)) analysisFilterField {
+	include, exclude := strconv.FormatBool(false), strconv.FormatBool(true)
+	choices := []ui.Choice{
+		{ID: include, Label: l.Text(i18n.ReturnFilterCashYes)},
+		{ID: exclude, Label: l.Text(i18n.ReturnFilterCashNo)},
+	}
+	return analysisSelect(&c.cash, i18n.AnalysisCash, choices, strconv.FormatBool(selection.excludeCash), false, func(value string) {
+		next := c.selection
+		next.excludeCash = value == exclude
+		set(next)
+	})
+}
+
+func analysisFilterSummary(l i18n.Language, context analysisContext, s analysisSelection) string {
+	valuation := analysisBaseLabel(l, context.baseCurrency)
 	if s.valuation == domain.ValuationNative {
-		valuation = i18n.AnalysisNative
+		valuation = l.Text(i18n.ReturnFilterNative)
 	}
-	cash := i18n.AnalysisCashIncluded
+	cash := i18n.ReturnFilterCashYes
 	if s.excludeCash {
-		cash = i18n.AnalysisCashExcluded
+		cash = i18n.ReturnFilterCashNo
 	}
-	labels := []string{l.Text(valuation), l.Text(cash)}
-	for _, label := range analysisChipLabels(l, refs, s) {
+	labels := []string{valuation, l.Text(cash)}
+	for _, label := range analysisChipLabels(l, context.analysisReferences, s) {
 		if label != "" {
 			labels = append(labels, label)
 		}

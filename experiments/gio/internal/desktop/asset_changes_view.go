@@ -44,13 +44,13 @@ func (p *assetChangesPage) layout(gtx layout.Context, view ui.View) layout.Dimen
 			now := p.clock()
 			month := returnMonth(now.In(p.refs.origin.location))
 			effective := returnCalendarQuery(month, month.AddDate(0, 1, -1), p.refs.origin, now)
-			return p.filters.layout(gtx, view, p.refs.analysisReferences, p.refs.origin, now, effective, func(analysisSelection, analysisSelection) {
+			return p.filters.layout(gtx, view, p.refs, now, effective, func(analysisSelection, analysisSelection) {
 				p.change()
 			})
 		})
 		offset += filters.Size.Y + gap
-		if p.state.tab == assetCategoriesTab || p.state.tab == assetTrendTab && (p.current == nil || p.current.trend == nil) {
-			options := ui.Place(gtx, view, image.Pt(0, offset), width, p.options)
+		if p.state.tab == assetCategoriesTab {
+			options := ui.Place(gtx, view, image.Pt(0, offset), width, p.categoryOptions)
 			offset += options.Size.Y + gap
 		}
 	}
@@ -58,40 +58,40 @@ func (p *assetChangesPage) layout(gtx layout.Context, view ui.View) layout.Dimen
 	return layout.Dimensions{Size: image.Pt(width, offset+body.Size.Y)}
 }
 
-func (p *assetChangesPage) options(gtx layout.Context, view ui.View) layout.Dimensions {
+const (
+	assetCategoryPickerWidth  = 184
+	assetCategoryHintMinWidth = 220
+	assetCategoryHintMaxWidth = 456
+)
+
+func (p *assetChangesPage) categoryOptions(gtx layout.Context, view ui.View) layout.Dimensions {
 	l := view.Language
-	var fields []analysisFilterField
-	if p.state.tab == assetCategoriesTab {
-		kinds := []application.AnalysisCategoryType{application.CategoryIncome, application.CategorySpending, application.CategoryFees,
-			application.CategoryInvestmentReturn, application.CategoryDividendInterest}
-		types := make([]ui.Choice, 0, len(kinds))
-		for _, kind := range kinds {
-			types = append(types, ui.Choice{ID: string(kind), Label: l.Text(assetCategoryLabel(kind))})
-		}
-		fields = append(fields, analysisSelect(&p.category, i18n.AssetCategoryType, types, string(p.categoryType()), false, func(value string) {
-			p.state.category = application.AnalysisCategoryType(value)
-			p.change()
-		}), func(gtx layout.Context, view ui.View) layout.Dimensions {
-			return view.Message(l.Text(i18n.AssetCategoryHint), view.Colors.SecondaryInk)(gtx)
-		})
-	} else {
-		intervals := []ui.Choice{
-			{ID: string(application.TrendDay), Label: l.Text(i18n.AssetDaily)},
-			{ID: string(application.TrendWeek), Label: l.Text(i18n.AssetWeekly)},
-			{ID: string(application.TrendMonth), Label: l.Text(i18n.AssetMonthly)},
-		}
-		fields = append(fields,
-			analysisSelect(&p.interval, i18n.AssetInterval, intervals, string(p.trendInterval()), false, func(value string) {
-				p.state.interval = application.AssetTrendGranularity(value)
-				p.change()
-			}),
-			analysisSelect(&p.metric, i18n.AssetTrendMetric, assetTrendChoices(l), string(p.trendMetric()), false, func(value string) {
-				p.state.metric = application.AssetTrendMetric(value)
-				p.change()
-			}))
+	kinds := [...]application.AnalysisCategoryType{application.CategoryIncome, application.CategorySpending, application.CategoryFees,
+		application.CategoryInvestmentReturn, application.CategoryDividendInterest}
+	types := make([]ui.Choice, 0, len(kinds))
+	for _, kind := range kinds {
+		types = append(types, ui.Choice{ID: string(kind), Label: l.Text(assetCategoryLabel(kind))})
 	}
-	return (ui.Grid{MinColumn: 160, Gap: 10, MaxColumns: len(fields)}).Layout(gtx, view, len(fields),
-		func(gtx layout.Context, view ui.View, i int) layout.Dimensions { return fields[i](gtx, view) })
+	selector := analysisSelect(&p.category, i18n.AssetCategoryType, types, string(p.categoryType()), false, func(value string) {
+		p.state.category = application.AnalysisCategoryType(value)
+		p.change()
+	})
+	width, gap := gtx.Constraints.Max.X, gtx.Dp(ui.Space12)
+	pickerWidth := min(width, gtx.Dp(assetCategoryPickerWidth))
+	picker := ui.Place(gtx, view, image.Point{}, pickerWidth, selector)
+	hint := func(gtx layout.Context, view ui.View) layout.Dimensions {
+		gtx.Constraints.Min.X = 0
+		return view.Message(l.Text(i18n.AssetCategoryHint), view.Colors.SecondaryInk)(gtx)
+	}
+	if remaining := width - pickerWidth - gap; remaining >= gtx.Dp(assetCategoryHintMinWidth) {
+		// Align the explanation beside the trigger, below its field label.
+		y := picker.Size.Y - gtx.Dp(ui.ControlDefault)
+		next := ui.Place(gtx, view, image.Pt(pickerWidth+gap, y), min(remaining, gtx.Dp(assetCategoryHintMaxWidth)), hint)
+		return layout.Dimensions{Size: image.Pt(width, max(picker.Size.Y, y+next.Size.Y))}
+	}
+	y := picker.Size.Y + gap
+	next := ui.Place(gtx, view, image.Pt(0, y), width, hint)
+	return layout.Dimensions{Size: image.Pt(width, y+next.Size.Y)}
 }
 
 func (p *assetChangesPage) content(gtx layout.Context, view ui.View) layout.Dimensions {
@@ -120,6 +120,9 @@ func (p *assetChangesPage) content(gtx layout.Context, view ui.View) layout.Dime
 			rows = append(rows, ui.Rigid(returnMonthButton(view, &p.reload, i18n.HistoryRetry, nil, true)))
 		}
 	}
+	if p.state.tab == assetTrendTab {
+		return p.layoutAssetTrend(gtx, view, rows)
+	}
 	if result := p.current; result != nil && result.query.From <= result.query.To {
 		rangeLabel := wealthDay(view, result.query.From) + " – " + wealthDay(view, result.query.To)
 		rows = append(rows, ui.Rigid(view.Body(ui.TextLabel, rangeLabel, view.Colors.Ink)))
@@ -129,8 +132,6 @@ func (p *assetChangesPage) content(gtx layout.Context, view ui.View) layout.Dime
 				rows = append(rows, ui.Rigid(p.assetCoverageLink(view, result.query)))
 			}
 			rows = append(rows, p.assetDriverRows(view, *result.drivers, result.query)...)
-		case result.trend != nil:
-			rows = append(rows, p.assetTrendRows(view, *result.trend, result.query)...)
 		case result.categories != nil:
 			rows = append(rows, p.categoryRows(view, *result.categories)...)
 		}
@@ -152,10 +153,10 @@ func (p *assetChangesPage) assetCoverageLink(view ui.View, query domain.Analysis
 func (p *assetChangesPage) assetDriverRows(view ui.View, data application.AssetChangeResult, query domain.AnalysisQuery) []ui.ColumnChild {
 	l := view.Language
 	var rows []ui.ColumnChild
-	if data.ValuationForced == nil || !data.Available {
-		rows = append(rows, ui.Rigid(view.Message(analysisBasis(l, query.Valuation, data.ValuationForced), view.Colors.SecondaryInk)))
-	}
 	if !data.Available {
+		if data.ValuationForced != nil {
+			rows = append(rows, ui.Rigid(assetValuationWarning(view)))
+		}
 		hint := i18n.AssetDriverNoDataHint
 		if data.MissingReason == "no usable asset days are available for this period" {
 			hint = i18n.AssetDriverNoUsableDays
@@ -219,18 +220,10 @@ func assetDriverSummary(view ui.View, data application.AssetChangeResult, scope 
 		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
 			rows := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextHeading, l.Text(title), view.Colors.Ink))}
 			if data.ValuationForced != nil {
-				rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.AssetValuationForced), view.Colors.WarningInk)))
+				rows = append(rows, ui.Rigid(assetValuationWarning(view)))
 			}
 			rows = append(rows, ui.Rigid(assetSummaryFigures(view, data.Summary, false, true)))
-			rateHint := l.Text(i18n.AssetSummaryRateHint)
-			if data.Summary.ChangeRate == nil {
-				reason := i18n.AssetSummaryRateIncomplete
-				if data.Summary.ChangeRateMissingReason == "nonpositive_beginning" {
-					reason = i18n.AssetSummaryRateNonpositive
-				}
-				rateHint += " " + l.Text(reason)
-			}
-			rows = append(rows, ui.Rigid(view.Message(rateHint, view.Colors.SecondaryInk)))
+			rows = append(rows, ui.Rigid(assetChangeRateHint(view, data.Summary)))
 			if data.Status == domain.CompletenessPartial {
 				coverage := l.Text(i18n.AssetPartialCoverage)
 				if data.MissingReason != "" {
@@ -243,11 +236,33 @@ func assetDriverSummary(view ui.View, data application.AssetChangeResult, scope 
 	}
 }
 
+func assetValuationWarning(view ui.View) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		return view.Badge(gtx, ui.BadgeWarning, view.Language.Text(i18n.AssetValuationForced))
+	}
+}
+
+func assetChangeRateHint(view ui.View, totals application.AssetChangeSummary) layout.Widget {
+	l := view.Language
+	hint := l.Text(i18n.AssetSummaryRateHint)
+	if totals.ChangeRate == nil {
+		reason := i18n.AssetSummaryRateIncomplete
+		if totals.ChangeRateMissingReason == "nonpositive_beginning" {
+			reason = i18n.AssetSummaryRateNonpositive
+		}
+		hint += " " + l.Text(reason)
+	}
+	return view.Message(hint, view.Colors.SecondaryInk)
+}
+
 func assetSummary(view ui.View, totals application.AssetChangeSummary, debts bool) layout.Widget {
-	figures := assetSummaryFigures(view, totals, debts, false)
 	return func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return view.CardPadded(gtx, figures)
+		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
+			return (ui.Column{Gap: ui.Space8}).Layout(gtx,
+				ui.Rigid(assetSummaryFigures(view, totals, debts, false)),
+				ui.Rigid(assetChangeRateHint(view, totals)))
+		})
 	}
 }
 
@@ -259,11 +274,10 @@ func assetSummaryFigures(view ui.View, totals application.AssetChangeSummary, de
 	}{
 		{i18n.AssetBeginning, assetLevelMoney(view, totals.BeginningValue, debts), ui.TextMoneyMD},
 		{i18n.AssetEnding, assetLevelMoney(view, totals.EndingValue, debts), ui.TextMoneyMD},
-		{i18n.AssetNetChange, assetMoney(view, totals.Change, debts), ui.TextMoneyMD},
-		{i18n.AssetChangeRate, returnRate(view, totals.ChangeRate), ui.TextMetricMD},
+		{i18n.AssetSummaryChange, assetMoney(view, totals.Change, debts), ui.TextMoneyMD},
+		{i18n.AssetSummaryRate, returnRate(view, totals.ChangeRate), ui.TextMetricMD},
 	}
-	if drivers {
-		figures[2].label, figures[3].label = i18n.AssetSummaryChange, i18n.AssetSummaryRate
+	if !debts {
 		figures[2].value = assetSignedMoney(view, totals.Change)
 	}
 	// The change and its rate carry the gain or loss color. A debt that grows
@@ -282,7 +296,13 @@ func assetSummaryFigures(view ui.View, totals application.AssetChangeSummary, de
 		return view.Colors.Destructive
 	}
 	return func(gtx layout.Context) layout.Dimensions {
-		return (ui.Grid{MinColumn: 135, Gap: 12, MaxColumns: len(figures), Balanced: true}).Layout(gtx, view, len(figures),
+		// Four trend figures need stable columns for both formatted money and
+		// labels. Keep two balanced rows when the chart card is narrower.
+		grid := ui.Grid{MinColumn: 200, Gap: ui.Space12, MaxColumns: len(figures), Balanced: true}
+		if drivers {
+			grid.MinColumn = 135
+		}
+		return grid.Layout(gtx, view, len(figures),
 			func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
 				figure := figures[i]
 				return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(4)}.Layout(gtx,
@@ -315,40 +335,40 @@ func (p *assetChangesPage) categoryRows(view ui.View, data application.Categorie
 		}
 		return []ui.ColumnChild{ui.Rigid(assetEmpty(view, title, hint))}
 	}
-	rows := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextHeading, l.Text(assetCategoryLabel(p.categoryType())), view.Colors.Ink))}
-	if data.Total != nil {
-		label, total := l.Text(i18n.AssetCategoryTotal), assetSignedMoney(view, data.Total)
-		rows = append(rows, ui.Rigid(labeledRow(view, label+" · "+total, label, total, view.Colors.Ink)))
-	}
+	heading := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextHeading, l.Text(assetCategoryLabel(p.categoryType())), view.Colors.Ink))}
 	if data.ValuationForced != nil {
-		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.AnalysisBaseFallback), view.Colors.SecondaryInk)))
+		heading = append(heading, ui.Rigid(assetValuationWarning(view)))
 	}
 	if data.Status == domain.CompletenessPartial {
-		rows = append(rows, ui.Rigid(view.Message(l.Text(assetCoverageCopy(data.MissingReason)), view.Colors.WarningInk)))
+		heading = append(heading, ui.Rigid(view.Message(l.Text(assetCoverageCopy(data.MissingReason)), view.Colors.WarningInk)))
+	}
+	if data.Total != nil {
+		heading = append(heading, ui.Rigid(view.Message(l.Text(i18n.AssetCategoryTotal), view.Colors.SecondaryInk)),
+			ui.Rigid(summaryFigure(view, ui.TextMoneyMD, assetSignedMoney(view, data.Total), view.Colors.Ink)))
 	}
 	if len(data.Rows) == 0 {
-		return append(rows, ui.Rigid(assetEmpty(view, i18n.AssetCategoryEmpty, i18n.AssetCategoryEmptyHint)))
+		heading = append(heading, ui.Rigid(assetEmptyContent(view, i18n.AssetCategoryEmpty, i18n.AssetCategoryEmptyHint)))
 	}
+	// Short results fit without a nested scroller. Long results retain their
+	// existing virtualized list and independent scroll position.
 	if len(data.Rows) <= 6 {
-		// A short list is one card as tall as its rows, not a scroller with
-		// empty space under them.
-		return append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return view.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-				children := make([]layout.FlexChild, 0, 2*len(data.Rows))
-				for i := range data.Rows {
-					if i > 0 {
-						children = append(children, layout.Rigid(view.Hairline))
-					}
-					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Top: 8, Bottom: 8, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return p.categoryButton(gtx, view, data.Rows[i])
-						})
-					}))
-				}
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-			})
-		}))
+		for i, row := range data.Rows {
+			if i > 0 {
+				heading = append(heading, ui.Rigid(view.Hairline))
+			}
+			heading = append(heading, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return p.categoryButton(gtx, view, row)
+			}))
+		}
+	}
+	rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
+			return (ui.Column{Gap: ui.Space8}).Layout(gtx, heading...)
+		})
+	})}
+	if len(data.Rows) <= 6 {
+		return rows
 	}
 	return append(rows, ui.Fill(func(gtx layout.Context) layout.Dimensions {
 		return analysisResultList(gtx, view, &p.list, l.Text(i18n.AssetCategories), len(data.Rows), func(gtx layout.Context, i int) layout.Dimensions {
@@ -373,14 +393,18 @@ func assetCategoryLabel(kind application.AnalysisCategoryType) i18n.MessageID {
 }
 
 func assetEmpty(view ui.View, title, hint i18n.MessageID) layout.Widget {
-	l := view.Language
 	return func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
-			return (ui.Column{Gap: ui.Space4}).Layout(gtx,
-				ui.Rigid(view.Body(ui.TextLabel, l.Text(title), view.Colors.Ink)),
-				ui.Rigid(view.Message(l.Text(hint), view.Colors.SecondaryInk)))
-		})
+		return view.CardPadded(gtx, assetEmptyContent(view, title, hint))
+	}
+}
+
+func assetEmptyContent(view ui.View, title, hint i18n.MessageID) layout.Widget {
+	l := view.Language
+	return func(gtx layout.Context) layout.Dimensions {
+		return (ui.Column{Gap: ui.Space4}).Layout(gtx,
+			ui.Rigid(view.Body(ui.TextLabel, l.Text(title), view.Colors.Ink)),
+			ui.Rigid(view.Message(l.Text(hint), view.Colors.SecondaryInk)))
 	}
 }
 

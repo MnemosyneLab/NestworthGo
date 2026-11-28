@@ -37,6 +37,16 @@ type analysisDateCopy struct {
 	previous, next i18n.MessageID
 }
 
+var analysisFilterDateCopy = analysisDateCopy{
+	presets: [len(analysisDatePresets)]i18n.MessageID{
+		i18n.ReturnShortcutDay, i18n.ReturnShortcutWeek, i18n.ReturnShortcutMonth,
+		i18n.ReturnShortcutQuarter, i18n.ReturnShortcutHalfYear, i18n.ReturnShortcutYear,
+		i18n.ReturnShortcutAll,
+	},
+	previous: i18n.ReturnPreviousPeriod,
+	next:     i18n.ReturnNextPeriod,
+}
+
 type analysisDateShortcuts struct {
 	presets        [len(analysisDatePresets)]widget.Clickable
 	previous, next widget.Clickable

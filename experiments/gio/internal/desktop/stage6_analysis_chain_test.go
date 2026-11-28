@@ -132,6 +132,11 @@ func TestStage6PairedAccountFilteredAnalysisRoundTrip(t *testing.T) {
 		t.Fatalf("the grouped driver breakdown differs from Wails: %+v", assets.driver)
 	}
 	priceTrigger := assets.driver.trigger
+	accountAmount := assertPageLabel(t, &h.router, "Harbor Brokerage · +€25.00")
+	openReturns := assertPageLabel(t, &h.router, "Open return analysis")
+	if gap := openReturns.Min.Y - accountAmount.Max.Y; gap < 0 || gap > h.metric().Dp(36) {
+		t.Fatalf("the action is detached from the short driver breakdown: last row %v, action %v", accountAmount, openReturns)
+	}
 	savedAssetOffset := h.shell.stage.Position.Offset
 	if savedAssetOffset <= 0 {
 		t.Fatal("the fixture did not scroll to the compact grouped driver row")

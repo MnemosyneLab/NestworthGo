@@ -105,6 +105,12 @@ func (n *navigationTrail) push(entry navigationEntry) {
 	n.cursor = len(n.entries) - 1
 }
 
+func (n *navigationTrail) replace(entry navigationEntry) {
+	n.nextID++
+	entry.id = n.nextID
+	n.entries[n.cursor] = entry
+}
+
 func (n *navigationTrail) rename(target navigationTarget, name string) {
 	for _, entries := range [][]navigationEntry{n.entries, n.recent} {
 		for i := range entries {
@@ -174,6 +180,7 @@ type navigationRequest struct {
 	returns               *returnAnalysisVisit
 	historyFilters        history.Filters
 	historyAction         historyRowAction
+	closeAssetReceipt     bool
 	maintenanceTab        bool
 	catalogEditor         *domain.Instrument
 }
@@ -358,8 +365,14 @@ func (s *shell) navigate(gtx layout.Context, request navigationRequest) {
 		s.trail.push(*request.recent)
 		s.restoreVisit(s.trail.current())
 	} else {
-		s.trail.push(navigationEntry{target: request.target, name: request.name, accountsArchived: request.accountsArchived,
-			tasks: tasksVisit{tab: request.tasksTab, holdingSession: request.tasksSession, reconciliationAccount: request.tasksAccount}, asset: request.asset, returns: request.returns, historyFilters: request.historyFilters})
+		next := navigationEntry{target: request.target, name: request.name, accountsArchived: request.accountsArchived,
+			tasks: tasksVisit{tab: request.tasksTab, holdingSession: request.tasksSession, reconciliationAccount: request.tasksAccount}, asset: request.asset, returns: request.returns, historyFilters: request.historyFilters}
+		if request.closeAssetReceipt {
+			next.history.focused = source.target.activity
+			s.trail.replace(next)
+		} else {
+			s.trail.push(next)
+		}
 		entry = s.trail.current()
 		if request.maintenanceTab {
 			entry.focus = request.focus
@@ -499,7 +512,7 @@ func (s *shell) navigate(gtx layout.Context, request navigationRequest) {
 		}
 	}
 	s.narrowExpanded = false
-	s.restoreFocus = request.step != 0 || request.recent != nil || entry.target.hasObject() || request.maintenanceTab
+	s.restoreFocus = request.step != 0 || request.recent != nil || entry.target.hasObject() || request.maintenanceTab || request.closeAssetReceipt
 	if s.restoreFocus && s.hasMaintenanceTabs() {
 		for i := range s.maintenanceTabs {
 			tab := &s.maintenanceTabs[i]

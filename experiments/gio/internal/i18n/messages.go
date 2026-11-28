@@ -945,11 +945,20 @@ const (
 	AnalysisBaseFallback
 	AssetTrend
 	AssetTrendMetric
+	AssetTrendNetWorth
+	AssetTrendAssets
+	AssetTrendLiabilities
 	AssetTrendInvestmentReturn
 	AssetTrendChartHelp
 	AssetTrendMissingValue
 	AssetTrendMissingPeriods
 	AssetTrendPeriodValue
+	AssetTrendAnalysisDaysIncomplete
+	AssetTrendInputsUnavailable
+	AssetTrendRatePartial
+	AssetTrendCoverageComplete
+	AssetTrendCoverageUnavailable
+	AssetTrendValuationReturnPending
 	AssetDrivers
 	AssetCategories
 	AssetCategoryType
@@ -989,6 +998,9 @@ const (
 	AssetDriverByInstrument
 	AssetDriverByAccount
 	AssetNoDriverDetail
+	AssetDriverFXImpactHelp
+	AssetDriverFXSpreadHelp
+	AssetResidualOpenHistory
 	AssetOpenDay
 	AssetOpenReturn
 	AssetNetWorthChange
