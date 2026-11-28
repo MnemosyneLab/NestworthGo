@@ -448,6 +448,10 @@ func TestReturnAnalysisCalendarAndDayMatchWails(t *testing.T) {
 	assertPageLabel(t, &h.router, "Showing 0 of 1 groups. 1 hidden.")
 	assertPageLabel(t, &h.router, "Instrument · Contribution / Return rate")
 	assertPageLabel(t, &h.router, "Synthetic fund · +US$25.00 · +25%")
+	search := semanticBounds(t, &h.router, "Search contributions", true)
+	if search.Dy() > h.metric().Dp(ui.ControlDefault+ui.Space4) || !page.output.ranking.search.Field.Editor.SingleLine {
+		t.Fatalf("contribution search is not a compact single-line field: %v", search)
+	}
 	h.click("Search contributions", true)
 	h.router.Queue(key.EditEvent{Text: "No match"})
 	h.frame()
@@ -460,6 +464,11 @@ func TestReturnAnalysisCalendarAndDayMatchWails(t *testing.T) {
 	h.frame()
 	assertPageLabel(t, &h.router, "Synthetic fund · +US$25.00 · +25%")
 	h.click("Largest impact", false)
+	h.click("Display count", true)
+	countPicker := semanticBounds(t, &h.router, "Display count", true)
+	if h.shell.overlay.Trigger != &page.output.ranking.count.Trigger || !h.shell.overlay.Anchor.Overlaps(countPicker) {
+		t.Fatalf("contribution count menu did not open at its trigger: control=%v anchor=%v", countPicker, h.shell.overlay.Anchor)
+	}
 	h.click("Show 20", false)
 	assertPageLabel(t, &h.router, "Showing 1 of 1 groups. 0 hidden.")
 	h.click("More filters", false)
@@ -605,6 +614,10 @@ type calendarFilterReader struct {
 	lastAssets domain.AnalysisQuery
 }
 
+func (r *calendarFilterReader) Household(context.Context) (domain.Household, error) {
+	return domain.Household{BaseCurrency: "USD"}, nil
+}
+
 func (r *calendarFilterReader) HistoryOrigin(context.Context) (*domain.HistoryOrigin, error) {
 	return &domain.HistoryOrigin{StartedAt: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), Timezone: "UTC"}, nil
 }
@@ -699,6 +712,13 @@ func TestReturnAnalysisTabsKeepWailsMonthAndFilters(t *testing.T) {
 		}
 	}
 	settle()
+	assertPageLabel(t, &h.router, "Base currency (USD) · Include cash")
+	help := i18n.English.Text(i18n.ReturnFilterRounding)
+	h.click(help, false)
+	h.frame()
+	assertPageLabel(t, &h.router, i18n.English.Text(i18n.ReturnFilterRoundingHelp))
+	h.press(key.NameEscape)
+	h.focused(&p.filters.roundingHelp)
 	h.click("Last week", false)
 	settle()
 	if page := p.filters.selection; page.from != "2026-08-31" || page.to != "2026-09-06" {
@@ -714,7 +734,7 @@ func TestReturnAnalysisTabsKeepWailsMonthAndFilters(t *testing.T) {
 	if page := p.filters.selection; page.from != "2026-08-31" || page.to != "2026-09-06" {
 		t.Fatalf("next week bounds = %+v", page)
 	}
-	h.click("Reset filters", false)
+	h.click("Portfolio defaults", false)
 	settle()
 	selectOption := func(field, option string) {
 		h.click(field, true)
@@ -723,11 +743,10 @@ func TestReturnAnalysisTabsKeepWailsMonthAndFilters(t *testing.T) {
 	}
 	selectOption("Scope", "Instrument")
 	assertPageLabel(t, &h.router, "Choose an account or instrument for this scope.")
-	selectOption("Instrument", "Synthetic fund")
+	selectOption("Select scope", "Synthetic fund")
 	h.click("More filters", false)
 	selectOption("Valuation", "Native currency")
-	h.click("Include cash", false)
-	settle()
+	selectOption("Cash", "Exclude cash")
 	selectOption("Account filter", "Synthetic brokerage")
 	h.click("Currency", true)
 	h.router.Queue(key.EditEvent{Text: "USD"})

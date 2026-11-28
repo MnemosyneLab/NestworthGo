@@ -21,19 +21,17 @@ func (p *returnAnalysisPage) contributionRankingChart(view ui.View, data applica
 			gtx.Execute(key.FocusCmd{Tag: chart})
 		}
 		view.Focus.Watch(gtx, chart)
-		return view.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			dims, events := chart.Layout(gtx, view, spec)
-			if selection := charts.Apply(charts.Selection{}, events); !selection.IsZero() {
-				for _, bar := range spec.Bars {
-					if bar.ID == selection.Item {
-						p.openContribution(string(bar.ID), bar.Label, chart)
-						gtx.Execute(op.InvalidateCmd{})
-						break
-					}
+		dims, events := chart.Layout(gtx, view, spec)
+		if selection := charts.Apply(charts.Selection{}, events); !selection.IsZero() {
+			for _, bar := range spec.Bars {
+				if bar.ID == selection.Item {
+					p.openContribution(string(bar.ID), bar.Label, chart)
+					gtx.Execute(op.InvalidateCmd{})
+					break
 				}
 			}
-			return dims
-		})
+		}
+		return dims
 	}
 }
 

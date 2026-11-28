@@ -783,6 +783,26 @@ const (
 	ReturnDayValuation
 	ReturnBaseAmount
 	ReturnNativeAmount
+	ReturnFilterStart
+	ReturnFilterReset
+	ReturnFilterScopeTarget
+	ReturnFilterBase
+	ReturnFilterValuation
+	ReturnFilterCashYes
+	ReturnFilterCashNo
+	ReturnFilterRounding
+	ReturnFilterRoundingHelp
+	ReturnRateDaysLinked
+	ReturnRateDaysUnavailable
+	ReturnRateDaysShort
+	ReturnOtherCoverageGaps
+	ReturnAmountPartialLabel
+	ReturnAmountUnavailableLabel
+	ReturnWeekdayLabel
+	ReturnCalendarDayLayout
+	ReturnIssueAccountValueFX
+	ReturnIssueInstrumentValueFX
+	RankingLimit
 	ReturnTrendModeHint
 	ReturnDailyRateHint
 	ReturnCumulativeBaselineHint
