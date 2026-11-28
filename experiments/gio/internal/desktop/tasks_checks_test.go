@@ -319,6 +319,9 @@ func TestTaskChecksSeparateEmptyStatesAndLateRead(t *testing.T) {
 	h.click("Tasks & checks", false)
 	tasks.workers.Wait()
 	h.frame()
+	// The shared all-clear hint arrives after the initial Upcoming read.
+	tasks.workers.Wait()
+	h.frame()
 	h.click("Open Data maintenance", false)
 	health.workers.Wait()
 	h.frame()

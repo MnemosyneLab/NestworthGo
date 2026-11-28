@@ -68,18 +68,20 @@ type reconciliationListVisit struct {
 
 type reconciliationSessionList struct {
 	reconciliationListVisit
-	working                 map[string]*widget.Clickable
-	filters                 [len(reconciliationSessionFilters)]widget.Clickable
-	previous, next          widget.Clickable
-	scrollHistory, focusTab bool
-	returned                string
-	rowOrigin               image.Point
-	rowHeights              []int
+	working                    map[string]*widget.Clickable
+	statusFilter               ui.Select
+	previous, next             widget.Clickable
+	scrollHistory, focusFilter bool
+	returned                   string
+	rowOrigin                  image.Point
+	viewport                   image.Rectangle
+	rowHeights                 []int
 }
 
 func (p *tasksPage) layoutReconciliationList(gtx layout.Context, view ui.View) layout.Dimensions {
 	state := &p.reconciliationList
 	viewport := image.Rectangle{Min: view.Origin, Max: view.Origin.Add(gtx.Constraints.Max)}
+	state.viewport = viewport
 	if view.Overlay != nil {
 		view.Overlay.ScrollOutsidePanel(gtx, &p.list, viewport)
 	}
@@ -154,11 +156,11 @@ func (p *tasksPage) holdingReconciliationRows(view ui.View) []layout.Widget {
 			page := at / reconciliationSessionsPerPage
 			if state.entry.working || page != state.page {
 				state.page = page
-				p.list.Position = layout.Position{First: len(rows) + 2 + at%reconciliationSessionsPerPage}
+				p.list.Position = layout.Position{First: len(rows) + 1 + at%reconciliationSessionsPerPage}
 			}
 			c.restore = portfolioButton(c.sessionButtons, state.returned)
 		} else {
-			state.scrollHistory, state.focusTab = true, true
+			state.scrollHistory, state.focusFilter = true, true
 		}
 	}
 	state.returned = ""
@@ -167,7 +169,7 @@ func (p *tasksPage) holdingReconciliationRows(view ui.View) []layout.Widget {
 		p.list.Position = layout.Position{First: len(rows)}
 		state.scrollHistory = false
 	}
-	rows = append(rows, tradeTitle(view, i18n.ReconciliationHistoryTitle), p.reconciliationSessionStatus(view))
+	rows = append(rows, p.reconciliationHistoryHeader(view))
 	if len(matching) == 0 {
 		empty := i18n.ReconciliationHistoryNoMatches
 		if state.filter == reconciliationAll {
@@ -301,22 +303,50 @@ func reconciliationSessionTone(status string) ui.BadgeTone {
 	}
 }
 
-func (p *tasksPage) reconciliationSessionStatus(view ui.View) layout.Widget {
+func (p *tasksPage) reconciliationHistoryHeader(view ui.View) layout.Widget {
 	state, l := &p.reconciliationList, view.Language
+	view = view.WithScrollAnchors(&p.list)
+	options := make([]ui.Choice, 0, len(reconciliationSessionFilters))
+	for _, filter := range reconciliationSessionFilters {
+		options = append(options, ui.Choice{ID: fmt.Sprint(filter.filter), Label: l.Text(filter.label)})
+	}
+	title := view.Body(ui.TextHeading, l.Text(i18n.ReconciliationHistoryTitle), view.Colors.Ink)
 	return func(gtx layout.Context) layout.Dimensions {
-		return view.TabTrack(gtx, len(reconciliationSessionFilters), func(gtx layout.Context, index int) layout.Dimensions {
-			filter, button := reconciliationSessionFilters[index], &state.filters[index]
-			if filter.filter == state.filter && state.focusTab && gtx.Enabled() {
-				gtx.Execute(key.FocusCmd{Tag: button})
-				state.focusTab = false
+		origin := state.rowOrigin
+		picker := func(gtx layout.Context) layout.Dimensions {
+			if state.focusFilter && gtx.Enabled() {
+				gtx.Execute(key.FocusCmd{Tag: &state.statusFilter.Trigger})
+				state.focusFilter = false
 			}
-			if button.Clicked(gtx) && filter.filter != state.filter {
-				state.filter, state.page = filter.filter, 0
-				state.scrollHistory, state.focusTab = true, true
-				gtx.Execute(op.InvalidateCmd{})
-			}
-			return view.TabSegment(button, l.Text(filter.label), state.filter == filter.filter)(gtx)
-		})
+			state.statusFilter.Layout(gtx, view, ui.PickerField{
+				Label: i18n.ReconciliationHistoryTitle, HideLabel: true, Origin: origin, Disabled: !gtx.Enabled(),
+			}, ui.SelectOptions{Items: options}, fmt.Sprint(state.filter), func(id string) {
+				for _, option := range reconciliationSessionFilters {
+					if fmt.Sprint(option.filter) == id && option.filter != state.filter {
+						state.filter, state.page = option.filter, 0
+						state.scrollHistory, state.focusFilter = true, true
+						gtx.Execute(op.InvalidateCmd{})
+						break
+					}
+				}
+			})
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(ui.ControlDefault))}
+		}
+		if ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 480) {
+			width := gtx.Dp(208)
+			origin.X += gtx.Constraints.Max.X - width
+			return layout.Flex{Gap: gtx.Dp(ui.Space12)}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: 4}.Layout(gtx, title)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
+					return picker(gtx)
+				}))
+		}
+		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return fieldPosition(gtx, &origin, title) }),
+			layout.Rigid(picker))
 	}
 }
 
@@ -326,11 +356,11 @@ func (p *tasksPage) reconciliationSessionPager(view ui.View, pages int) layout.W
 		switch {
 		case state.page > 0 && state.previous.Clicked(gtx):
 			state.page--
-			state.scrollHistory, state.focusTab = true, true
+			state.scrollHistory, state.focusFilter = true, true
 			gtx.Execute(op.InvalidateCmd{})
 		case state.page+1 < pages && state.next.Clicked(gtx):
 			state.page++
-			state.scrollHistory, state.focusTab = true, true
+			state.scrollHistory, state.focusFilter = true, true
 			gtx.Execute(op.InvalidateCmd{})
 		}
 		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
@@ -355,5 +385,5 @@ func (p *tasksPage) backToReconciliationList(view ui.View) {
 		c.restore = trigger
 		return
 	}
-	state.scrollHistory, state.focusTab = true, true
+	state.scrollHistory, state.focusFilter = true, true
 }

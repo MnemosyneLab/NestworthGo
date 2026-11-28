@@ -57,44 +57,53 @@ func (p *tasksPage) upcomingFilterTabs(view ui.View) layout.Widget {
 }
 
 func (p *tasksPage) upcomingRows(view ui.View, rows []layout.Widget, items []domain.UpcomingAction) []layout.Widget {
-	before := len(rows)
-	more, attention, scheduled := false, 0, 0
-	limit := max(p.upcomingLimit, taskUpcomingPageSize)
+	var attention, scheduled, filtered []domain.UpcomingAction
 	for _, row := range items {
 		if !p.upcomingFilter.matches(row) {
 			continue
 		}
-		if p.upcomingFilter == taskUpcomingAll {
-			n, heading, count := &scheduled, i18n.TasksScheduled, p.current.Counts.Scheduled
-			if row.Group == "attention" {
-				n, heading, count = &attention, i18n.TasksAttention, p.current.Counts.Attention
-			}
-			if *n == 0 {
-				label := fmt.Sprintf("%s · %d", view.Language.Text(heading), count)
-				rows = append(rows, view.Body(ui.TextHeading, label, view.Colors.Ink))
-			}
-			if *n >= limit {
-				more = true
-				continue
-			}
-			*n += 1
-		} else if len(rows)-before >= limit {
-			more = true
-			break
+		switch {
+		case p.upcomingFilter != taskUpcomingAll:
+			filtered = append(filtered, row)
+		case row.Group == "attention":
+			attention = append(attention, row)
+		default:
+			scheduled = append(scheduled, row)
 		}
-		rows = append(rows, p.card(view, row))
 	}
-	if len(rows) == before {
-		rows = append(rows, emptyState(view, view.Language.Text(i18n.TasksEmpty)))
+	if len(attention)+len(scheduled)+len(filtered) == 0 {
+		return append(rows, upcomingSection(upcomingEmpty(view)))
 	}
-	if more {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+
+	limit := max(p.upcomingLimit, taskUpcomingPageSize)
+	counts, l := p.current.Counts, view.Language
+	for _, section := range []struct {
+		items []domain.UpcomingAction
+		title i18n.MessageID
+		count int
+	}{{attention, i18n.TasksAttention, counts.Attention}, {scheduled, i18n.TasksScheduled, counts.Scheduled}, {filtered, i18n.NoMessage, 0}} {
+		if len(section.items) == 0 {
+			continue
+		}
+		if section.title != i18n.NoMessage {
+			title := fmt.Sprintf("%s · %d", l.Text(section.title), section.count)
+			rows = append(rows, upcomingSectionHeading(view, title))
+		}
+		shown := section.items[:min(len(section.items), limit)]
+		for i, row := range shown {
+			rows = append(rows, p.card(view, row, i == 0 && section.title == i18n.NoMessage, i == len(shown)-1))
+		}
+	}
+	if len(attention) > limit || len(scheduled) > limit || len(filtered) > limit {
+		rows = append(rows, upcomingSection(func(gtx layout.Context) layout.Dimensions {
 			if p.upcomingMore.Clicked(gtx) {
 				p.upcomingLimit = limit + taskUpcomingPageSize
 				gtx.Execute(op.InvalidateCmd{})
 			}
-			return returnMonthButton(view, &p.upcomingMore, i18n.TasksShowMoreActions, nil, true)(gtx)
-		})
+			return layout.Center.Layout(gtx, view.ButtonOf(&p.upcomingMore, ui.ButtonSpec{
+				Variant: ui.ButtonOutline, Title: l.Text(i18n.TasksShowMoreActions),
+			}))
+		}))
 	}
 	return rows
 }

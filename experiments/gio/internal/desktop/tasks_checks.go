@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"image"
 	"slices"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/lucide"
 	"github.com/waltwang/nestworth-go/internal/domain"
 )
 
@@ -95,21 +97,16 @@ func (p *tasksPage) reviewRows(view ui.View) []layout.Widget {
 	l := view.Language
 	report := p.review
 	var rows []layout.Widget
-	summary := report.Summary
-	if report.PublishedOn != "" {
-		date := historyDay(view, report.PublishedOn)
-		counts := fmt.Sprintf(l.Text(i18n.TasksReviewSummary), summary.MatchedGroups, summary.TotalGroups, summary.PendingGroups, summary.ActionableRules, summary.UnknownGroups)
-		rows = append(rows, fundsCard(view, counts, view.Message(fmt.Sprintf(l.Text(i18n.TasksReviewPublished), date), view.Colors.SecondaryInk)))
-	}
-	if status := taskReviewProjection(view, report.ProjectionStatus); status != nil {
-		rows = append(rows, status)
+	if summary := taskReviewSummary(view, report); summary != nil {
+		rows = append(rows, summary)
 	}
 	if len(report.Items) == 0 && report.ProjectionStatus == "complete" {
+		defaultFilter := normalizeTaskReviewFilter(p.reviewFilter) == (domain.ReviewAlertFilter{Status: taskReviewStatusUnignored})
 		label := i18n.TasksReviewNoMatches
-		if p.reviewFilter == (domain.ReviewAlertFilter{Status: "unignored"}) {
+		if defaultFilter {
 			label = i18n.TasksReviewEmpty
 		}
-		rows = append(rows, view.Message(l.Text(label), view.Colors.Ink))
+		rows = append(rows, taskReviewEmptyState(view, label, defaultFilter))
 	}
 	for _, group := range report.Items {
 		kind := l.Text(instrumentDetailTypes[group.InstrumentType])
@@ -117,24 +114,87 @@ func (p *tasksPage) reviewRows(view ui.View) []layout.Widget {
 		if group.Currency != "" {
 			meta = append(meta, group.Currency.String())
 		}
-		fields := []layout.Widget{view.Message(strings.Join(meta, " · "), view.Colors.SecondaryInk), taskReviewBadge(view, group.Status)}
+		title := func(gtx layout.Context) layout.Dimensions {
+			return (ui.Column{Gap: ui.Space2}).Layout(gtx,
+				ui.Rigid(view.Body(ui.TextHeading, group.DisplayName, view.Colors.Ink)),
+				ui.Rigid(view.Body(ui.TextCaption, strings.Join(meta, " · "), view.Colors.SecondaryInk)))
+		}
+		var fields []layout.Widget
 		if link := p.reviewInstrumentAction(view, group.InstrumentID, group.DisplayName); link != nil {
 			fields = append(fields, link)
 		}
 		for _, rule := range group.Rules {
+			if len(fields) != 0 {
+				fields = append(fields, view.Hairline)
+			}
 			known, hasKnownRead := p.reviewKnown[rule.EpisodeID]
-			fields = append(fields, view.Hairline, taskReviewRule(view, rule, p.reviewAcknowledgeButton(view, group.DisplayName, rule), known, hasKnownRead))
+			fields = append(fields, taskReviewRule(view, rule, p.reviewAcknowledgeButton(view, group.DisplayName, rule), known, hasKnownRead))
 		}
 		if p.reviewIgnore.reposition && p.reviewIgnore.restore == group.InstrumentID {
 			p.list.Position = layout.Position{First: len(rows)}
 			p.reviewIgnore.reposition = false
 		}
-		card := fundsCardWithHeader(view, p.reviewIgnoreHeader(view, group), fields...)
+		card := fundsCardWithHeader(view, p.reviewIgnoreHeader(view, group, title), fields...)
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return accessibility.Row(gtx, group.InstrumentID, card)
 		})
 	}
 	return rows
+}
+
+func taskReviewSummary(view ui.View, report *domain.ReviewAlertPage) layout.Widget {
+	l := view.Language
+	status := taskReviewProjection(view, report.ProjectionStatus)
+	if report.PublishedOn == "" && report.ProjectionStatus != "complete" {
+		return status
+	}
+	summary := report.Summary
+	counts := fmt.Sprintf(l.Text(i18n.TasksReviewSummary), summary.MatchedGroups, summary.TotalGroups, summary.PendingGroups, summary.ActionableRules, summary.UnknownGroups)
+	rows := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextLabel, counts, view.Colors.Ink))}
+	if report.PublishedOn != "" {
+		date := historyDay(view, report.PublishedOn)
+		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, fmt.Sprintf(l.Text(i18n.TasksReviewPublished), date), view.Colors.SecondaryInk)))
+	}
+	if status != nil {
+		rows = append(rows, ui.Rigid(status))
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return view.Panel(gtx, view.Colors.Divider, func(gtx layout.Context) layout.Dimensions {
+			return layout.UniformInset(ui.Space12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return (ui.Column{Gap: ui.Space4}).Layout(gtx, rows...)
+			})
+		})
+	}
+}
+
+func taskReviewEmptyState(view ui.View, label i18n.MessageID, success bool) layout.Widget {
+	icon, ink, fill := lucide.ClipboardCheck, view.Colors.SecondaryInk, view.Colors.HoverSurface
+	if success {
+		icon, ink = lucide.CircleCheck, view.Colors.Success
+		fill = ui.Mix(view.Colors.Surface, ink, 0.12)
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						side := gtx.Dp(40)
+						size := image.Pt(side, side)
+						gtx.Constraints = layout.Exact(size)
+						ui.FillRoundRect(gtx, image.Rectangle{Max: size}, ui.RadiusFull, fill)
+						return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							side := gtx.Dp(20)
+							gtx.Constraints = layout.Exact(image.Pt(side, side))
+							return icon.Layout(gtx, ink)
+						})
+					}),
+					layout.Rigid(view.Body(ui.TextLabel, view.Language.Text(label), view.Colors.Ink)),
+				)
+			})
+		})
+	}
 }
 
 func (p *tasksPage) statementRows(view ui.View) []layout.Widget {

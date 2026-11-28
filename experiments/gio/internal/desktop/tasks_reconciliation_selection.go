@@ -7,12 +7,16 @@ import (
 	"strings"
 
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/widget"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/lucide"
 	"github.com/waltwang/nestworth-go/internal/domain"
 )
 
@@ -25,9 +29,14 @@ type reconciliationSelection struct {
 	owner, kind, institution                                  string
 	ownerPick, typePick, institutionPick                      ui.Select
 	clear, selectVisible, deselectVisible, deselectAll, retry widget.Clickable
+	openingNote                                               widget.Clickable
+	noteOpen, focusNote                                       bool
 }
 
 func (s *reconciliationSelection) includes(id domain.AccountID) bool {
+	if box := s.checks[id]; box != nil {
+		return box.Value
+	}
 	return s.selected == nil || s.selected[id.String()]
 }
 
@@ -45,6 +54,16 @@ func (s *reconciliationSelection) freeze(ids []string) {
 	s.selected = make(map[string]bool, len(ids))
 	for _, id := range ids {
 		s.selected[id] = true
+	}
+	for id, box := range s.checks {
+		box.Value = s.selected[id.String()]
+	}
+}
+
+func (s *reconciliationSelection) setChoice(id domain.AccountID, selected bool) {
+	s.selected[id.String()] = selected
+	if box := s.checks[id]; box != nil {
+		box.Value = selected
 	}
 }
 
@@ -99,9 +118,24 @@ func (p *tasksPage) reconciliationSelectionCard(view ui.View, d *holdingReconDra
 			origin := p.reconciliationList.rowOrigin.Add(image.Pt(padding, padding))
 			rows := []layout.Widget{tradeTitle(view, i18n.ReconciliationSelectAccounts)}
 			rows = append(rows, p.reconciliationSelectionRows(view, &origin, d, ready)...)
-			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-				return d.note.Layout(gtx, view, ui.FieldOptions{Label: i18n.ReconciliationOpeningNote, MaxBytes: 2000, Disabled: !ready})
-			})
+			if d.selection.noteOpen {
+				rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+					dims := d.note.Layout(gtx, view, ui.FieldOptions{Label: i18n.ReconciliationOpeningNote, MaxBytes: 2000, Disabled: !ready})
+					if d.selection.focusNote && ready && gtx.Enabled() {
+						viewport := p.reconciliationList.viewport
+						top := origin.Y - view.PageScrollOffset()
+						if viewport.Dy() >= dims.Size.Y && (top < viewport.Min.Y || top+dims.Size.Y > viewport.Max.Y) {
+							margin := min(gtx.Dp(ui.Space8), viewport.Dy()-dims.Size.Y)
+							view.RestorePageScroll(max(0, origin.Y-viewport.Min.Y-margin))
+							gtx.Execute(op.InvalidateCmd{})
+						} else {
+							d.note.Focus(gtx)
+							d.selection.focusNote = false
+						}
+					}
+					return dims
+				})
+			}
 			if d.problem != i18n.NoMessage {
 				rows = append(rows, view.Message(l.Text(d.problem), view.Colors.ErrorInk))
 			}
@@ -116,10 +150,36 @@ func (p *tasksPage) reconciliationSelectionCard(view ui.View, d *holdingReconDra
 					gtx.Execute(op.InvalidateCmd{})
 				}
 				c.restoreFocus(gtx, &c.start)
-				if !canReview {
-					gtx = gtx.Disabled()
+				s := d.selection
+				if ready && s.openingNote.Clicked(gtx) {
+					s.noteOpen = !s.noteOpen
+					s.focusNote = s.noteOpen
+					gtx.Execute(op.InvalidateCmd{})
 				}
-				return view.PrimaryButton(&c.start, l.Text(i18n.ReconciliationStart))(gtx)
+				actions := []layout.Widget{
+					func(gtx layout.Context) layout.Dimensions {
+						if !canReview {
+							gtx = gtx.Disabled()
+						}
+						return view.PrimaryButton(&c.start, l.Text(i18n.ReconciliationStart))(gtx)
+					},
+					func(gtx layout.Context) layout.Dimensions {
+						if !ready {
+							gtx = gtx.Disabled()
+						}
+						icon := lucide.ChevronDown
+						if s.noteOpen {
+							icon = lucide.ChevronUp
+						}
+						return view.ButtonOf(&s.openingNote, ui.ButtonSpec{
+							Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Title: l.Text(i18n.ReconciliationOpeningNote),
+							Icon: icon, Toggle: true, Selected: s.noteOpen,
+						})(gtx)
+					},
+				}
+				return (ui.Wrap{Gap: ui.Space8}).Layout(gtx, len(actions), func(gtx layout.Context, i int) layout.Dimensions {
+					return actions[i](gtx)
+				})
 			})
 			children := make([]layout.FlexChild, 0, len(rows))
 			for _, row := range rows {
@@ -137,7 +197,7 @@ func (p *tasksPage) reconciliationSelectionRows(view ui.View, origin *image.Poin
 	var rows []layout.Widget
 	if directory.ownersFailed {
 		rows = append(rows, view.Message(l.Text(i18n.DirectoryLoadError), view.Colors.SecondaryInk),
-			reconciliationSelectionButton(view, &s.retry, i18n.HistoryRetry, ready, p.read))
+			reconciliationSelectionButton(view, &s.retry, i18n.HistoryRetry, ui.ButtonLink, ready, p.read))
 	}
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 		if !ready {
@@ -153,22 +213,22 @@ func (p *tasksPage) reconciliationSelectionRows(view ui.View, origin *image.Poin
 		rows := s.visible(directory.accounts)
 		chosen, visibleChosen := s.chosen(directory.accounts), s.chosen(rows)
 		items := []layout.Widget{
-			reconciliationSelectionButton(view, &s.clear, i18n.ReconciliationClearFilters, ready && (s.owner != "" || s.kind != "" || s.institution != ""), func() {
+			reconciliationSelectionButton(view, &s.clear, i18n.ReconciliationClearFilters, ui.ButtonGhost, ready && (s.owner != "" || s.kind != "" || s.institution != ""), func() {
 				s.owner, s.kind, s.institution = "", "", ""
 			}),
-			reconciliationSelectionButton(view, &s.selectVisible, i18n.ReconciliationSelectVisible, ready && len(visibleChosen) < len(rows), func() {
+			reconciliationSelectionButton(view, &s.selectVisible, i18n.ReconciliationSelectVisible, ui.ButtonOutline, ready && len(visibleChosen) < len(rows), func() {
 				s.freeze(chosen)
 				for _, row := range rows {
-					s.selected[row.Account.ID.String()] = true
+					s.setChoice(row.Account.ID, true)
 				}
 			}),
-			reconciliationSelectionButton(view, &s.deselectVisible, i18n.ReconciliationDeselectVisible, ready && len(visibleChosen) != 0, func() {
+			reconciliationSelectionButton(view, &s.deselectVisible, i18n.ReconciliationDeselectVisible, ui.ButtonOutline, ready && len(visibleChosen) != 0, func() {
 				s.freeze(chosen)
 				for _, row := range rows {
-					delete(s.selected, row.Account.ID.String())
+					s.setChoice(row.Account.ID, false)
 				}
 			}),
-			reconciliationSelectionButton(view, &s.deselectAll, i18n.ReconciliationDeselectAll, ready && len(chosen) != 0, func() {
+			reconciliationSelectionButton(view, &s.deselectAll, i18n.ReconciliationDeselectAll, ui.ButtonGhost, ready && len(chosen) != 0, func() {
 				s.freeze(nil)
 			}),
 		}
@@ -225,13 +285,18 @@ func reconciliationStartEvidence(view ui.View, s *reconciliationSelection, accou
 	return rows
 }
 
-func reconciliationSelectionButton(view ui.View, button *widget.Clickable, label i18n.MessageID, enabled bool, action func()) layout.Widget {
+func reconciliationSelectionButton(view ui.View, button *widget.Clickable, label i18n.MessageID, variant ui.ButtonVariant, enabled bool, action func()) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		if enabled && button.Clicked(gtx) {
 			action()
 			gtx.Execute(op.InvalidateCmd{})
 		}
-		return taskPagerButton(view, button, label, enabled)(gtx)
+		if !enabled {
+			gtx = gtx.Disabled()
+		}
+		return view.ButtonOf(button, ui.ButtonSpec{
+			Variant: variant, Size: ui.ButtonSmall, Title: view.Language.Text(label),
+		})(gtx)
 	}
 }
 
@@ -296,11 +361,9 @@ func (s *reconciliationSelection) accountCheck(gtx layout.Context, view ui.View,
 	a, l := row.Account, view.Language
 	box := s.checks[a.ID]
 	if box == nil {
-		box = new(widget.Bool)
+		box = &widget.Bool{Value: s.includes(a.ID)}
 		s.checks[a.ID] = box
 	}
-	selected := s.includes(a.ID)
-	box.Value = selected
 	var detail []string
 	for _, share := range row.Ownership.Shares() {
 		at := slices.IndexFunc(directory.members, func(m domain.Member) bool { return m.ID == share.MemberID })
@@ -314,14 +377,40 @@ func (s *reconciliationSelection) accountCheck(gtx layout.Context, view ui.View,
 		detail = append(detail, row.InstitutionName)
 	}
 	detail = append(detail, l.Text(accountTypes[a.AccountType]))
-	size := holdingReconColumn(gtx, []layout.Widget{
-		view.Checkbox(box, a.Name+" · "+a.DefaultCurrency.String()),
-		view.Message(strings.Join(detail, " · "), view.Colors.SecondaryInk),
+	name := a.Name + " · " + a.DefaultCurrency.String()
+	subtitle := strings.Join(detail, " · ")
+	before := box.Value
+	view.Focus.Watch(gtx, box)
+	dims := accessibility.Checkbox(gtx, box, name, func(gtx layout.Context) layout.Dimensions {
+		return box.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			semantic.CheckBox.Add(gtx.Ops)
+			semantic.LabelOp(name).Add(gtx.Ops)
+			if gtx.Enabled() {
+				pointer.CursorPointer.Add(gtx.Ops)
+			}
+			fill, border := view.Colors.Surface, view.Colors.Divider
+			if box.Value {
+				fill = ui.Mix(fill, view.Colors.Accent, 0.05)
+				border = ui.Mix(border, view.Colors.Accent, 0.40)
+			}
+			return view.Surface(gtx, ui.SurfaceSpec{Fill: fill, Border: border, Radius: ui.RadiusXL}, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 10, Bottom: 10, Left: ui.Space12, Right: ui.Space12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space12)}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return checkBox(gtx, view, box.Value) }),
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(2)}.Layout(gtx,
+								layout.Rigid(view.Body(ui.TextLabel, name, view.Colors.Ink)),
+								layout.Rigid(view.Body(ui.TextCaption, subtitle, view.Colors.SecondaryInk)))
+						}))
+				})
+			})
+		})
 	})
-	if box.Value != selected {
-		s.freeze(s.chosen(directory.accounts))
-		s.selected[a.ID.String()] = box.Value
+	if gtx.Enabled() && gtx.Focused(box) {
+		view.Colors.FocusRing(gtx, image.Rectangle{Max: dims.Size}, ui.RadiusXL)
+	}
+	if box.Value != before {
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	return size
+	return dims
 }

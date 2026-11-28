@@ -2156,6 +2156,8 @@ const (
 	TasksUpcomingOverdueOne
 	TasksUpcomingVerifyReceipt
 	TasksUpcomingReserveAmount
+	TasksUpcomingOneDataCheck
+	TasksUpcomingShortfallAmount
 	TasksUpcomingBlockedOverdue
 	TasksUpcomingSortInDays
 	TasksUpcomingReceiptDate
@@ -2386,6 +2388,8 @@ const (
 	ProductAddCostFact
 	ProductAddValueFact
 
+	TasksIntroDescription
+	TasksIntroAllClear
 	TasksUpcomingTab
 	TasksInvestmentTab
 	TasksReconciliationTab

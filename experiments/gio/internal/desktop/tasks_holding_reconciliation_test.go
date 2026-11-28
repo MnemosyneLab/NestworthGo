@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/internal/application"
@@ -199,7 +201,15 @@ func TestTasksHoldingReconciliationCostCorrection(t *testing.T) {
 	}
 	click("Back to session list")
 	h.focused(&c.start)
+	// The start action and the working shortcut share the compact scroll area.
+	// Scroll back to the shortcut before using it a second time.
+	h.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse,
+		Position: f32.Pt(float32(h.size.X*3/4), float32(h.size.Y*3/4)), Scroll: f32.Pt(0, -800)})
+	settle()
 	click("Open holdings reconciliation · Harbor Brokerage")
+	if c.session == nil || c.session.ID != id {
+		t.Fatal("the visible working shortcut did not reopen the same session")
+	}
 	click("Back to session list")
 	h.focused(tasks.reconciliationList.working[id])
 

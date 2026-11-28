@@ -39,6 +39,15 @@ func (s *shell) pageTitleAction(gtx layout.Context, view ui.View) layout.Widget 
 		if p := s.funds; p != nil && s.trail.current().target.product == "" && len(p.productAccounts()) != 0 {
 			return p.productTitleAction(view)
 		}
+	case tasksRoute:
+		if p := s.tasks; p != nil && !p.holdingRecon.active() {
+			switch p.tab {
+			case tasksUpcoming:
+				return p.upcomingRefreshAction(view)
+			case tasksInvestment:
+				return p.reviewHeaderActions(view)
+			}
+		}
 	case portfolioRoute:
 		if p := s.portfolio; p != nil {
 			return p.portfolioTitleAction(view.WithScrollAnchors(&s.stage))

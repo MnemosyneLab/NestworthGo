@@ -195,7 +195,7 @@ func TestTermDepositTasksMatchWailsAndRouteByProduct(t *testing.T) {
 	h.frame()
 	click("Tasks & checks")
 	label("Could not load upcoming actions.")
-	click("Retry")
+	click("Refresh")
 	label("Today and the next 30 days · 2026-11-22 · Asia/Singapore")
 	check(tasks.current)
 
@@ -300,7 +300,7 @@ func TestTermDepositTasksEmpty(t *testing.T) {
 	h.click("Tasks & checks", false)
 	tasks.workers.Wait()
 	h.frame()
-	assertPageLabel(t, &h.router, "No upcoming actions in this view.")
+	assertPageLabel(t, &h.router, "No known attention or scheduled items. See eligible items and data checks below.")
 }
 
 func TestProductTaskKeepsDueVerificationRestrictedToTermDeposits(t *testing.T) {

@@ -228,13 +228,26 @@ func TestReconciliationSessionListMatchesWailsAndRestoresOlderPage(t *testing.T)
 	if list.page != 0 {
 		t.Fatal("Previous did not restore the first completed page")
 	}
-	click("In progress")
+	chooseStatus := func(label string) {
+		t.Helper()
+		const history = "Saved sessions and history"
+		reveal(history)
+		bounds := h.revealed(history, true)
+		h.clickAt(bounds.Min.Add(bounds.Max).Div(2))
+		h.frame()
+		if h.shell.overlay.Trigger != &list.statusFilter.Trigger || !h.shell.overlay.Anchor.Overlaps(bounds) {
+			t.Fatalf("history filter did not open at its control: anchor=%v bounds=%v", h.shell.overlay.Anchor, bounds)
+		}
+		click(label)
+		h.focused(&list.statusFilter.Trigger)
+	}
+	chooseStatus("In progress")
 	assertPageLabel(t, &h.router, "No sessions match this filter.")
-	click("Paused")
+	chooseStatus("Paused")
 	if list.page != 0 || list.filter != reconciliationPaused || c.sessionButtons[active.ID] == nil || c.sessionButtons[active.ID] == list.working[active.ID] {
 		t.Fatal("paused history did not use its own row beside the working shortcut")
 	}
-	click("All sessions")
+	chooseStatus("All sessions")
 	if list.filter != reconciliationAll || list.page != 0 || c.sessionButtons[outside.ID] != nil {
 		t.Fatal("All sessions lost its account scope")
 	}

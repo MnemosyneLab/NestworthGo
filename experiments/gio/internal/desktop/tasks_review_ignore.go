@@ -85,58 +85,57 @@ func (p *tasksPage) reviewIgnoreWriting() bool {
 	return p.reviewIgnore.draft != nil && p.reviewIgnore.draft.request != nil
 }
 
-func (p *tasksPage) reviewIgnoreHeader(view ui.View, group domain.ReviewAlertGroup) layout.Widget {
-	title := view.Body(ui.TextHeading, group.DisplayName, view.Colors.Ink)
-	service, ok := p.checks.(taskReviewIgnoreService)
-	if !ok {
-		return title
-	}
-	if _, err := domain.ParseInstrumentID(group.InstrumentID.String()); err != nil {
-		return title
-	}
+func (p *tasksPage) reviewIgnoreHeader(view ui.View, group domain.ReviewAlertGroup, title layout.Widget) layout.Widget {
+	service, supported := p.checks.(taskReviewIgnoreService)
+	_, idErr := domain.ParseInstrumentID(group.InstrumentID.String())
 	return func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
-			layout.Flexed(1, title),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				s, l := &p.reviewIgnore, view.Language
-				if s.menus == nil {
-					s.menus = make(map[domain.InstrumentID]*ui.Select)
-				}
-				menu := s.menus[group.InstrumentID]
-				if menu == nil {
-					menu = &ui.Select{}
-					s.menus[group.InstrumentID] = menu
-				}
-				if s.restore == group.InstrumentID && gtx.Enabled() {
-					gtx.Execute(key.FocusCmd{Tag: &menu.Trigger})
-					s.restore = ""
-				}
-				labels := [...]string{
-					fmt.Sprintf(l.Text(i18n.TasksReviewIgnoreDays), 7),
-					fmt.Sprintf(l.Text(i18n.TasksReviewIgnoreDays), 30),
-					l.Text(i18n.TasksReviewIgnoreUntil),
-					l.Text(i18n.TasksReviewIgnorePermanent),
-				}
-				items := make([]ui.Choice, 0, len(labels))
-				disabled := s.draft != nil || group.Status == taskReviewStatusIgnored ||
-					p.request != nil || p.err != nil || p.reviewAck.intent != nil || p.reviewControls.refreshRequest != nil
-				for i, label := range labels {
-					items = append(items, ui.Choice{ID: strconv.Itoa(i), Label: label, Disabled: disabled})
-				}
-				size, pad := gtx.Dp(ui.ControlCompact), gtx.Dp(ui.Space20)
-				origin := s.rowOrigin.Add(image.Pt(s.rowWidth-pad-size, pad))
-				bounds := image.Rectangle{Min: origin, Max: origin.Add(image.Pt(size, size))}
-				label := fmt.Sprintf(l.Text(i18n.TasksReviewIgnoreMenu), group.DisplayName)
-				menu.Menu(gtx, view, bounds, items, label, "", nil, nil, 208, func(id string) {
-					index, err := strconv.Atoi(id)
-					if err == nil && index >= 0 && index < len(labels) && !disabled {
-						p.openReviewIgnore(service, group, taskReviewIgnoreChoice(index))
+		children := []layout.FlexChild{
+			layout.Flexed(1, title), layout.Rigid(taskReviewBadge(view, group.Status)),
+		}
+		if supported && idErr == nil {
+			children = append(children,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					s, l := &p.reviewIgnore, view.Language
+					if s.menus == nil {
+						s.menus = make(map[domain.InstrumentID]*ui.Select)
 					}
-				})
-				view.Focus.Watch(gtx, &menu.Trigger)
-				return view.ButtonOf(&menu.Trigger, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonCompact,
-					Name: label, Icon: lucide.Ellipsis})(gtx)
-			}))
+					menu := s.menus[group.InstrumentID]
+					if menu == nil {
+						menu = &ui.Select{}
+						s.menus[group.InstrumentID] = menu
+					}
+					if s.restore == group.InstrumentID && gtx.Enabled() {
+						gtx.Execute(key.FocusCmd{Tag: &menu.Trigger})
+						s.restore = ""
+					}
+					labels := [...]string{
+						fmt.Sprintf(l.Text(i18n.TasksReviewIgnoreDays), 7),
+						fmt.Sprintf(l.Text(i18n.TasksReviewIgnoreDays), 30),
+						l.Text(i18n.TasksReviewIgnoreUntil),
+						l.Text(i18n.TasksReviewIgnorePermanent),
+					}
+					items := make([]ui.Choice, 0, len(labels))
+					disabled := s.draft != nil || group.Status == taskReviewStatusIgnored ||
+						p.request != nil || p.err != nil || p.reviewAck.intent != nil || p.reviewRefreshPending()
+					for i, label := range labels {
+						items = append(items, ui.Choice{ID: strconv.Itoa(i), Label: label, Disabled: disabled})
+					}
+					size, pad := gtx.Dp(ui.ControlCompact), gtx.Dp(ui.Space20)
+					origin := s.rowOrigin.Add(image.Pt(s.rowWidth-pad-size, pad))
+					bounds := image.Rectangle{Min: origin, Max: origin.Add(image.Pt(size, size))}
+					label := fmt.Sprintf(l.Text(i18n.TasksReviewIgnoreMenu), group.DisplayName)
+					menu.Menu(gtx, view, bounds, items, label, "", nil, nil, 208, func(id string) {
+						index, err := strconv.Atoi(id)
+						if err == nil && index >= 0 && index < len(labels) && !disabled {
+							p.openReviewIgnore(service, group, taskReviewIgnoreChoice(index))
+						}
+					})
+					view.Focus.Watch(gtx, &menu.Trigger)
+					return view.ButtonOf(&menu.Trigger, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonCompact,
+						Name: label, Icon: lucide.Ellipsis})(gtx)
+				}))
+		}
+		return layout.Flex{Gap: gtx.Dp(ui.Space8)}.Layout(gtx, children...)
 	}
 }
 

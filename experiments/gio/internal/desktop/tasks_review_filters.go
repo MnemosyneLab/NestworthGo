@@ -32,6 +32,7 @@ type taskReviewControls struct {
 	refresh            widget.Clickable
 	refreshRequest     <-chan historyResult[application.ReviewReconcileResult]
 	refreshQueued      bool
+	startupChecked     bool
 	notice             i18n.MessageID
 }
 
@@ -121,7 +122,7 @@ func (p *tasksPage) changeReviewFilter(gtx layout.Context, filter domain.ReviewA
 func (p *tasksPage) layoutReviewFilters(gtx layout.Context, view ui.View) layout.Dimensions {
 	l, c := view.Language, &p.reviewControls
 	filter := p.reviewFilter
-	return (ui.Grid{MinColumn: 158, MaxColumns: 3, Gap: ui.Space8}).Layout(gtx, view, 3, func(gtx layout.Context, view ui.View, index int) layout.Dimensions {
+	field := func(gtx layout.Context, view ui.View, index int) layout.Dimensions {
 		switch index {
 		case 0:
 			if p.reviewIgnore.fallback && gtx.Enabled() && p.request == nil {
@@ -135,12 +136,12 @@ func (p *tasksPage) layoutReviewFilters(gtx layout.Context, view ui.View) layout
 					items = append(items, ui.Choice{ID: status, Label: l.Text(taskReviewStatusLabel(status))})
 				}
 			}
-			c.status.Layout(gtx, view, ui.PickerField{Label: i18n.TasksReviewStatusFilter, Origin: view.Origin},
+			c.status.Layout(gtx, view, ui.PickerField{Label: i18n.TasksReviewStatusFilter, Origin: view.Origin, HideLabel: true},
 				ui.SelectOptions{Items: items}, filter.Status, func(value string) {
 					filter.Status = value
 					p.changeReviewFilter(gtx, filter)
 				})
-			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(24+ui.ControlDefault))}
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(ui.ControlDefault))}
 		case 1:
 			items := []ui.Choice{{ID: taskReviewStatusAll, Label: l.Text(i18n.TasksReviewAllTypes)}}
 			for _, kind := range taskReviewInstrumentTypes {
@@ -150,7 +151,7 @@ func (p *tasksPage) layoutReviewFilters(gtx layout.Context, view ui.View) layout
 			if value == "" {
 				value = taskReviewStatusAll
 			}
-			c.instrument.Layout(gtx, view, ui.PickerField{Label: i18n.PortfolioInstrumentType, Origin: view.Origin},
+			c.instrument.Layout(gtx, view, ui.PickerField{Label: i18n.PortfolioInstrumentType, Origin: view.Origin, HideLabel: true},
 				ui.SelectOptions{Items: items}, value, func(value string) {
 					if value == taskReviewStatusAll {
 						value = ""
@@ -158,14 +159,86 @@ func (p *tasksPage) layoutReviewFilters(gtx layout.Context, view ui.View) layout
 					filter.InstrumentType = value
 					p.changeReviewFilter(gtx, filter)
 				})
-			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(24+ui.ControlDefault))}
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(ui.ControlDefault))}
 		default:
-			return c.search.Layout(gtx, view, i18n.TasksReviewSearch, i18n.TasksReviewSearchHint, func(value string) {
+			return c.search.LayoutCompact(gtx, view, i18n.TasksReviewSearch, i18n.TasksReviewSearchHint, func(value string) {
 				filter.Query = value
 				p.changeReviewFilter(gtx, filter)
 			})
 		}
+	}
+	return view.Panel(gtx, view.Colors.Divider, func(gtx layout.Context) layout.Dimensions {
+		return layout.UniformInset(ui.Space8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			pad := gtx.Dp(ui.Space8)
+			view.Origin = view.Origin.Add(image.Pt(pad, pad))
+			const pickerWidth = 158
+			const searchWidth = 208
+			grid := ui.Grid{MinColumn: pickerWidth, MaxColumns: 2, Gap: ui.Space8}
+			width := gtx.Constraints.Max.X
+			picker := gtx.Dp(pickerWidth)
+			if width >= 2*picker+gtx.Dp(searchWidth)+2*pad {
+				status := ui.Place(gtx, view, image.Point{}, picker, func(gtx layout.Context, view ui.View) layout.Dimensions {
+					return field(gtx, view, 0)
+				})
+				kind := ui.Place(gtx, view, image.Pt(picker+pad, 0), picker, func(gtx layout.Context, view ui.View) layout.Dimensions {
+					return field(gtx, view, 1)
+				})
+				search := ui.Place(gtx, view, image.Pt(2*(picker+pad), 0), gtx.Dp(searchWidth), func(gtx layout.Context, view ui.View) layout.Dimensions {
+					return field(gtx, view, 2)
+				})
+				return layout.Dimensions{Size: image.Pt(width, max(status.Size.Y, kind.Size.Y, search.Size.Y))}
+			}
+			filters := grid.Layout(gtx, view, 2, field)
+			y := filters.Size.Y + pad
+			search := ui.Place(gtx, view, image.Pt(0, y), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
+				return field(gtx, view, 2)
+			})
+			return layout.Dimensions{Size: image.Pt(width, y+search.Size.Y)}
+		})
 	})
+}
+
+func (p *tasksPage) reviewHeaderActions(view ui.View) layout.Widget {
+	if p.tab != tasksInvestment {
+		return nil
+	}
+	var actions []layout.Widget
+	if _, supported := p.checks.(taskReviewRefresher); supported {
+		actions = append(actions, p.reviewRefreshAction(view))
+	}
+	if _, supported := p.checks.(taskReviewManager); supported {
+		for _, mode := range [...]taskReviewPanel{taskReviewHistory, taskReviewIgnored, taskReviewRules} {
+			actions = append(actions, p.reviewManagementTrigger(view, mode))
+		}
+	}
+	if len(actions) == 0 {
+		return nil
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		return (ui.Wrap{Gap: ui.Space8, Middle: true}).Layout(gtx, len(actions), func(gtx layout.Context, index int) layout.Dimensions {
+			return actions[index](gtx)
+		})
+	}
+}
+
+func (p *tasksPage) reconcileFirstReview() {
+	c := &p.reviewControls
+	if c.startupChecked || p.tab != tasksInvestment {
+		return
+	}
+	var status string
+	if p.review != nil {
+		status = p.review.ProjectionStatus
+	} else if p.reviewCoverage != nil {
+		status = p.reviewCoverage.ProjectionStatus
+	} else {
+		return
+	}
+	c.startupChecked = true
+	switch status {
+	case "pending", "incomplete", "stale":
+		p.queueReviewRefresh()
+	}
 }
 
 func (p *tasksPage) reviewRefreshPending() bool {
@@ -303,7 +376,7 @@ func (p *tasksPage) reviewCoverageRows(view ui.View) []layout.Widget {
 		rows = append(rows, status)
 	}
 	if len(page.Items) == 0 && page.ProjectionStatus == "complete" {
-		rows = append(rows, view.Message(l.Text(i18n.TasksReviewNoCoverage), view.Colors.Ink))
+		rows = append(rows, taskReviewEmptyState(view, i18n.TasksReviewNoCoverage, false))
 	}
 	for _, group := range page.Items {
 		kind := l.Text(instrumentDetailTypes[group.InstrumentType])

@@ -86,6 +86,7 @@ func TestUpcomingActionsNativeAmountDisclosureAndRefresh(t *testing.T) {
 
 	h.frame()
 	click("Tasks & checks")
+	h.assertTitlebarAction("Refresh")
 	assert("Needs attention: 3 · Schedules: 1 · Receipts to verify: 1 · Reservation issues: 1")
 	click("Reservation issues")
 	assert("Sydney Reserve Account")
@@ -121,5 +122,37 @@ func TestUpcomingActionsNativeAmountDisclosureAndRefresh(t *testing.T) {
 	assert("Estimated receipt · 2026-11-21 · Recorded schedule; receipt remains unconfirmed")
 	if after, err := store.ListActivities(ctx, 30); err != nil || !reflect.DeepEqual(before, after) || store.MobileDataVersion() != version {
 		t.Fatalf("upcoming reads, filtering or disclosure changed the ledger: %v", err)
+	}
+}
+
+func TestUpcomingActionsEmptyFilterKeepsEligibleDisclosure(t *testing.T) {
+	app, _, _, fixture := openManagedProductFixture(t)
+	seedTestLockedProductWithUnlock(t, app, fixture.account, nil, "2026-11-21")
+	tasks := newTasksPage(t.Context(), app, func() {})
+	t.Cleanup(tasks.workers.Wait)
+	h := newShellHarnessWithPages(t, ledgerPages{tasks: tasks})
+	h.size = image.Pt(900, 600)
+	h.shell.prefs.saved.Language = settings.LanguageEnglish
+	h.frame()
+	h.click("Tasks & checks", false)
+	tasks.workers.Wait()
+	h.frame()
+	h.click("Reservation issues", false)
+	h.frame()
+
+	const eligible = "Eligible to request access (1)"
+	const name = "Synthetic locked product"
+	assertPageLabel(t, &h.router, "No known attention or scheduled items. See eligible items and data checks below.")
+	if findPageLabel(&h.router, name) != nil {
+		t.Fatal("eligible product appeared before expanding the disclosure")
+	}
+	scrollProductControl(t, h, eligible)
+	h.click(eligible, false)
+	h.frame()
+	assertPageLabel(t, &h.router, name)
+	h.click(eligible, false)
+	h.frame()
+	if findPageLabel(&h.router, name) != nil || tasks.upcomingFilter != taskUpcomingReservations {
+		t.Fatal("closing the eligible section changed the filter or left its product visible")
 	}
 }

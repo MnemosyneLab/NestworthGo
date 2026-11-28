@@ -8,14 +8,20 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/lucide"
 	"github.com/waltwang/nestworth-go/internal/domain"
 	"github.com/waltwang/nestworth-go/internal/format"
 	"github.com/waltwang/nestworth-go/internal/settings"
 )
+
+const upcomingWideRowMinWidth unit.Dp = 620
 
 type taskLinks struct {
 	product, receipt, reservations widget.Clickable
@@ -26,27 +32,138 @@ func (p *tasksPage) rows(view ui.View) []layout.Widget {
 	data := p.current
 	rows := make([]layout.Widget, 0, 8)
 	if p.err != nil {
-		rows = append(rows, upcomingWarning(view, view.Language.Text(i18n.TasksUpcomingStale)))
+		rows = append(rows, upcomingSection(upcomingNotice(view, view.Language.Text(i18n.TasksUpcomingStale), true)))
 	}
-	rows = append(rows, p.upcomingSummary(view, data), p.upcomingFilterTabs(view))
+	rows = append(rows, upcomingSection(p.upcomingSummary(view, data)), upcomingSection(p.upcomingFilterTabs(view)))
 	rows = p.upcomingRows(view, rows, data.Items)
+	rows = p.upcomingEligibleRows(view, rows, data)
+	return append(rows, upcomingSection(p.upcomingDataMaintenance(view, data.Counts)),
+		upcomingNotice(view, view.Language.Text(i18n.TasksUpcomingNormalOnly), false))
+}
+
+func (p *tasksPage) upcomingRefreshAction(view ui.View) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		// Apply a completed read before drawing the header or the refreshed list.
+		p.update()
+		if p.request != nil {
+			gtx = gtx.Disabled()
+		} else if p.upcomingRefresh.Clicked(gtx) {
+			p.invalidateTaskBadges()
+			p.read()
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		return view.ButtonOf(&p.upcomingRefresh, ui.ButtonSpec{
+			Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: view.Language.Text(i18n.TasksRefreshUpcoming),
+		})(gtx)
+	}
+}
+
+func upcomingSection(content layout.Widget) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		return (layout.Inset{Bottom: ui.Space16}).Layout(gtx, content)
+	}
+}
+
+func upcomingCardRow(view ui.View, first, last bool, content layout.Widget) layout.Widget {
+	row := func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return view.RowCard(gtx, first, last, content)
+	}
+	if last {
+		return upcomingSection(row)
+	}
+	return row
+}
+
+func upcomingSectionHeading(view ui.View, title string) layout.Widget {
+	return upcomingCardRow(view, true, false, func(gtx layout.Context) layout.Dimensions {
+		return (layout.Background{}).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			size := gtx.Constraints.Min
+			paint.FillShape(gtx.Ops, view.Colors.HoverSurface, clip.Rect{Max: size}.Op())
+			return layout.Dimensions{Size: size}
+		}, func(gtx layout.Context) layout.Dimensions {
+			inset := layout.Inset{Top: ui.Space12, Bottom: ui.Space12, Left: ui.Space20, Right: ui.Space20}
+			return inset.Layout(gtx, view.Body(ui.TextHeading, title, view.Colors.Ink))
+		})
+	})
+}
+
+func (p *tasksPage) upcomingEligibleRows(view ui.View, rows []layout.Widget, data *domain.UpcomingActions) []layout.Widget {
+	var eligible []domain.UpcomingAction
+	if p.showEligible {
+		for _, row := range data.Items {
+			if row.Group == "eligible" {
+				eligible = append(eligible, row)
+			}
+		}
+	}
 	label := fmt.Sprintf(view.Language.Text(i18n.TasksUpcomingEligibleSection), data.Counts.Eligible)
-	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+	rows = append(rows, upcomingCardRow(view, true, len(eligible) == 0, func(gtx layout.Context) layout.Dimensions {
 		if p.eligible.Clicked(gtx) {
 			p.showEligible = !p.showEligible
 			gtx.Execute(op.InvalidateCmd{})
 		}
-		return analysisDisclosure(view, &p.eligible, label, p.showEligible)(gtx)
-	})
-	if p.showEligible {
-		for _, row := range data.Items {
-			if row.Group == "eligible" {
-				rows = append(rows, p.card(view, row))
-			}
+		icon := lucide.ChevronRight
+		if p.showEligible {
+			icon = lucide.ChevronDown
 		}
+		return view.ButtonOf(&p.eligible, ui.ButtonSpec{Variant: ui.ButtonGhost, Name: label, Fill: true, Toggle: true,
+			Selected: p.showEligible, Content: func(gtx layout.Context) layout.Dimensions {
+				alignment := layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}
+				return alignment.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return ui.LayoutGlyph(gtx, icon, 16, view.Colors.SecondaryInk)
+					}),
+					layout.Flexed(1, view.Body(ui.TextLabel, label, view.Colors.Ink)),
+				)
+			}})(gtx)
+	}))
+	for i, row := range eligible {
+		rows = append(rows, p.card(view, row, false, i == len(eligible)-1))
 	}
-	return append(rows, p.upcomingDataMaintenance(view, data.Counts),
-		view.Body(ui.TextCaption, view.Language.Text(i18n.TasksUpcomingNormalOnly), view.Colors.SecondaryInk))
+	return rows
+}
+
+func (p *tasksPage) upcomingDataMaintenance(view ui.View, counts domain.UpcomingCounts) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		l := view.Language
+		label := i18n.TasksDataChecks
+		if counts.DataChecks == 1 {
+			label = i18n.TasksUpcomingOneDataCheck
+		}
+		details := view.Body(ui.TextCaption, fmt.Sprintf(l.Text(label), counts.DataChecks), view.Colors.SecondaryInk)
+		if p.upcomingLinks.openHealth == nil {
+			return details(gtx)
+		}
+		if p.upcomingHealth.Clicked(gtx) {
+			p.upcomingLinks.openHealth(healthFindingFocus{}, &p.upcomingHealth)
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		action := view.ButtonOf(&p.upcomingHealth, ui.ButtonSpec{
+			Variant: ui.ButtonLink, Size: ui.ButtonSmall, Title: l.Text(i18n.TasksOpenDataMaintenance),
+		})
+		return (ui.Wrap{Gap: ui.Space8, Middle: true}).Layout(gtx, 2, func(gtx layout.Context, i int) layout.Dimensions {
+			return [...]layout.Widget{details, action}[i](gtx)
+		})
+	}
+}
+
+func upcomingEmpty(view ui.View) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return view.Surface(gtx, ui.SurfaceSpec{Fill: ui.Mix(view.Colors.PageBackground, view.Colors.Surface, 0.4)}, func(gtx layout.Context) layout.Dimensions {
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return (layout.Inset{Top: ui.Space24, Bottom: ui.Space24, Left: ui.Space24, Right: ui.Space24}).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return (layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}).Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return view.IconTile(gtx, lucide.CircleCheck, 40, ui.Mix(view.Colors.Surface, view.Colors.Success, 0.12), view.Colors.Success)
+						}),
+						layout.Rigid(view.Body(ui.TextLabel, view.Language.Text(i18n.TasksEmpty), view.Colors.Ink)),
+					)
+				})
+			})
+		})
+	}
 }
 
 func (p *tasksPage) upcomingSummary(view ui.View, data *domain.UpcomingActions) layout.Widget {
@@ -63,50 +180,41 @@ func (p *tasksPage) upcomingSummary(view ui.View, data *domain.UpcomingActions) 
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
 			rows := []ui.ColumnChild{
-				ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if p.request == nil && p.upcomingRefresh.Clicked(gtx) {
-						p.invalidateTaskBadges()
-						p.read()
-						gtx.Execute(op.InvalidateCmd{})
-					}
-					return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space12)}.Layout(gtx,
-						layout.Flexed(1, view.Body(ui.TextHeading, countText, view.Colors.Ink)),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if p.request != nil {
-								gtx = gtx.Disabled()
-							}
-							return view.ButtonOf(&p.upcomingRefresh, ui.ButtonSpec{
-								Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: l.Text(i18n.TasksRefreshUpcoming),
-							})(gtx)
-						}),
-					)
-				}),
+				ui.Rigid(view.Body(ui.TextHeading, countText, view.Colors.Ink)),
 				ui.Rigid(view.Body(ui.TextCaption, window, view.Colors.SecondaryInk)),
 				ui.Rigid(view.Body(ui.TextCaption, readLabel, view.Colors.SecondaryInk)),
 			}
 			if data.Completeness == domain.StatusPartial {
-				rows = append(rows, ui.Rigid(upcomingWarning(view, l.Text(i18n.TasksUpcomingPartial))))
+				rows = append(rows, ui.Rigid(upcomingNotice(view, l.Text(i18n.TasksUpcomingPartial), true)))
 			}
 			return (ui.Column{Gap: ui.Space4}).Layout(gtx, rows...)
 		})
 	}
 }
 
-func upcomingWarning(view ui.View, message string) layout.Widget {
+func upcomingNotice(view ui.View, message string, warning bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return view.Surface(gtx, ui.SurfaceSpec{
-			Fill:   ui.Mix(view.Colors.Surface, view.Colors.Warning, 0.12),
-			Border: ui.Mix(view.Colors.Divider, view.Colors.Warning, 0.4),
-			Radius: ui.RadiusMD,
-		}, func(gtx layout.Context) layout.Dimensions {
-			return (layout.Inset{Top: ui.Space4, Bottom: ui.Space4, Left: ui.Space8, Right: ui.Space8}).Layout(gtx,
-				view.Body(ui.TextCaption, message, view.Colors.WarningInk))
+		icon, ink := lucide.Info, view.Colors.SecondaryInk
+		fill, border := ui.Mix(view.Colors.Surface, view.Colors.HoverSurface, 0.6), view.Colors.Divider
+		if warning {
+			icon, ink = lucide.TriangleAlert, view.Colors.WarningInk
+			fill = ui.Mix(view.Colors.Surface, view.Colors.Warning, 0.12)
+			border = ui.Mix(view.Colors.Divider, view.Colors.Warning, 0.4)
+		}
+		return view.Surface(gtx, ui.SurfaceSpec{Fill: fill, Border: border, Radius: ui.RadiusMD}, func(gtx layout.Context) layout.Dimensions {
+			inset := layout.Inset{Top: ui.Space8, Bottom: ui.Space8, Left: ui.Space12, Right: ui.Space12}
+			return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return (layout.Flex{Gap: gtx.Dp(ui.Space8)}).Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return ui.LayoutGlyph(gtx, icon, 16, ink) }),
+					layout.Flexed(1, view.Body(ui.TextCaption, message, ink)),
+				)
+			})
 		})
 	}
 }
 
-func (p *tasksPage) card(view ui.View, row domain.UpcomingAction) layout.Widget {
+func (p *tasksPage) card(view ui.View, row domain.UpcomingAction, first, last bool) layout.Widget {
 	buttons := p.links[row.ID]
 	if buttons == nil {
 		buttons = new(taskLinks)
@@ -132,21 +240,22 @@ func (p *tasksPage) card(view ui.View, row domain.UpcomingAction) layout.Widget 
 	}
 	facts := upcomingTaskAmounts(view, row, links)
 
-	return func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
+	return upcomingCardRow(view, first, last, func(gtx layout.Context) layout.Dimensions {
+		inset := layout.Inset{Top: ui.Space16, Bottom: ui.Space16, Left: ui.Space20, Right: ui.Space20}
+		return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			detailPane := func(gtx layout.Context) layout.Dimensions {
 				return (ui.Column{Gap: ui.Space4}).Layout(gtx, details...)
 			}
 			amountPane := func(gtx layout.Context) layout.Dimensions {
 				return (ui.Column{Gap: ui.Space8}).Layout(gtx, facts...)
 			}
-			if gtx.Constraints.Max.X < gtx.Dp(620) {
+			if !ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, upcomingWideRowMinWidth) {
 				return (ui.Column{Gap: ui.Space12}).Layout(gtx, ui.Rigid(detailPane), ui.Rigid(amountPane))
 			}
-			return layout.Flex{Gap: gtx.Dp(ui.Space16)}.Layout(gtx, layout.Flexed(3, detailPane), layout.Flexed(2, amountPane))
+			return (layout.Flex{Gap: gtx.Dp(ui.Space16)}).Layout(gtx, layout.Flexed(3, detailPane),
+				layout.Flexed(2, func(gtx layout.Context) layout.Dimensions { return layout.E.Layout(gtx, amountPane) }))
 		})
-	}
+	})
 }
 
 func upcomingTaskDetails(view ui.View, row domain.UpcomingAction) []ui.ColumnChild {
@@ -201,7 +310,7 @@ func upcomingTaskDetails(view ui.View, row domain.UpcomingAction) []ui.ColumnChi
 		label := taskReason(reason)
 		if !slices.Contains(reported, label) {
 			reported = append(reported, label)
-			details = append(details, ui.Rigid(upcomingWarning(view, l.Text(label))))
+			details = append(details, ui.Rigid(upcomingNotice(view, l.Text(label), true)))
 		}
 	}
 	return details
@@ -215,7 +324,7 @@ func upcomingTaskAmounts(view ui.View, row domain.UpcomingAction, links []layout
 	label := i18n.TasksUpcomingUnknownRole
 	switch row.AmountRole {
 	case "reserve_shortfall":
-		label = i18n.FundsShortfall
+		label = i18n.TasksUpcomingShortfallAmount
 	case "reservation_requested":
 		label = i18n.TasksUpcomingReserveAmount
 	case "estimated_net_proceeds":

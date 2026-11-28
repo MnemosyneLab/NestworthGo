@@ -94,27 +94,28 @@ func (p *tasksPage) reviewManagementOpen() bool {
 	return p.tab == tasksInvestment && p.reviewManagement.dialog != nil
 }
 
-func (p *tasksPage) layoutReviewManagement(gtx layout.Context, view ui.View) layout.Dimensions {
-	if _, ok := p.checks.(taskReviewManager); !ok {
-		return layout.Dimensions{}
-	}
-	m := &p.reviewManagement
-	if m.restore != nil && gtx.Enabled() {
-		gtx.Execute(key.FocusCmd{Tag: m.restore})
-		m.restore = nil
-	}
-	return (ui.Wrap{Gap: ui.Space8, Middle: true}).Layout(gtx, len(m.triggers), func(gtx layout.Context, i int) layout.Dimensions {
-		trigger := &m.triggers[i]
+func (p *tasksPage) reviewManagementTrigger(view ui.View, mode taskReviewPanel) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		m := &p.reviewManagement
+		trigger := &m.triggers[mode]
+		if m.restore == trigger && gtx.Enabled() {
+			gtx.Execute(key.FocusCmd{Tag: trigger})
+			m.restore = nil
+		}
 		if trigger.Clicked(gtx) {
 			panel := newAnalysisSheet()
 			panel.modal, panel.width = true, 550
-			m.dialog = &taskReviewManagementSheet{panel: panel, origin: trigger, mode: taskReviewPanel(i), buttons: make(map[string]*widget.Clickable)}
+			m.dialog = &taskReviewManagementSheet{panel: panel, origin: trigger, mode: mode, buttons: make(map[string]*widget.Clickable)}
 			p.readReviewManagement()
 			gtx.Execute(op.InvalidateCmd{})
 		}
 		view.Focus.Watch(gtx, trigger)
-		return view.ButtonOf(trigger, ui.ButtonSpec{Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: view.Language.Text(taskReviewPanelTitles[i])})(gtx)
-	})
+		variant := ui.ButtonOutline
+		if mode == taskReviewRules {
+			variant = ui.ButtonPrimary
+		}
+		return view.ButtonOf(trigger, ui.ButtonSpec{Variant: variant, Size: ui.ButtonSmall, Title: view.Language.Text(taskReviewPanelTitles[mode])})(gtx)
+	}
 }
 
 func (p *tasksPage) readReviewManagement() {

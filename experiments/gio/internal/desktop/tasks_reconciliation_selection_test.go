@@ -13,6 +13,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/internal/application"
@@ -107,6 +108,9 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 	}
 	assertPageLabel(t, &h.router, "Select accounts to check")
 	s := d.selection
+	if s.noteOpen || d.note.Text() != "" {
+		t.Fatal("the optional opening note did not start collapsed and empty")
+	}
 	if got := s.chosen(c.directory.accounts); len(got) != 5 || slices.Contains(got, ids.archived.String()) {
 		t.Fatalf("default must select all active accounts: %v", got)
 	}
@@ -178,19 +182,43 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 	}
 	h.activate(t, "Deselect filtered accounts")
 	h.activate(t, "Clear account filters")
+	const loanLabel = "Synthetic Fixed Loan · USD"
+	card := h.revealed(loanLabel, false)
+	if card.Dy() < 48 {
+		t.Fatalf("account choice did not include a two-line card: %v", card)
+	}
+	if node := findPageLabel(&h.router, loanLabel); node == nil || node.Desc.Class != semantic.CheckBox || !node.Desc.Selected {
+		t.Fatalf("account choice did not expose a selected checkbox: %+v", node)
+	}
+	// The trailing lower corner is separate from the glyph and both text labels.
+	h.clickAt(card.Max.Sub(image.Pt(6, 6)))
+	h.settle()
+	if node := findPageLabel(&h.router, loanLabel); s.includes(ids.loan) || node == nil || node.Desc.Selected {
+		t.Fatalf("clicking the card surface did not deselect it: %+v", node)
+	}
 	box := s.checks[ids.loan]
 	h.router.Source().Execute(key.FocusCmd{Tag: box})
-	h.press(key.NameSpace)
-	h.settle()
-	if s.includes(ids.loan) {
-		t.Fatal("Space did not deselect the focused account")
-	}
 	h.press(key.NameSpace)
 	h.settle()
 	if !s.includes(ids.loan) {
 		t.Fatal("Space did not restore the focused account")
 	}
 	choose("Account type", "Property")
+	const openingNote = "Synthetic opening note for three accounts."
+	h.revealed("Opening note", false)
+	h.router.Source().Execute(key.FocusCmd{Tag: &s.openingNote})
+	h.frame()
+	h.press(key.NameReturn)
+	h.settle()
+	h.focused(&d.note.Editor)
+	if !s.noteOpen {
+		t.Fatal("the keyboard did not expand and focus the opening note")
+	}
+	h.router.Queue(key.EditEvent{Text: openingNote})
+	h.settle()
+	if d.note.Text() != openingNote {
+		t.Fatalf("opening note editor contains %q", d.note.Text())
+	}
 	selected := s.chosen(c.directory.accounts)
 	beforeCancelAccounts, err := app.ListAccounts(ctx, domain.AccountFilter{IncludeArchived: true})
 	if err != nil {
@@ -201,7 +229,7 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.activate(t, "Start reconciliation")
-	if c.draft != d || d.review == nil || len(d.review.session.Accounts) != 3 || !h.shell.startReconciliationReviewOpen() {
+	if c.draft != d || d.review == nil || len(d.review.session.Accounts) != 3 || d.review.session.Note != openingNote || !h.shell.startReconciliationReviewOpen() {
 		t.Fatal("the start sheet did not open with the frozen mixed scope")
 	}
 	assertPageLabel(t, &h.router, "Preview")
@@ -212,7 +240,7 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 	h.press(key.NameReturn)
 	h.settle()
 	h.focused(&c.start)
-	if d.review != nil || s.kind != "property" || !slices.Equal(s.chosen(c.directory.accounts), selected) {
+	if d.review != nil || s.kind != "property" || !s.noteOpen || d.note.Text() != openingNote || !slices.Equal(s.chosen(c.directory.accounts), selected) {
 		t.Fatal("Cancel lost the selected accounts or their filter")
 	}
 	h.activate(t, "Start reconciliation")
@@ -264,7 +292,7 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 		t.Fatalf("new review was not created after stale confirmation: review=%+v, problem=%v", d.review, d.problem)
 	}
 	planID := d.review.planID
-	plan, err := refAPI.Preview(ctx, application.ReconciliationAction{Action: "start",
+	plan, err := refAPI.Preview(ctx, application.ReconciliationAction{Action: "start", Note: openingNote,
 		AccountIDs: []string{refIDs.holdings.String(), refIDs.loan.String(), refIDs.property.String()}})
 	if err != nil {
 		t.Fatal(err)
@@ -313,7 +341,7 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 	reopened, _ := reopenBaselineProfile(t, paths)
 	testfixture.SetClock(reopened, clock)
 	persisted, err := reconciliation.NewService(reopened).Get(ctx, planID)
-	if err != nil || persisted.StartedAt != exactTime {
+	if err != nil || persisted.StartedAt != exactTime || persisted.Note != want.Note || persisted.Note != openingNote {
 		t.Fatalf("reopened session: %+v / %v", persisted, err)
 	}
 	assertMixedReconciliation(t, &persisted, ids)

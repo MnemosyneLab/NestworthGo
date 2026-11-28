@@ -109,7 +109,8 @@ type tasksPage struct {
 
 func newTasksPage(ctx context.Context, service upcomingActionsReader, invalidate func()) *tasksPage {
 	return &tasksPage{ctx: ctx, service: service, invalidate: invalidate,
-		list: widget.List{List: layout.List{Axis: layout.Vertical}}, links: make(map[string]*taskLinks),
+		reviewControls: taskReviewControls{search: ui.SearchField{Field: ui.NewTextField(true)}},
+		list:           widget.List{List: layout.List{Axis: layout.Vertical}}, links: make(map[string]*taskLinks),
 		instruments: make(map[domain.InstrumentID]*widget.Clickable), statementLinks: make(map[string]*widget.Clickable)}
 }
 
@@ -118,7 +119,7 @@ func (p *tasksPage) enter(visit tasksVisit, scroll int) event.Tag {
 	p.reconciliationAccount = visit.reconciliationAccount
 	p.reconciliationList.reconciliationListVisit = visit.reconciliationList
 	p.reconciliationList.returned = ""
-	p.reconciliationList.scrollHistory, p.reconciliationList.focusTab = false, false
+	p.reconciliationList.scrollHistory, p.reconciliationList.focusFilter = false, false
 	p.upcomingFilter, p.upcomingLimit = visit.upcomingFilter, visit.upcomingLimit
 	p.reviewFilter = normalizeTaskReviewFilter(visit.reviewFilter)
 	if p.reviewControls.search.Field.Text() != p.reviewFilter.Query {
@@ -278,6 +279,7 @@ func (p *tasksPage) update() {
 		p.updateReviewRefreshNotice()
 		p.releaseReviewIgnoreFocus()
 		p.reviewKnown, p.statements = result.value.reviewKnown, result.value.statements
+		p.reconcileFirstReview()
 		if p.tab == tasksReconciliation && p.holdingRecon != nil {
 			p.holdingRecon.directory = result.value.holdings
 		}
@@ -326,7 +328,7 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 			}
 		}
 	}
-	if p.err != nil && p.request == nil && p.reload.Clicked(gtx) {
+	if p.tab != tasksUpcoming && p.err != nil && p.request == nil && p.reload.Clicked(gtx) {
 		p.invalidateTaskBadges()
 		if p.tab == tasksInvestment {
 			p.resetReviewPage()
@@ -335,25 +337,27 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	l := view.Language
-	rows := []ui.ColumnChild{
-		ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(8)}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					if p.checks == nil {
-						return tradeTitle(view, i18n.TasksUpcomingActions)(gtx)
-					}
-					return view.TabTrack(gtx, len(p.tabs), func(gtx layout.Context, i int) layout.Dimensions {
-						return p.taskTabButton(gtx, view, tasksTab(i))
-					})
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if p.err == nil || p.tab == tasksUpcoming && p.current != nil {
-						return layout.Dimensions{}
-					}
-					return taskPagerButton(view, &p.reload, i18n.HistoryRetry, p.request == nil)(gtx)
-				}))
-		}),
+	rows := []ui.ColumnChild{}
+	if p.checks != nil {
+		rows = append(rows, ui.Rigid(p.layoutTasksIntro(view)))
 	}
+	rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(8)}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if p.checks == nil {
+					return tradeTitle(view, i18n.TasksUpcomingActions)(gtx)
+				}
+				return view.TabTrack(gtx, len(p.tabs), func(gtx layout.Context, i int) layout.Dimensions {
+					return p.taskTabButton(gtx, view, tasksTab(i))
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if p.err == nil || p.tab == tasksUpcoming {
+					return layout.Dimensions{}
+				}
+				return taskPagerButton(view, &p.reload, i18n.HistoryRetry, p.request == nil)(gtx)
+			}))
+	}))
 	filterIndex, filterOrigin := -1, view.Origin
 	if p.tab == tasksInvestment {
 		filterIndex = len(rows)
@@ -361,11 +365,6 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 			filterView := view
 			filterView.Origin = filterOrigin
 			return p.layoutReviewFilters(gtx, filterView)
-		}))
-		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
-				layout.Rigid(p.reviewRefreshAction(view)),
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return p.layoutReviewManagement(gtx, view) }))
 		}))
 		if p.reviewControls.notice != i18n.NoMessage {
 			rows = append(rows, ui.Rigid(view.Message(l.Text(p.reviewControls.notice), view.Colors.SecondaryInk)))
@@ -414,7 +413,11 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 				}
 			}
 			p.list.Position = restoredPosition(p.list.Position, len(rows))
-			return pageListGap(gtx, view, &p.list, l.Text(i18n.NavTasks), len(rows), ui.Space12, func(gtx layout.Context, i int) layout.Dimensions {
+			gap := ui.Space12
+			if p.tab == tasksUpcoming {
+				gap = 0
+			}
+			return pageListGap(gtx, view, &p.list, l.Text(i18n.NavTasks), len(rows), gap, func(gtx layout.Context, i int) layout.Dimensions {
 				return rows[i](gtx)
 			})
 		}),
