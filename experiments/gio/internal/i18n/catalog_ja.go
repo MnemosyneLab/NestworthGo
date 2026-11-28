@@ -2191,7 +2191,6 @@ var japaneseCatalog = catalog{
 	TasksUpcomingReadAt:             "読込時刻 %s · %s",
 	TasksUpcomingReadUnavailable:    "読込時刻を表示できません",
 	TasksUpcomingPartial:            "判定に必要な情報の一部が不足しています。",
-	TasksUpcomingRefresh:            "更新",
 	TasksUpcomingStale:              "更新に失敗しました。最後に取得した結果を表示しています。",
 	TasksUpcomingAll:                "すべて",
 	TasksUpcomingReceiptFilter:      "受取確認",

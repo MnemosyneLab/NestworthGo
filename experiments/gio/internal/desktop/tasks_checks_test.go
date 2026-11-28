@@ -3,11 +3,11 @@ package desktop
 import (
 	"context"
 	"fmt"
-	"github.com/waltwang/nestworth-go/internal/testfixture"
 	"image"
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +16,7 @@ import (
 	"github.com/waltwang/nestworth-go/internal/application"
 	"github.com/waltwang/nestworth-go/internal/domain"
 	"github.com/waltwang/nestworth-go/internal/settings"
+	"github.com/waltwang/nestworth-go/internal/testfixture"
 	liquidityapi "github.com/waltwang/nestworth-go/internal/wailsapi/liquidity"
 	reconciliation "github.com/waltwang/nestworth-go/internal/wailsapi/reconciliation"
 )
@@ -283,11 +284,12 @@ func TestTaskChecksMatchPublishedWailsReviewAndExactCardSession(t *testing.T) {
 type delayedTasksReview struct {
 	*application.Service
 	started, release chan struct{}
+	armed            atomic.Bool
 	first            sync.Once
 }
 
 func (s *delayedTasksReview) ListReviewAlertGroupsV2(ctx context.Context, filter domain.ReviewAlertFilter, cursor string, size int) (domain.ReviewAlertPage, error) {
-	if filter.Status == taskReviewStatusUnignored {
+	if s.armed.Load() && filter.Status == taskReviewStatusUnignored {
 		s.first.Do(func() {
 			close(s.started)
 			<-s.release
@@ -328,6 +330,7 @@ func TestTaskChecksSeparateEmptyStatesAndLateRead(t *testing.T) {
 	h.frame()
 	h.frame()
 	h.focused(&tasks.upcomingHealth)
+	service.armed.Store(true)
 	h.click("Investment review", false)
 	select {
 	case <-service.started:

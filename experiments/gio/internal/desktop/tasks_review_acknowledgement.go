@@ -49,11 +49,12 @@ func (p *tasksPage) reviewAcknowledgeButton(view ui.View, instrument string, rul
 	title := view.Language.Text(i18n.TasksReviewAcknowledge)
 	name := fmt.Sprintf("%s · %s · %s", title, instrument, rule.Name)
 	return func(gtx layout.Context) layout.Dimensions {
-		if a.intent == nil && p.request == nil && p.err == nil && button.Clicked(gtx) {
+		refreshing := p.reviewControls.refreshRequest != nil
+		if !refreshing && a.intent == nil && p.request == nil && p.err == nil && button.Clicked(gtx) {
 			a.intent = &taskReviewAcknowledgementIntent{episode: id, mutation: domain.NewMutationID(), revision: rule.EpisodeRevision}
 			p.submitReviewAcknowledgement(gtx, writer, button)
 		}
-		if a.intent != nil || p.request != nil || p.err != nil {
+		if refreshing || a.intent != nil || p.request != nil || p.err != nil {
 			gtx = gtx.Disabled()
 		}
 		return layout.W.Layout(gtx, view.ButtonOf(button, ui.ButtonSpec{

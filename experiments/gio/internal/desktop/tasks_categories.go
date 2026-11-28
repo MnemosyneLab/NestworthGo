@@ -22,14 +22,19 @@ type taskReviewReconciliationCounts struct {
 
 func readReviewAndReconciliationCounts(ctx context.Context, checks taskChecksReader) taskReviewReconciliationCounts {
 	page, reviewErr := checks.ListReviewAlertGroupsV2(ctx, domain.ReviewAlertFilter{Status: "unignored"}, "", 50)
-	sessions, reconErr := checks.ListReconciliationSessions(ctx)
+	open, reconErr := readReconciliationSessionCount(ctx, checks)
+	return taskReviewReconciliationCounts{review: page.Summary.ActionableRules, sessions: open, reviewErr: reviewErr, reconErr: reconErr}
+}
+
+func readReconciliationSessionCount(ctx context.Context, checks taskChecksReader) (int, error) {
+	sessions, err := checks.ListReconciliationSessions(ctx)
 	open := 0
 	for _, session := range sessions {
 		if session.Status == "in_progress" || session.Status == "paused" {
 			open++
 		}
 	}
-	return taskReviewReconciliationCounts{review: page.Summary.ActionableRules, sessions: open, reviewErr: reviewErr, reconErr: reconErr}
+	return open, err
 }
 
 type taskCategoryCounts [len(taskTabLabels)]int
@@ -46,24 +51,29 @@ func (p *tasksPage) invalidateTaskBadges() {
 	if badges.cancel != nil {
 		badges.cancel()
 	}
-	*badges = taskCategoryBadges{}
+	*badges = taskCategoryBadges{values: badges.values}
 }
 
 func (p *tasksPage) readTaskBadges() {
 	badges := &p.taskBadges
-	if badges.loaded || badges.request != nil || p.checks == nil {
+	if badges.loaded || badges.request != nil || p.checks == nil || p.request != nil ||
+		p.reviewControls.refreshRequest != nil || p.reviewAck.request != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	badges.cancel = cancel
+	review := p.review
 	badges.request = runHistoryRead(&p.workers, p.invalidate, func() (taskCategoryCounts, error) {
 		var counts taskCategoryCounts
-		data := readReviewAndReconciliationCounts(ctx, p.checks)
-		if data.reviewErr == nil {
-			counts[tasksInvestment] = data.review
+		// An alert page already carries global counts. A second concurrent
+		// review read can also invalidate the publication's clock certificate.
+		if review != nil {
+			counts[tasksInvestment] = review.Summary.ActionableRules
+		} else if alerts, err := p.checks.ListReviewAlertGroupsV2(ctx, domain.ReviewAlertFilter{Status: taskReviewStatusUnignored}, "", 50); err == nil {
+			counts[tasksInvestment] = alerts.Summary.ActionableRules
 		}
-		if data.reconErr == nil {
-			counts[tasksReconciliation] = data.sessions
+		if count, err := readReconciliationSessionCount(ctx, p.checks); err == nil {
+			counts[tasksReconciliation] = count
 		}
 		if upcoming, err := p.service.UpcomingActions(ctx); err == nil {
 			counts[tasksUpcoming] = upcoming.Counts.Attention

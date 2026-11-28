@@ -169,7 +169,7 @@ func (p *tasksPage) reviewRefreshAction(view ui.View) layout.Widget {
 		if !ok {
 			return layout.Dimensions{}
 		}
-		busy := c.refreshRequest != nil || p.reviewAck.intent != nil
+		busy := c.refreshRequest != nil || p.reviewAck.intent != nil || p.request != nil || p.taskBadges.request != nil
 		if busy {
 			gtx = gtx.Disabled()
 		}
@@ -189,21 +189,37 @@ func (p *tasksPage) pollReviewRefresh(active bool) {
 	select {
 	case result := <-c.refreshRequest:
 		c.refreshRequest = nil
-		c.notice = i18n.TasksReviewRefreshed
 		if result.err != nil {
 			c.notice = i18n.TasksReviewRefreshFailed
-			return
+		} else {
+			p.reviewAck.generation++
+			p.resetReviewPage()
+			p.invalidateTaskBadges()
+			if p.reviewAck.onChange != nil {
+				p.reviewAck.onChange()
+			}
 		}
-		p.reviewAck.generation++
-		p.resetReviewPage()
-		p.invalidateTaskBadges()
 		if active && p.tab == tasksInvestment {
 			p.read()
 		}
-		if p.reviewAck.onChange != nil {
-			p.reviewAck.onChange()
-		}
 	default:
+	}
+}
+
+func (p *tasksPage) updateReviewRefreshNotice() {
+	c := &p.reviewControls
+	if c.notice != i18n.TasksReviewRefreshing || c.refreshRequest != nil {
+		return
+	}
+	status := ""
+	if p.review != nil {
+		status = p.review.ProjectionStatus
+	} else if p.reviewCoverage != nil {
+		status = p.reviewCoverage.ProjectionStatus
+	}
+	c.notice = i18n.NoMessage
+	if status == "complete" {
+		c.notice = i18n.TasksReviewRefreshed
 	}
 }
 

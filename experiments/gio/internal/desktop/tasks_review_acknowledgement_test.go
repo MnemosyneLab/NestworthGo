@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -132,6 +133,8 @@ func TestTaskReviewAcknowledgementMatchesWails(t *testing.T) {
 		release := make(chan struct{})
 		writer := &taskReviewResponseLoss{Service: gio, requests: make(chan wails.AcknowledgeReviewEpisodeV2Request, 2), release: release}
 		h, tasks, overview, settle := setup(t, gio, writer)
+		unblock := sync.OnceFunc(func() { close(release) })
+		t.Cleanup(unblock)
 		got := rule(t, *tasks.review)
 		if got.EpisodeID != want.EpisodeID || got.EpisodeRevision != want.EpisodeRevision {
 			t.Fatalf("Gio and Wails opened different episodes: %+v / %+v", got, want)
@@ -149,7 +152,7 @@ func TestTaskReviewAcknowledgementMatchesWails(t *testing.T) {
 		if h.shell.activeRoute() != overviewRoute {
 			t.Fatal("the user could not return to Overview while acknowledgement was pending")
 		}
-		close(release)
+		unblock()
 		settle()
 		if overview.upcoming.summary.review == nil || *overview.upcoming.summary.review != 0 {
 			t.Fatal("Overview's pending count did not reread independently of the ledger version")

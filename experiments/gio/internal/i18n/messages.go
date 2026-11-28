@@ -2146,7 +2146,6 @@ const (
 	TasksUpcomingReadAt
 	TasksUpcomingReadUnavailable
 	TasksUpcomingPartial
-	TasksUpcomingRefresh
 	TasksUpcomingStale
 	TasksUpcomingAll
 	TasksUpcomingReceiptFilter

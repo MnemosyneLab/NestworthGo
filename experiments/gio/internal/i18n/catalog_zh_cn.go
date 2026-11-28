@@ -2192,7 +2192,6 @@ var simplifiedChineseCatalog = catalog{
 	TasksUpcomingReadAt:             "读取于 %s · %s",
 	TasksUpcomingReadUnavailable:    "读取时间无法显示",
 	TasksUpcomingPartial:            "部分判断所需资料仍待补充。",
-	TasksUpcomingRefresh:            "刷新",
 	TasksUpcomingStale:              "更新失败，以下为上次成功读取的结果。",
 	TasksUpcomingAll:                "全部",
 	TasksUpcomingReceiptFilter:      "到账待核实",

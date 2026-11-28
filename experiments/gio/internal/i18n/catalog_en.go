@@ -2192,7 +2192,6 @@ var englishCatalog = catalog{
 	TasksUpcomingReadAt:             "Read at %s · %s",
 	TasksUpcomingReadUnavailable:    "Read time unavailable",
 	TasksUpcomingPartial:            "Some information needed for assessment is still missing.",
-	TasksUpcomingRefresh:            "Refresh",
 	TasksUpcomingStale:              "Refresh failed. Showing the last successful read.",
 	TasksUpcomingAll:                "All",
 	TasksUpcomingReceiptFilter:      "Receipts to verify",

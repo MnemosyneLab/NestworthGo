@@ -75,7 +75,6 @@ type tasksPage struct {
 	showEligible     bool
 	eligible         widget.Clickable
 	upcomingHealth   widget.Clickable
-	upcomingRefresh  widget.Clickable
 	upcomingFilter   taskUpcomingFilter
 	upcomingLimit    int
 	upcomingTabs     [len(taskUpcomingFilters)]widget.Clickable
@@ -211,6 +210,9 @@ func (p *tasksPage) leave() {
 }
 
 func (p *tasksPage) read() {
+	if p.tab == tasksInvestment && p.reviewControls.refreshRequest != nil {
+		return
+	}
 	p.leave()
 	p.err = nil
 	ctx, cancel := context.WithCancel(p.ctx)
@@ -253,7 +255,7 @@ func (p *tasksPage) read() {
 }
 
 func (p *tasksPage) update() {
-	p.updateTaskBadges()
+	defer p.updateTaskBadges()
 	select {
 	case result := <-p.request:
 		p.leave()
@@ -263,9 +265,14 @@ func (p *tasksPage) update() {
 			if p.tab == tasksUpcoming {
 				p.current = previous
 			}
+			p.updateReviewRefreshNotice()
 			return
 		}
 		p.review, p.reviewCoverage = result.value.review, result.value.coverage
+		if p.review != nil {
+			p.taskBadges.values[tasksInvestment] = p.review.Summary.ActionableRules
+		}
+		p.updateReviewRefreshNotice()
 		p.reviewKnown, p.statements = result.value.reviewKnown, result.value.statements
 		if p.tab == tasksReconciliation && p.holdingRecon != nil {
 			p.holdingRecon.directory = result.value.holdings
@@ -336,7 +343,7 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 					})
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if p.err == nil || p.tab == tasksUpcoming && p.current != nil {
+					if p.err == nil || p.tab == tasksUpcoming {
 						return layout.Dimensions{}
 					}
 					return taskPagerButton(view, &p.reload, i18n.HistoryRetry, p.request == nil)(gtx)
