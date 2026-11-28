@@ -3,19 +3,22 @@ package desktop
 import (
 	"context"
 	"errors"
-	"github.com/waltwang/nestworth-go/internal/testfixture"
 	"image"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/internal/application"
 	"github.com/waltwang/nestworth-go/internal/domain"
 	"github.com/waltwang/nestworth-go/internal/settings"
+	"github.com/waltwang/nestworth-go/internal/testfixture"
 	"github.com/waltwang/nestworth-go/internal/wailsapi/reconciliation"
 )
 
@@ -91,7 +94,6 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 	h.settle()
 	h.activate(t, "Tasks & checks")
 	h.activate(t, "Reconciliation")
-	h.activate(t, "Start reconciliation")
 
 	sessionCount := func(n int) {
 		t.Helper()
@@ -100,29 +102,89 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 			t.Fatalf("sessions = %v / %v, want %d", rows, err, n)
 		}
 	}
-	s := c.draft.selection
-	h.focused(&s.ownerPick.Trigger)
+	d := tasks.reconciliationList.start
+	if d == nil || c.draft != nil {
+		t.Fatal("the reconciliation list did not contain an editable account selection")
+	}
+	assertPageLabel(t, &h.router, "Select accounts to check")
+	s := d.selection
+	if s.noteOpen || d.note.Text() != "" {
+		t.Fatal("the optional opening note did not start collapsed and empty")
+	}
 	if got := s.chosen(c.directory.accounts); len(got) != 5 || slices.Contains(got, ids.archived.String()) {
 		t.Fatalf("default must select all active accounts: %v", got)
 	}
 	overlap := i18n.English.Text(i18n.ReconciliationOverlap)
 	assertPageLabel(t, &h.router, overlap)
-	h.activate(t, "Deselect all accounts")
-	if c.canReview(c.draft) || len(s.chosen(c.directory.accounts)) != 0 {
+	center := func(bounds image.Rectangle) image.Point { return bounds.Min.Add(bounds.Max).Div(2) }
+	scrollSelection := func(delta int) {
+		at := center(tasks.reconciliationList.viewport)
+		h.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse,
+			Position: f32.Pt(float32(at.X), float32(at.Y)), Scroll: f32.Pt(0, float32(delta))})
+		h.frame()
+	}
+	selectionBounds := func(label string, field bool) image.Rectangle {
+		t.Helper()
+		// Semantic bounds can extend past the list clip below the fixed Tasks header.
+		viewport := tasks.reconciliationList.viewport
+		bounds := semanticBounds(t, &h.router, label, field)
+		if !bounds.In(viewport) {
+			scrollSelection(center(bounds).Y - center(viewport).Y)
+			bounds = semanticBounds(t, &h.router, label, field)
+			viewport = tasks.reconciliationList.viewport
+		}
+		if !bounds.In(viewport) {
+			t.Fatalf("account selection control %q is clipped: bounds=%v viewport=%v list=%+v", label, bounds, viewport, tasks.list.Position)
+		}
+		return bounds
+	}
+	clickSelection := func(label string) {
+		t.Helper()
+		h.clickAt(center(selectionBounds(label, false)))
+		h.settle()
+	}
+	confirmStart := func() {
+		t.Helper()
+		h.router.Source().Execute(key.FocusCmd{Tag: &d.confirm})
+		h.frame()
+		h.press(key.NameReturn)
+		h.settle()
+	}
+	clickSelection("Start reconciliation")
+	if d.review == nil || len(d.review.session.Accounts) != 5 || d.review.session.Counts.Pending != 11 {
+		t.Fatalf("preview did not include all five active accounts: %+v", d.review)
+	}
+	sessionCount(1)
+	h.press(key.NameEscape)
+	h.settle()
+	h.focused(&c.start)
+	clickSelection("Deselect all accounts")
+	if c.canReview(d) || len(s.chosen(c.directory.accounts)) != 0 {
 		t.Fatal("empty selection could fall back to all accounts")
 	}
-	h.activate(t, "Cancel")
-	h.focused(&c.start)
-	sessionCount(1)
-	h.press(key.NameReturn)
-	h.settle()
-	s = c.draft.selection
+	const selectFiltered = "Select filtered accounts"
+	// At this size, the select button can still be in the semantic tree when
+	// its center sits above the list. Reproduce that position with a wheel event.
+	viewport := tasks.reconciliationList.viewport
+	bounds := semanticBounds(t, &h.router, selectFiltered, false)
+	scrollSelection(center(bounds).Y - viewport.Min.Y + 4)
+	bounds = semanticBounds(t, &h.router, selectFiltered, false)
+	viewport = tasks.reconciliationList.viewport
+	if center(bounds).Y >= viewport.Min.Y || !bounds.Overlaps(viewport) {
+		t.Fatalf("fixture did not clip the select button at the list's top: bounds=%v viewport=%v", bounds, viewport)
+	}
+	clickSelection(selectFiltered)
 	if len(s.chosen(c.directory.accounts)) != 5 {
-		t.Fatal("fresh start did not reset default selection")
+		t.Fatal("selecting the unfiltered view did not restore the five accounts")
 	}
 	choose := func(field, label string) {
 		t.Helper()
-		h.click(field, true)
+		bounds := selectionBounds(field, true)
+		h.clickAt(center(bounds))
+		h.frame()
+		if anchor := h.shell.overlay.Anchor; h.shell.overlay.Trigger == nil || !anchor.Overlaps(bounds) {
+			t.Fatalf("picker %q did not open at its list position: control=%v anchor=%v list=%+v", field, bounds, anchor, tasks.list.Position)
+		}
 		h.activate(t, label)
 	}
 	choose("Owner", "Synthetic Second Owner")
@@ -132,31 +194,55 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 	choose("Institution", "Synthetic North Bank")
 	choose("Account type", "Property")
 	assertPageLabel(t, &h.router, "No accounts match these filters.")
-	h.activate(t, "Clear account filters")
+	clickSelection("Clear account filters")
 	choose("Account type", "Bank account")
-	h.activate(t, "Deselect filtered accounts")
+	clickSelection("Deselect filtered accounts")
 	if got := s.chosen(c.directory.accounts); len(got) != 3 || slices.Contains(got, ids.unrelated.String()) || findPageLabel(&h.router, overlap) != nil {
 		t.Fatalf("filtered deselection or overlap warning used the wrong accounts: %v", got)
 	}
-	h.activate(t, "Select filtered accounts")
+	clickSelection("Select filtered accounts")
 	if len(s.chosen(c.directory.accounts)) != 5 {
 		t.Fatal("filtered selection dropped hidden accounts")
 	}
-	h.activate(t, "Deselect filtered accounts")
-	h.activate(t, "Clear account filters")
+	clickSelection("Deselect filtered accounts")
+	clickSelection("Clear account filters")
+	const loanLabel = "Synthetic Fixed Loan · USD"
+	card := selectionBounds(loanLabel, false)
+	if card.Dy() < 48 {
+		t.Fatalf("account choice did not include a two-line card: %v", card)
+	}
+	if node := findPageLabel(&h.router, loanLabel); node == nil || node.Desc.Class != semantic.CheckBox || !node.Desc.Selected {
+		t.Fatalf("account choice did not expose a selected checkbox: %+v", node)
+	}
+	// The trailing lower corner is separate from the glyph and both text labels.
+	h.clickAt(card.Max.Sub(image.Pt(6, 6)))
+	h.settle()
+	if node := findPageLabel(&h.router, loanLabel); s.includes(ids.loan) || node == nil || node.Desc.Selected {
+		t.Fatalf("clicking the card surface did not deselect it: %+v", node)
+	}
 	box := s.checks[ids.loan]
 	h.router.Source().Execute(key.FocusCmd{Tag: box})
-	h.press(key.NameSpace)
-	h.settle()
-	if s.includes(ids.loan) {
-		t.Fatal("Space did not deselect the focused account")
-	}
 	h.press(key.NameSpace)
 	h.settle()
 	if !s.includes(ids.loan) {
 		t.Fatal("Space did not restore the focused account")
 	}
 	choose("Account type", "Property")
+	const openingNote = "Synthetic opening note for three accounts."
+	selectionBounds("Opening note", false)
+	h.router.Source().Execute(key.FocusCmd{Tag: &s.openingNote})
+	h.frame()
+	h.press(key.NameReturn)
+	h.settle()
+	h.focused(&d.note.Editor)
+	if !s.noteOpen {
+		t.Fatal("the keyboard did not expand and focus the opening note")
+	}
+	h.router.Queue(key.EditEvent{Text: openingNote})
+	h.settle()
+	if d.note.Text() != openingNote {
+		t.Fatalf("opening note editor contains %q", d.note.Text())
+	}
 	selected := s.chosen(c.directory.accounts)
 	beforeCancelAccounts, err := app.ListAccounts(ctx, domain.AccountFilter{IncludeArchived: true})
 	if err != nil {
@@ -166,9 +252,8 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.activate(t, "Review")
-	d := c.draft
-	if d.review == nil || len(d.review.session.Accounts) != 3 || !h.shell.startReconciliationReviewOpen() {
+	clickSelection("Start reconciliation")
+	if c.draft != d || d.review == nil || len(d.review.session.Accounts) != 3 || d.review.session.Note != openingNote || !h.shell.startReconciliationReviewOpen() {
 		t.Fatal("the start sheet did not open with the frozen mixed scope")
 	}
 	assertPageLabel(t, &h.router, "Preview")
@@ -178,14 +263,14 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 	h.router.Source().Execute(key.FocusCmd{Tag: &d.startSheet.cancel})
 	h.press(key.NameReturn)
 	h.settle()
-	h.focused(&d.preview)
-	if d.review != nil || s.kind != "property" || !slices.Equal(s.chosen(c.directory.accounts), selected) {
+	h.focused(&c.start)
+	if d.review != nil || s.kind != "property" || !s.noteOpen || d.note.Text() != openingNote || !slices.Equal(s.chosen(c.directory.accounts), selected) {
 		t.Fatal("Cancel lost the selected accounts or their filter")
 	}
-	h.activate(t, "Review")
+	clickSelection("Start reconciliation")
 	h.press(key.NameEscape)
 	h.settle()
-	h.focused(&d.preview)
+	h.focused(&c.start)
 	if d.review != nil || h.shell.startReconciliationReviewOpen() || !slices.Equal(s.chosen(c.directory.accounts), selected) || len(fault.attempts) != 0 {
 		t.Fatal("Escape abandoned the selection or submitted a reconciliation")
 	}
@@ -198,7 +283,7 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(afterCancelLedger, beforeCancelLedger) {
 		t.Fatal("canceling preview changed the journal")
 	}
-	h.activate(t, "Review")
+	clickSelection("Start reconciliation")
 	stale := d.review.planID
 	for _, change := range []struct {
 		app *application.Service
@@ -218,18 +303,20 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h.activate(t, "Start reconciliation")
+	confirmStart()
 	if d.review != nil || d.uncertain || d.problem != i18n.HoldingReconChanged || len(s.chosen(c.directory.accounts)) != 3 {
 		t.Fatal("stale start did not retain a reviewable selection")
 	}
 	sessionCount(1)
 	now = now.Add(8 * time.Minute)
-	h.activate(t, "Review")
+	h.focused(&c.start)
+	h.press(key.NameReturn)
+	h.settle()
 	if d.review == nil || d.review.planID == stale {
-		t.Fatal("stale plan was reused")
+		t.Fatalf("new review was not created after stale confirmation: review=%+v, problem=%v", d.review, d.problem)
 	}
 	planID := d.review.planID
-	plan, err := refAPI.Preview(ctx, application.ReconciliationAction{Action: "start",
+	plan, err := refAPI.Preview(ctx, application.ReconciliationAction{Action: "start", Note: openingNote,
 		AccountIDs: []string{refIDs.holdings.String(), refIDs.loan.String(), refIDs.property.String()}})
 	if err != nil {
 		t.Fatal(err)
@@ -256,7 +343,7 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 
 	now = now.Add(17 * time.Minute)
 	fault.loseNext = true
-	h.activate(t, "Start reconciliation")
+	confirmStart()
 	if !d.uncertain || d.review.planID != planID {
 		t.Fatal("lost acknowledgement released or replaced the frozen plan")
 	}
@@ -278,7 +365,7 @@ func TestCreateMixedReconciliationMatchesWails(t *testing.T) {
 	reopened, _ := reopenBaselineProfile(t, paths)
 	testfixture.SetClock(reopened, clock)
 	persisted, err := reconciliation.NewService(reopened).Get(ctx, planID)
-	if err != nil || persisted.StartedAt != exactTime {
+	if err != nil || persisted.StartedAt != exactTime || persisted.Note != want.Note || persisted.Note != openingNote {
 		t.Fatalf("reopened session: %+v / %v", persisted, err)
 	}
 	assertMixedReconciliation(t, &persisted, ids)

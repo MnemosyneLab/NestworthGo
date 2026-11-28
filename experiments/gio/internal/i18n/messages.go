@@ -2141,6 +2141,50 @@ const (
 	ProductValueAfter
 	ProductReceiptReleases
 	ProductFeeFact
+	TasksUpcomingSummary
+	TasksUpcomingWindow
+	TasksUpcomingReadAt
+	TasksUpcomingReadUnavailable
+	TasksUpcomingPartial
+	TasksUpcomingStale
+	TasksUpcomingAll
+	TasksUpcomingReceiptFilter
+	TasksUpcomingReserveFilter
+	TasksUpcomingScheduleFilter
+	TasksUpcomingDueToday
+	TasksUpcomingOverdue
+	TasksUpcomingOverdueOne
+	TasksUpcomingVerifyReceipt
+	TasksUpcomingReserveAmount
+	TasksUpcomingOneDataCheck
+	TasksUpcomingShortfallAmount
+	TasksUpcomingBlockedOverdue
+	TasksUpcomingSortInDays
+	TasksUpcomingReceiptDate
+	TasksUpcomingFixedSchedule
+	TasksUpcomingEligibleRequest
+	TasksUpcomingRequestToday
+	TasksUpcomingTimingUnknown
+	TasksUpcomingReceiptUnconfirmed
+	TasksUpcomingReference
+	TasksUpcomingReserveShortfall
+	TasksUpcomingReserveUnresolved
+	TasksUpcomingReserveTotal
+	TasksUpcomingReserveLabels
+	TasksUpcomingUnknownAmount
+	TasksUpcomingUnknownRole
+	TasksUpcomingOpenTerms
+	TasksUpcomingEligibleSection
+	TasksUpcomingNormalOnly
+	TasksUpcomingUnsupported
+	TasksUpcomingMissingPolicy
+	TasksUpcomingUnknownTiming
+	TasksUpcomingDueSuppressed
+	TasksUpcomingMissingFX
+	TasksUpcomingMaturesOn
+	TasksUpcomingEligibleOn
+	TasksUpcomingAwaitingOn
+	TasksUpcomingScheduledOn
 	TasksUpcomingActions
 	TasksAllActions
 	TasksReceiptsDue
@@ -2344,6 +2388,8 @@ const (
 	ProductAddCostFact
 	ProductAddValueFact
 
+	TasksIntroDescription
+	TasksIntroAllClear
 	TasksUpcomingTab
 	TasksInvestmentTab
 	TasksReconciliationTab
@@ -2367,6 +2413,14 @@ const (
 	ReconciliationStartCounts
 	ReconciliationRetryStart
 	ReconciliationSessions
+	ReconciliationSelectAccounts
+	ReconciliationContinue
+	ReconciliationLocalOnly
+	ReconciliationReadOnly
+	ReconciliationOpeningNote
+	ReconciliationNoActiveAccounts
+	ReconciliationUnfinishedAccounts
+	ReconciliationVerifiedAccounts
 	ReconciliationHistoryTitle
 	ReconciliationAllSessions
 	ReconciliationFilterInProgress
@@ -2442,6 +2496,36 @@ const (
 	HoldingReconAcquisitionCostInvalid
 	TasksChecksLoading
 	TasksChecksReadFailed
+	TasksReviewStatusFilter
+	TasksReviewUnignored
+	TasksReviewAll
+	TasksReviewNeedsAttention
+	TasksReviewRead
+	TasksReviewIgnored
+	TasksReviewTriggeredStatus
+	TasksReviewConfirming
+	TasksReviewMissingData
+	TasksReviewPaused
+	TasksReviewCoverage
+	TasksReviewUncomputed
+	TasksReviewHealthy
+	TasksReviewAllTypes
+	TasksReviewSearch
+	TasksReviewSearchHint
+	TasksReviewRefresh
+	TasksReviewRefreshing
+	TasksReviewRefreshed
+	TasksReviewRefreshFailed
+	TasksReviewCoverageWindow
+	TasksReviewNoCoverage
+	TasksReviewNoMatches
+	TasksReviewUncomputedHelp
+	TasksReviewPriceMissing
+	TasksReviewFXMissing
+	TasksReviewCostMissing
+	TasksReviewSummary
+	TasksReviewHandling
+	TasksReviewSuppressedUntil
 	TasksReviewPublished
 	TasksReviewStale
 	TasksReviewRepair
@@ -2449,6 +2533,113 @@ const (
 	TasksReviewEmpty
 	TasksReviewTriggered
 	TasksReviewWindow
+	TasksReviewIgnoreMenu
+	TasksReviewIgnoreDays
+	TasksReviewIgnoreUntil
+	TasksReviewIgnorePermanent
+	TasksReviewIgnoreResumeOn
+	TasksReviewIgnoreSave
+	TasksReviewIgnoreFutureDate
+	TasksReviewIgnoreConfirm
+	TasksReviewIgnoreSaved
+	TasksReviewIgnoreChanged
+	TasksReviewIgnoreFailed
+	TasksReviewIgnoreUncertain
+	TasksReviewIgnoreTimezoneError
+
+	TasksReviewRuleAddCondition
+	TasksReviewRuleAddGroup
+	TasksReviewRuleAddInstrument
+	TasksReviewRuleAddType
+	TasksReviewRuleArchive
+	TasksReviewRuleArchiveConfirm
+	TasksReviewRuleCondition
+	TasksReviewRuleConditionHelp
+	TasksReviewRuleConditionInvalid
+	TasksReviewRuleConditions
+	TasksReviewRuleConsecutive
+	TasksReviewRuleConsecutiveDays
+	TasksReviewRuleEdit
+	TasksReviewRuleExclude
+	TasksReviewRuleFXMode
+	TasksReviewRuleGroup
+	TasksReviewRuleGroupAll
+	TasksReviewRuleGroupAny
+	TasksReviewRuleGroupLogic
+	TasksReviewRuleInclude
+	TasksReviewRuleInstrumentCondition
+	TasksReviewRuleInvalid
+	TasksReviewRuleLookback
+	TasksReviewRuleMetric
+	TasksReviewRuleMinHits
+	TasksReviewRuleName
+	TasksReviewRuleNameInvalid
+	TasksReviewRuleNative
+	TasksReviewRuleNew
+	TasksReviewRuleOperator
+	TasksReviewRulePolicyInvalid
+	TasksReviewRulePreview
+	TasksReviewRulePreviewFailed
+	TasksReviewRulePreviewInstrument
+	TasksReviewRulePreviewResult
+	TasksReviewRulePriority
+	TasksReviewRuleRemoveCondition
+	TasksReviewRuleRemoveGroup
+	TasksReviewRuleRemoveSelected
+	TasksReviewRuleRolling
+	TasksReviewRuleSelected
+	TasksReviewRuleTarget
+	TasksReviewRuleTargetHelp
+	TasksReviewRuleTargetInvalid
+	TasksReviewRuleThreshold
+	TasksReviewRuleTrigger
+	TasksReviewRuleWindowDays
+	TasksReviewRuleDailyHelp
+	TasksReviewRuleNestedGroupLogic
+	TasksReviewRuleRetry
+	TasksReviewRuleTimezone
+	TasksReviewRuleZoneUnavailable
+	TasksReviewRuleZoneInvalid
+	TasksReviewManageRules
+	TasksReviewManageIgnored
+	TasksReviewManageHistory
+	TasksReviewManageBack
+	TasksReviewManageEmpty
+	TasksReviewManageChanged
+	TasksReviewManageUnverified
+	TasksReviewManageSaved
+	TasksReviewManageVersion
+	TasksReviewManageEnabled
+	TasksReviewManageDisabled
+	TasksReviewManageEnable
+	TasksReviewManagePause
+	TasksReviewManageAllCurrent
+	TasksReviewManageUnnamedInstrument
+	TasksReviewManageSingle
+	TasksReviewManageConsecutive
+	TasksReviewManageCount
+	TasksReviewManageAnd
+	TasksReviewManageOr
+	TasksReviewManagePermanent
+	TasksReviewManageUntil
+	TasksReviewManageExpired
+	TasksReviewManageResume
+	TasksReviewManageOpenEpisode
+	TasksReviewManageAckEpisode
+	TasksReviewManageAcknowledgedAt
+	TasksReviewManageResolvedAt
+	TasksReviewManageResolved
+	TasksReviewManageRecovered
+	TasksReviewManagePositionClosed
+	TasksReviewManageRuleArchived
+	TasksReviewManageRuleReplaced
+	TasksReviewManageEvidenceCorrected
+	TasksReviewManageEvents
+	TasksReviewManageEventOpened
+	TasksReviewManageRuleScope
+	TasksReviewManageConvertOnDay
+	TasksReviewManageUnknownExpiry
+	TasksReviewManageRemoveExpired
 	TasksReviewPriorityHighest
 	TasksReviewPriorityHigh
 	TasksReviewPriorityNormal

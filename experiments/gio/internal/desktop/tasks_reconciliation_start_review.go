@@ -15,8 +15,7 @@ import (
 
 type reconciliationStartSheet struct {
 	analysisSheet
-	cancel         widget.Clickable
-	restorePreview bool
+	cancel widget.Clickable
 }
 
 func newReconciliationStartSheet() *reconciliationStartSheet {
@@ -26,7 +25,7 @@ func newReconciliationStartSheet() *reconciliationStartSheet {
 }
 
 func (p *tasksPage) startReconciliationDraft() *holdingReconDraft {
-	if p == nil || p.holdingRecon == nil {
+	if p == nil || p.tab != tasksReconciliation || p.holdingRecon == nil {
 		return nil
 	}
 	if d := p.holdingRecon.draft; d != nil && d.action == statement.Start {
@@ -57,7 +56,8 @@ func (p *tasksPage) layoutStartReconciliationReview(gtx layout.Context, view ui.
 		dismiss = dismiss || e.(key.Event).State == key.Press
 	}
 	if canClose && (dismiss || sheet.cancel.Clicked(gtx)) {
-		d.review, d.reviewFocus, sheet.restorePreview = nil, false, true
+		d.review, d.reviewFocus, d.startSheet = nil, false, nil
+		c.draft, c.restore = nil, d.entry
 		gtx.Execute(op.InvalidateCmd{})
 		return
 	}

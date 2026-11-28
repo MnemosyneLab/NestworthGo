@@ -80,15 +80,21 @@ func (p *tasksPage) layoutHoldingReconciliation(gtx layout.Context, view ui.View
 func (p *tasksPage) holdingSessionRows(view ui.View) []layout.Widget {
 	c, l := p.holdingRecon, view.Language
 	s := c.session
-	rows := []layout.Widget{view.Message(l.Text(statementStatus(*s)), view.Colors.Ink)}
+	summary := []layout.Widget{
+		view.Body(ui.TextHeading, fmt.Sprintf(l.Text(i18n.TasksStatementStarted), statementRecordedTime(view, s.StartedAt)), view.Colors.Ink),
+		view.Message(l.Text(statementStatus(*s)), view.Colors.Ink),
+	}
 	if c.saved != i18n.NoMessage {
-		rows = append(rows, view.Message(l.Text(c.saved), view.Colors.Ink))
+		summary = append(summary, view.Message(l.Text(c.saved), view.Colors.Ink))
 	}
 	open := func(button *widget.Clickable, action statement.Action) func() {
 		return func() {
 			c.draft = newHoldingReconDraft(button)
 			c.draft.action = action
 			c.saved = i18n.NoMessage
+			if action == statement.Pause || action == statement.Resume {
+				p.previewHoldingReconciliation()
+			}
 		}
 	}
 	var controls []layout.Widget
@@ -101,127 +107,57 @@ func (p *tasksPage) holdingSessionRows(view ui.View) []layout.Widget {
 		controls = append(controls, c.link(view, &c.finish, l.Text(i18n.HoldingReconFinish), open(&c.finish, statement.Finish)))
 	}
 	if len(controls) != 0 {
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+		summary = append(summary, func(gtx layout.Context) layout.Dimensions {
 			return (ui.Wrap{Gap: 8}).Layout(gtx, len(controls), func(gtx layout.Context, i int) layout.Dimensions {
 				return controls[i](gtx)
 			})
 		})
 	}
 	if c.ledger != nil {
-		rows = append(rows, holdingReconCounts(view, *s))
+		summary = append(summary, holdingReconCounts(view, *s))
+	}
+	if s.Note != "" {
+		summary = append(summary, view.Message(l.Text(i18n.ReconciliationOpeningNote)+" · "+s.Note, view.Colors.Ink))
 	}
 	if s.CompletedAt != "" {
-		rows = append(rows, view.Message(fmt.Sprintf(l.Text(i18n.StatementCompletedAt), statementRecordedTime(view, s.CompletedAt)), view.Colors.SecondaryInk))
+		summary = append(summary, view.Message(fmt.Sprintf(l.Text(i18n.StatementCompletedAt), statementRecordedTime(view, s.CompletedAt)), view.Colors.SecondaryInk))
 		if s.ClosingNote != "" {
-			rows = append(rows, view.Message(s.ClosingNote, view.Colors.Ink))
+			summary = append(summary, view.Message(l.Text(i18n.HoldingReconClosingNote)+" · "+s.ClosingNote, view.Colors.Ink))
+		}
+	}
+	if s.Status == "completed" {
+		summary = append(summary, view.Message(l.Text(i18n.ReconciliationReadOnly), view.Colors.SecondaryInk))
+	}
+	rows := []layout.Widget{func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
+			return holdingReconColumn(gtx, summary)
+		})
+	}}
+	var unfinished, verified []domain.ReconciliationAccount
+	for _, account := range s.Accounts {
+		if _, active := c.directory.account(account.AccountID); !active && s.Status != "completed" {
+			continue
+		}
+		if reconciliationAccountVerified(account) {
+			verified = append(verified, account)
+		} else {
+			unfinished = append(unfinished, account)
 		}
 	}
 	found := false
-	for _, account := range s.Accounts {
-		activeAccount, active := c.directory.account(account.AccountID)
-		if !active && s.Status != "completed" {
-			continue
-		}
-		rows = append(rows, view.Message(account.Name, view.Colors.Ink))
-		if c.ledger != nil && s.Status == "in_progress" && slices.ContainsFunc(account.Items, uncheckedHoldingItem) {
-			if at := slices.IndexFunc(account.Items, func(item domain.ReconciliationItem) bool { return item.Kind == "scope" }); at >= 0 {
-				scope := account.Items[at]
-				button := &c.checkpointActions(account.AccountID, scope.ID).checkAccount
-				rows = append(rows, c.link(view, button, l.Text(i18n.HoldingReconCheckAccount), func() {
-					p.openHoldingAccountCheck(account, scope, button)
-				}))
-			}
-		}
-		for _, item := range account.Items {
-			if item.Kind != "holding" || item.HoldingID == "" {
-				continue
-			}
-			found = true
-			fields := holdingPositionEvidence(view, item)
-			buttons := c.checkpointActions(account.AccountID, item.ID)
-			if s.Status == "in_progress" && item.ProductID == "" && !item.ArchivedNonzero {
-				open := func(button *widget.Clickable) {
-					c.saved = i18n.NoMessage
-					c.draft = newHoldingReconDraft(button)
-					c.draft.accountID, c.draft.itemID = account.AccountID, item.ID
-				}
-				fields = append(fields, c.link(view, &buttons.quantity, l.Text(i18n.HoldingReconAdjustQuantity), func() {
-					open(&buttons.quantity)
-					target := &holdingReconQuantity{quantity: ui.NewTextField(true), unitCost: ui.NewTextField(true)}
-					target.quantity.Editor.SetText(item.Value)
-					c.draft.target = target
-				}), c.link(view, &buttons.cost, l.Text(i18n.HoldingReconCorrect), func() {
-					open(&buttons.cost)
-				}))
-				if c.ledger != nil {
-					fields = append(fields, c.link(view, &buttons.record, l.Text(i18n.HoldingReconRecordChange), func() {
-						p.startHoldingDatedChange(account, item, &buttons.record)
-					}))
-				}
-			}
-			if c.ledger != nil {
-				fields = append(fields, p.holdingCheckpointRows(view, account, item, buttons)...)
-			}
-			fields = append(fields, p.holdingReceiptLinks(view, account.AccountID, item.ID)...)
-			rows = append(rows, fundsCard(view, item.Label, fields...))
-		}
-		if c.ledger != nil {
-			for _, item := range account.Items {
-				if item.Kind == "holding" || !holdingCheckable(item) {
-					continue
-				}
-				fields := holdingCheckpointFacts(view, item)
-				buttons := c.checkpointActions(account.AccountID, item.ID)
-				if s.Status == "in_progress" && active && (item.Kind == "cash" || item.Kind == "scope" || item.Kind == "balance") {
-					label := l.Text(i18n.HoldingReconRecordCash)
-					if activeAccount.TrackingMode != domain.TrackingHoldings {
-						label = l.Text(i18n.LiabilityRecord)
-						if item.Kind == "scope" {
-							label += " · " + l.Text(i18n.StatementScope)
-						}
-					} else if item.Currency != "" {
-						label += " · " + item.Currency
-					}
-					fields = append(fields, c.link(view, &buttons.cash, label, func() {
-						p.startDatedCheckpointCash(activeAccount, item, &buttons.cash)
-					}))
-					if item.Kind == "scope" && history.TradeAccount(activeAccount) {
-						fields = append(fields, c.link(view, &buttons.importPosition, l.Text(i18n.OpeningPositionOpen), func() {
-							p.startHoldingDatedChange(account, item, &buttons.importPosition)
-						}))
-						if domain.ProductAccountEligible(activeAccount) == nil {
-							fields = append(fields, c.link(view, &buttons.addProduct, l.Text(i18n.ProductAddAction), func() {
-								p.openHoldingProductAdd(account, item, &buttons.addProduct, l.Text(i18n.ProductAddDeposit))
-							}))
-						}
-					}
-				}
-				if contract, ok := managedProductCheckpoint(item); s.Status == "in_progress" && ok {
-					fields = append(fields, c.link(view, &buttons.terms, l.Text(i18n.ProductEditTerms), func() {
-						p.openHoldingProductCorrection(account, item, contract, &buttons.terms, holdingEditProductTerms)
-					}))
-					if contract.State == domain.ProductStateOpen {
-						if contract.Kind == domain.ProductLockedProduct {
-							fields = append(fields, c.link(view, &buttons.valuation, l.Text(i18n.HoldingReconProductValuation), func() {
-								p.openHoldingProductCorrection(account, item, contract, &buttons.valuation, holdingObserveProductValue)
-							}))
-						}
-						fields = append(fields,
-							c.link(view, &buttons.interest, l.Text(i18n.HoldingReconProductInterest), func() {
-								p.openHoldingProductCorrection(account, item, contract, &buttons.interest, holdingReceiveProductInterest)
-							}),
-							c.link(view, &buttons.settle, l.Text(i18n.ProductReceiptAction), func() {
-								p.openHoldingProductCorrection(account, item, contract, &buttons.settle, holdingSettleProduct)
-							}),
-							c.link(view, &buttons.renew, l.Text(i18n.ProductRenewAction), func() {
-								p.openHoldingProductCorrection(account, item, contract, &buttons.renew, holdingRenewProduct)
-							}))
-					}
-				}
-				fields = append(fields, p.holdingCheckpointRows(view, account, item, buttons)...)
-				fields = append(fields, p.holdingReceiptLinks(view, account.AccountID, item.ID)...)
-				rows = append(rows, fundsCard(view, holdingCheckLabel(view, item), fields...))
-			}
+	for _, group := range []struct {
+		label    i18n.MessageID
+		accounts []domain.ReconciliationAccount
+	}{
+		{i18n.ReconciliationUnfinishedAccounts, unfinished},
+		{i18n.ReconciliationVerifiedAccounts, verified},
+	} {
+		rows = append(rows, view.Body(ui.TextHeading, fmt.Sprintf(l.Text(group.label), len(group.accounts)), view.Colors.Ink))
+		for _, account := range group.accounts {
+			fields, hasHolding := p.holdingAccountRows(view, account)
+			rows = append(rows, fields...)
+			found = found || hasHolding
 		}
 	}
 	if !found && slices.ContainsFunc(s.Accounts, func(a domain.ReconciliationAccount) bool { return a.Mode == string(domain.TrackingHoldings) }) {
@@ -231,6 +167,141 @@ func (p *tasksPage) holdingSessionRows(view ui.View) []layout.Widget {
 		rows = append(rows, p.reconciliationJournalRows(view)...)
 	}
 	return rows
+}
+
+func reconciliationAccountVerified(account domain.ReconciliationAccount) bool {
+	counts := account.Counts
+	if account.Outcome != "confirmed" || account.RecheckRequired || account.FinancialRevisionChanged ||
+		account.InventoryCoverageGap || len(account.UncoveredArchivedHoldings) != 0 ||
+		counts.Confirmed != len(account.Items) || counts.Pending+counts.Skipped+counts.Unresolved != 0 {
+		return false
+	}
+	hasScope := false
+	for _, item := range account.Items {
+		if item.Outcome != "confirmed" || item.RecheckRequired {
+			return false
+		}
+		hasScope = hasScope || item.Kind == "scope"
+	}
+	return hasScope
+}
+
+func (p *tasksPage) holdingAccountRows(view ui.View, account domain.ReconciliationAccount) ([]layout.Widget, bool) {
+	c, l := p.holdingRecon, view.Language
+	s := c.session
+	activeAccount, active := c.directory.account(account.AccountID)
+	rows := []layout.Widget{view.Body(ui.TextHeading, account.Name+" · "+account.Currency, view.Colors.Ink)}
+	if c.ledger != nil {
+		n := account.Counts
+		rows = append(rows, view.Message(fmt.Sprintf(l.Text(i18n.TasksStatementCounts), n.Pending, n.Unresolved, n.Confirmed, n.Skipped), view.Colors.SecondaryInk))
+		previous := l.Text(i18n.AccountCheckNever)
+		if account.LastSuccessfulAt != "" {
+			previous = l.Text(i18n.AccountCheckLastSuccess) + " · " + statementRecordedTime(view, account.LastSuccessfulAt)
+		}
+		rows = append(rows, view.Message(previous, view.Colors.SecondaryInk))
+	}
+	found := false
+	if c.ledger != nil && s.Status == "in_progress" && slices.ContainsFunc(account.Items, uncheckedHoldingItem) {
+		if at := slices.IndexFunc(account.Items, func(item domain.ReconciliationItem) bool { return item.Kind == "scope" }); at >= 0 {
+			scope := account.Items[at]
+			button := &c.checkpointActions(account.AccountID, scope.ID).checkAccount
+			rows = append(rows, c.link(view, button, l.Text(i18n.HoldingReconCheckAccount), func() {
+				p.openHoldingAccountCheck(account, scope, button)
+			}))
+		}
+	}
+	for _, item := range account.Items {
+		if item.Kind != "holding" || item.HoldingID == "" {
+			continue
+		}
+		found = true
+		fields := holdingPositionEvidence(view, item)
+		buttons := c.checkpointActions(account.AccountID, item.ID)
+		if s.Status == "in_progress" && item.ProductID == "" && !item.ArchivedNonzero {
+			open := func(button *widget.Clickable) {
+				c.saved = i18n.NoMessage
+				c.draft = newHoldingReconDraft(button)
+				c.draft.accountID, c.draft.itemID = account.AccountID, item.ID
+			}
+			fields = append(fields, c.link(view, &buttons.quantity, l.Text(i18n.HoldingReconAdjustQuantity), func() {
+				open(&buttons.quantity)
+				target := &holdingReconQuantity{quantity: ui.NewTextField(true), unitCost: ui.NewTextField(true)}
+				target.quantity.Editor.SetText(item.Value)
+				c.draft.target = target
+			}), c.link(view, &buttons.cost, l.Text(i18n.HoldingReconCorrect), func() {
+				open(&buttons.cost)
+			}))
+			if c.ledger != nil {
+				fields = append(fields, c.link(view, &buttons.record, l.Text(i18n.HoldingReconRecordChange), func() {
+					p.startHoldingDatedChange(account, item, &buttons.record)
+				}))
+			}
+		}
+		if c.ledger != nil {
+			fields = append(fields, p.holdingCheckpointRows(view, account, item, buttons)...)
+		}
+		fields = append(fields, p.holdingReceiptLinks(view, account.AccountID, item.ID)...)
+		rows = append(rows, fundsCard(view, item.Label, fields...))
+	}
+	if c.ledger != nil {
+		for _, item := range account.Items {
+			if item.Kind == "holding" || !holdingCheckable(item) {
+				continue
+			}
+			fields := holdingCheckpointFacts(view, item)
+			buttons := c.checkpointActions(account.AccountID, item.ID)
+			if s.Status == "in_progress" && active && (item.Kind == "cash" || item.Kind == "scope" || item.Kind == "balance") {
+				label := l.Text(i18n.HoldingReconRecordCash)
+				if activeAccount.TrackingMode != domain.TrackingHoldings {
+					label = l.Text(i18n.LiabilityRecord)
+					if item.Kind == "scope" {
+						label += " · " + l.Text(i18n.StatementScope)
+					}
+				} else if item.Currency != "" {
+					label += " · " + item.Currency
+				}
+				fields = append(fields, c.link(view, &buttons.cash, label, func() {
+					p.startDatedCheckpointCash(activeAccount, item, &buttons.cash)
+				}))
+				if item.Kind == "scope" && history.TradeAccount(activeAccount) {
+					fields = append(fields, c.link(view, &buttons.importPosition, l.Text(i18n.OpeningPositionOpen), func() {
+						p.startHoldingDatedChange(account, item, &buttons.importPosition)
+					}))
+					if domain.ProductAccountEligible(activeAccount) == nil {
+						fields = append(fields, c.link(view, &buttons.addProduct, l.Text(i18n.ProductAddAction), func() {
+							p.openHoldingProductAdd(account, item, &buttons.addProduct, l.Text(i18n.ProductAddDeposit))
+						}))
+					}
+				}
+			}
+			if contract, ok := managedProductCheckpoint(item); s.Status == "in_progress" && ok {
+				fields = append(fields, c.link(view, &buttons.terms, l.Text(i18n.ProductEditTerms), func() {
+					p.openHoldingProductCorrection(account, item, contract, &buttons.terms, holdingEditProductTerms)
+				}))
+				if contract.State == domain.ProductStateOpen {
+					if contract.Kind == domain.ProductLockedProduct {
+						fields = append(fields, c.link(view, &buttons.valuation, l.Text(i18n.HoldingReconProductValuation), func() {
+							p.openHoldingProductCorrection(account, item, contract, &buttons.valuation, holdingObserveProductValue)
+						}))
+					}
+					fields = append(fields,
+						c.link(view, &buttons.interest, l.Text(i18n.HoldingReconProductInterest), func() {
+							p.openHoldingProductCorrection(account, item, contract, &buttons.interest, holdingReceiveProductInterest)
+						}),
+						c.link(view, &buttons.settle, l.Text(i18n.ProductReceiptAction), func() {
+							p.openHoldingProductCorrection(account, item, contract, &buttons.settle, holdingSettleProduct)
+						}),
+						c.link(view, &buttons.renew, l.Text(i18n.ProductRenewAction), func() {
+							p.openHoldingProductCorrection(account, item, contract, &buttons.renew, holdingRenewProduct)
+						}))
+				}
+			}
+			fields = append(fields, p.holdingCheckpointRows(view, account, item, buttons)...)
+			fields = append(fields, p.holdingReceiptLinks(view, account.AccountID, item.ID)...)
+			rows = append(rows, fundsCard(view, holdingCheckLabel(view, item), fields...))
+		}
+	}
+	return rows, found
 }
 
 func (c *holdingReconciliation) checkpointActions(accountID, itemID string) *holdingReconItemActions {
@@ -275,12 +346,12 @@ func holdingPositionEvidence(view ui.View, item domain.ReconciliationItem) []lay
 func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) layout.Dimensions {
 	c, l := p.holdingRecon, view.Language
 	d := c.draft
-	if !c.unresolved() && d.cancel.Clicked(gtx) {
+	if !c.unresolved() && d.dismiss(gtx, view) {
 		c.draft, c.restore, c.restoreEditScroll = nil, d.entry, c.id != ""
 		gtx.Execute(op.InvalidateCmd{})
 		return layout.Dimensions{}
 	}
-	if d.review != nil && d.action != statement.Start {
+	if d.review != nil {
 		return p.layoutHoldingReconReview(gtx, view)
 	}
 	title := i18n.HoldingReconCorrect
@@ -288,8 +359,6 @@ func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) la
 		title = i18n.HoldingReconAdjustQuantity
 	}
 	switch d.action {
-	case statement.Start:
-		title = i18n.ReconciliationStart
 	case statement.Resume:
 		title = i18n.HoldingReconResume
 	case statement.Pause:
@@ -307,11 +376,8 @@ func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) la
 	origin := view.Origin
 	rows := []layout.Widget{tradeTitle(view, title)}
 	ready := c.loading == nil && !c.readFailed && d.reading == nil
-	if d.action == statement.Start {
-		ready = ready && p.request == nil && p.err == nil
-	}
 	if d.check != nil {
-		rows = append(rows, c.holdingCheckFields(view, d, &origin, ready)...)
+		rows = append(rows, c.holdingCheckFields(view, d, &origin, gtx.Constraints.Min.Y, ready)...)
 	} else if d.product != nil && d.product.add != nil {
 		rows = append(rows, c.holdingProductAddFields(view, &origin, d, ready)...)
 	} else if d.product != nil {
@@ -351,8 +417,6 @@ func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) la
 				}, item.Currency)
 			})
 		}
-	} else if d.action == statement.Start {
-		rows = append(rows, p.reconciliationSelectionRows(view, &origin, d, ready)...)
 	} else if c.session != nil {
 		rows = append(rows, view.Message(holdingReconciliationAccountNames(c.session), view.Colors.Ink))
 	}
@@ -361,7 +425,13 @@ func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) la
 			rows = append(rows, holdingReconCounts(view, *c.session))
 		}
 		rows = append(rows, view.Message(l.Text(i18n.HoldingReconFinishHelp), view.Colors.SecondaryInk),
-			checkpointCheckbox(view, &d.partial, i18n.HoldingReconPartial, ready))
+			func(gtx layout.Context) layout.Dimensions {
+				if d.initialFocus && ready {
+					gtx.Execute(key.FocusCmd{Tag: &d.partial})
+					d.initialFocus = false
+				}
+				return checkpointCheckbox(view, &d.partial, i18n.HoldingReconPartial, ready)(gtx)
+			})
 	}
 	if d.product == nil && d.action != statement.Resume && d.action != statement.Pause {
 		label := i18n.PreviewNotes
@@ -378,10 +448,7 @@ func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) la
 	if c.readFailed {
 		rows = append(rows, c.link(view, &c.reload, l.Text(i18n.HistoryRetry), p.readHoldingReconciliation))
 	}
-	if d.action == statement.Start && p.err != nil {
-		rows = append(rows, view.Message(l.Text(i18n.TasksChecksReadFailed), view.Colors.ErrorInk),
-			reconciliationSelectionButton(view, &c.reload, i18n.HistoryRetry, p.request == nil, p.read))
-	} else if !ready && !c.readFailed {
+	if !ready && !c.readFailed {
 		rows = append(rows, view.Message(l.Text(i18n.TasksChecksLoading), view.Colors.SecondaryInk))
 	}
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
@@ -397,10 +464,6 @@ func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) la
 					gtx = gtx.Disabled()
 				}
 				view.Focus.Watch(gtx, &d.preview)
-				if d.startSheet != nil && d.startSheet.restorePreview && gtx.Enabled() {
-					gtx.Execute(key.FocusCmd{Tag: &d.preview})
-					d.startSheet = nil
-				}
 				return view.PrimaryButton(&d.preview, l.Text(i18n.HoldingReconReview))(gtx)
 			}))
 	})
@@ -412,6 +475,25 @@ func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) la
 		}))
 	}
 	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
+}
+
+func (d *holdingReconDraft) dismiss(gtx layout.Context, view ui.View) bool {
+	if d.cancel.Clicked(gtx) {
+		return true
+	}
+	if (d.action != statement.Check && d.action != statement.Finish) ||
+		(view.Overlay != nil && view.Overlay.Trigger != nil) {
+		return false
+	}
+	for {
+		event, ok := gtx.Event(key.Filter{Name: key.NameEscape})
+		if !ok {
+			return false
+		}
+		if event.(key.Event).State == key.Press {
+			return true
+		}
+	}
 }
 
 func (d *holdingReconDraft) focusAdjustmentField(gtx layout.Context, field *ui.TextField) {

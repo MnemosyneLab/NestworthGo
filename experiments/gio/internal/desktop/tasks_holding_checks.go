@@ -8,8 +8,10 @@ import (
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/widget"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/statement"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
@@ -144,7 +146,7 @@ func holdingCheckEvidence(view ui.View, item domain.ReconciliationItem) []layout
 	return rows
 }
 
-func (c *holdingReconciliation) holdingCheckFields(view ui.View, d *holdingReconDraft, origin *image.Point, ready bool) []layout.Widget {
+func (c *holdingReconciliation) holdingCheckFields(view ui.View, d *holdingReconDraft, origin *image.Point, viewportHeight int, ready bool) []layout.Widget {
 	a, item, ok := c.checkpoint(d.accountID, d.itemID, false)
 	if !ok {
 		return nil
@@ -162,11 +164,22 @@ func (c *holdingReconciliation) holdingCheckFields(view ui.View, d *holdingRecon
 			}
 		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			if d.initialFocus && ready {
-				gtx.Execute(key.FocusCmd{Tag: &f.scopeReviewed})
-				d.initialFocus = false
+			dims := checkpointCheckbox(view, &f.scopeReviewed, i18n.HoldingReconScopeReviewed, ready)(gtx)
+			if !d.initialFocus || !ready || !gtx.Enabled() {
+				return dims
 			}
-			return checkpointCheckbox(view, &f.scopeReviewed, i18n.HoldingReconScopeReviewed, ready)(gtx)
+			// Focus targets outside the stage clip can be dropped. Reveal the
+			// checkbox first and request focus when its frame is visible.
+			top, offset := origin.Y-view.Origin.Y, view.PageScrollOffset()
+			if viewportHeight >= dims.Size.Y && (top < offset || top+dims.Size.Y > offset+viewportHeight) {
+				margin := min(gtx.Dp(ui.Space8), viewportHeight-dims.Size.Y)
+				view.RestorePageScroll(max(0, top-margin))
+				gtx.Execute(op.InvalidateCmd{})
+				return dims
+			}
+			gtx.Execute(key.FocusCmd{Tag: &f.scopeReviewed})
+			d.initialFocus = false
+			return dims
 		})
 	} else if item.Kind != "scope" {
 		rows = append(rows, view.Message(a.Name+" · "+holdingCheckLabel(view, item), view.Colors.Ink))
@@ -238,11 +251,12 @@ func (c *holdingReconciliation) holdingSourceFields(gtx layout.Context, view ui.
 }
 
 func checkpointCheckbox(view ui.View, box *widget.Bool, label i18n.MessageID, enabled bool) layout.Widget {
+	name := view.Language.Text(label)
 	return func(gtx layout.Context) layout.Dimensions {
 		if !enabled {
 			gtx = gtx.Disabled()
 		}
-		return view.Checkbox(box, view.Language.Text(label))(gtx)
+		return accessibility.Checkbox(gtx, box, name, view.Checkbox(box, name))
 	}
 }
 

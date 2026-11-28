@@ -17,13 +17,19 @@ import (
 
 func taskReviewRule(view ui.View, rule domain.ReviewAlertRule, acknowledge layout.Widget, known taskReviewKnown, hasKnownRead bool) layout.Widget {
 	l := view.Language
-	fields := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		label, tone := taskReviewPriority(rule.Severity)
-		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return view.Badge(gtx, tone, l.Text(label)) }),
-			layout.Flexed(1, view.Body(ui.TextLabel, rule.Name, view.Colors.Ink)),
-		)
-	})}
+	handling := rule.Status
+	if handling != "ignored" && handling != "paused" {
+		handling = taskReviewStatusPending
+		if rule.AcknowledgedAt != nil || rule.Status == "acknowledged" {
+			handling = taskReviewStatusAcknowledged
+		}
+	}
+	handlingText := fmt.Sprintf(l.Text(i18n.TasksReviewHandling), l.Text(taskReviewStatusLabel(handling)))
+	fields := []layout.FlexChild{layout.Rigid(taskReviewRuleHeading(view, rule, handlingText))}
+	if rule.SuppressedUntil != "" {
+		fields = append(fields, layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.TasksReviewSuppressedUntil),
+			historyDay(view, rule.SuppressedUntil)), view.Colors.SecondaryInk)))
+	}
 	if rule.TriggeredOn != "" {
 		triggered := fmt.Sprintf(l.Text(i18n.TasksReviewTriggered), historyDay(view, rule.TriggeredOn))
 		fields = append(fields, layout.Rigid(view.Message(triggered, view.Colors.SecondaryInk)))
@@ -56,6 +62,23 @@ func taskReviewRule(view ui.View, rule domain.ReviewAlertRule, acknowledge layou
 		return accessibility.Row(gtx, rule.EpisodeID, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space8)}.Layout(gtx, fields...)
 		})
+	}
+}
+
+func taskReviewRuleHeading(view ui.View, rule domain.ReviewAlertRule, handling string) layout.Widget {
+	priority, tone := taskReviewPriority(rule.Severity)
+	name := func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return view.Badge(gtx, tone, view.Language.Text(priority)) }),
+			layout.Flexed(1, view.Body(ui.TextLabel, rule.Name, view.Colors.Ink)))
+	}
+	status := func(gtx layout.Context) layout.Dimensions { return view.Badge(gtx, ui.BadgeNeutral, handling) }
+	return func(gtx layout.Context) layout.Dimensions {
+		if ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 400) {
+			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
+				layout.Flexed(1, name), layout.Rigid(status))
+		}
+		return (ui.Column{Gap: ui.Space4}).Layout(gtx, ui.Rigid(name), ui.Rigid(status))
 	}
 }
 

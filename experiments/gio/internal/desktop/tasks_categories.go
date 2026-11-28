@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"gioui.org/layout"
-	"gioui.org/op"
 
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
@@ -22,21 +21,31 @@ type taskReviewReconciliationCounts struct {
 
 func readReviewAndReconciliationCounts(ctx context.Context, checks taskChecksReader) taskReviewReconciliationCounts {
 	page, reviewErr := checks.ListReviewAlertGroupsV2(ctx, domain.ReviewAlertFilter{Status: "unignored"}, "", 50)
-	sessions, reconErr := checks.ListReconciliationSessions(ctx)
+	open, reconErr := readReconciliationSessionCount(ctx, checks)
+	return taskReviewReconciliationCounts{review: page.Summary.ActionableRules, sessions: open, reviewErr: reviewErr, reconErr: reconErr}
+}
+
+func readReconciliationSessionCount(ctx context.Context, checks taskChecksReader) (int, error) {
+	sessions, err := checks.ListReconciliationSessions(ctx)
 	open := 0
 	for _, session := range sessions {
 		if session.Status == "in_progress" || session.Status == "paused" {
 			open++
 		}
 	}
-	return taskReviewReconciliationCounts{review: page.Summary.ActionableRules, sessions: open, reviewErr: reviewErr, reconErr: reconErr}
+	return open, err
 }
 
 type taskCategoryCounts [len(taskTabLabels)]int
 
+type taskCategoryBadgeRead struct {
+	values   taskCategoryCounts
+	complete bool
+}
+
 type taskCategoryBadges struct {
-	values  taskCategoryCounts
-	request <-chan historyResult[taskCategoryCounts]
+	taskCategoryBadgeRead
+	request <-chan historyResult[taskCategoryBadgeRead]
 	cancel  context.CancelFunc
 	loaded  bool
 }
@@ -46,29 +55,42 @@ func (p *tasksPage) invalidateTaskBadges() {
 	if badges.cancel != nil {
 		badges.cancel()
 	}
-	*badges = taskCategoryBadges{}
+	*badges = taskCategoryBadges{taskCategoryBadgeRead: taskCategoryBadgeRead{values: badges.values}}
 }
 
 func (p *tasksPage) readTaskBadges() {
 	badges := &p.taskBadges
-	if badges.loaded || badges.request != nil || p.checks == nil {
+	if badges.loaded || badges.request != nil || p.checks == nil || p.request != nil ||
+		p.reviewRefreshPending() || p.reviewAck.request != nil || p.reviewIgnoreWriting() {
 		return
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
 	badges.cancel = cancel
-	badges.request = runHistoryRead(&p.workers, p.invalidate, func() (taskCategoryCounts, error) {
-		var counts taskCategoryCounts
-		data := readReviewAndReconciliationCounts(ctx, p.checks)
-		if data.reviewErr == nil {
-			counts[tasksInvestment] = data.review
+	review := p.review
+	badges.request = runHistoryRead(&p.workers, p.invalidate, func() (taskCategoryBadgeRead, error) {
+		var result taskCategoryBadgeRead
+		var reviewErr error
+		// Reuse the visible review's global counts to avoid a concurrent
+		// review read invalidating the publication's clock certificate.
+		if review != nil {
+			result.values[tasksInvestment] = review.Summary.ActionableRules
+		} else {
+			alerts, err := p.checks.ListReviewAlertGroupsV2(ctx, domain.ReviewAlertFilter{Status: taskReviewStatusUnignored}, "", 50)
+			reviewErr = err
+			if err == nil {
+				result.values[tasksInvestment] = alerts.Summary.ActionableRules
+			}
 		}
-		if data.reconErr == nil {
-			counts[tasksReconciliation] = data.sessions
+		sessions, reconErr := readReconciliationSessionCount(ctx, p.checks)
+		upcoming, upcomingErr := p.service.UpcomingActions(ctx)
+		if reconErr == nil {
+			result.values[tasksReconciliation] = sessions
 		}
-		if upcoming, err := p.service.UpcomingActions(ctx); err == nil {
-			counts[tasksUpcoming] = upcoming.Counts.Attention
+		if upcomingErr == nil {
+			result.values[tasksUpcoming] = upcoming.Counts.Attention
 		}
-		return counts, nil
+		result.complete = reviewErr == nil && reconErr == nil && upcomingErr == nil
+		return result, nil
 	})
 }
 
@@ -77,7 +99,7 @@ func (p *tasksPage) updateTaskBadges() {
 	select {
 	case result := <-badges.request:
 		badges.cancel()
-		*badges = taskCategoryBadges{values: result.value, loaded: true}
+		*badges = taskCategoryBadges{taskCategoryBadgeRead: result.value, loaded: true}
 	default:
 	}
 	p.readTaskBadges()
@@ -86,13 +108,7 @@ func (p *tasksPage) updateTaskBadges() {
 func (p *tasksPage) taskTabButton(gtx layout.Context, view ui.View, tab tasksTab) layout.Dimensions {
 	l := view.Language
 	button, title := &p.tabs[tab], l.Text(taskTabLabels[tab])
-	count, selected := p.taskBadges.values[tab], p.tab == tab
-	switch {
-	case selected && tab == tasksUpcoming && p.current != nil:
-		count = p.current.Counts.Attention
-	case selected && tab == tasksInvestment && p.review != nil:
-		count = p.review.Summary.ActionableRules
-	}
+	count, selected := p.taskCategoryCount(tab), p.tab == tab
 	if count <= 0 {
 		return view.TabSegment(button, title, selected)(gtx)
 	}
@@ -116,25 +132,4 @@ func (p *tasksPage) taskTabButton(gtx layout.Context, view ui.View, tab tasksTab
 				}))
 		},
 	})(gtx)
-}
-
-func (p *tasksPage) upcomingDataMaintenance(view ui.View, counts domain.UpcomingCounts) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		l := view.Language
-		label := fmt.Sprintf(l.Text(i18n.TasksDataChecks), counts.DataChecks, counts.ScopeNotes)
-		details := view.Message(label, view.Colors.SecondaryInk)
-		if p.upcomingLinks.openHealth == nil {
-			return details(gtx)
-		}
-		if p.upcomingHealth.Clicked(gtx) {
-			p.upcomingLinks.openHealth(healthFindingFocus{}, &p.upcomingHealth)
-			gtx.Execute(op.InvalidateCmd{})
-		}
-		action := view.ButtonOf(&p.upcomingHealth, ui.ButtonSpec{
-			Variant: ui.ButtonLink, Size: ui.ButtonSmall, Title: l.Text(i18n.TasksOpenDataMaintenance),
-		})
-		return (ui.Wrap{Gap: ui.Space8, Middle: true}).Layout(gtx, 2, func(gtx layout.Context, i int) layout.Dimensions {
-			return [...]layout.Widget{details, action}[i](gtx)
-		})
-	}
 }

@@ -155,7 +155,7 @@ func TestUpcomingActionLinksOpenFreshFundsTargetsAndRestoreOrigin(t *testing.T) 
 	if err != nil || tasks.current == nil || !reflect.DeepEqual(liquidityapi.FromUpcomingActions(*tasks.current), want) {
 		t.Fatalf("Tasks dropped shared projection evidence: %+v / %v", tasks.current, err)
 	}
-	click("Reservations")
+	click("Reservation issues")
 	short := target(tasks.current, "reservation_shortfall", bank)
 	if short.Amount == nil || short.Amount.CanonicalAmount() != "64.7029" || short.Amount.Currency() != "USD" {
 		t.Fatalf("unexpected exact shortfall: %+v", short.Amount)

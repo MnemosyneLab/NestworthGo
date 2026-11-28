@@ -143,14 +143,44 @@ func TestHoldingCheckAndClosureMatchWails(t *testing.T) {
 	}
 
 	click("Finish reconciliation")
+	h.focused(&c.draft.partial)
+	h.press(key.NameSpace)
+	settle()
+	if !c.draft.partial.Value {
+		t.Fatal("Space did not toggle the partial finish checkbox")
+	}
+	h.press(key.NameEscape)
+	settle()
+	h.focused(&c.finish)
+	if c.draft != nil {
+		t.Fatal("Escape kept the finishing draft open")
+	}
+	rec("in_progress", 1)
+	click("Finish reconciliation")
+	if c.draft.partial.Value {
+		t.Fatal("reopening the finishing form retained the canceled partial flag")
+	}
 	click("Review")
 	label("To finish with outstanding checks, choose partial completion and enter a closing note.")
-	c.draft.partial.Value = true
+	h.router.Source().Execute(key.FocusCmd{Tag: &c.draft.partial})
+	h.frame()
+	h.press(key.NameSpace)
+	settle()
+	if !c.draft.partial.Value {
+		t.Fatal("keyboard activation did not acknowledge partial completion")
+	}
 	click("Review")
 	label("To finish with outstanding checks, choose partial completion and enter a closing note.")
-	setBankField(h, "Closing note", &c.draft.note, "Two checks awaiting independent evidence.")
+	const partialNote = "Two checks awaiting independent evidence."
+	setBankField(h, "Closing note", &c.draft.note, partialNote)
 	click("Review")
 	label("Partially completed")
+	click("Back to details")
+	h.focused(&c.draft.partial)
+	if !c.draft.partial.Value || c.draft.note.Text() != partialNote {
+		t.Fatal("Back discarded the partial finish draft")
+	}
+	click("Review")
 	click("Cancel")
 	h.focused(&c.finish)
 	rec("in_progress", 1)
@@ -174,6 +204,11 @@ func TestHoldingCheckAndClosureMatchWails(t *testing.T) {
 	confirm()
 	if !c.unresolved() {
 		t.Fatal("ambiguous closure lost its reviewed plan")
+	}
+	h.press(key.NameEscape)
+	settle()
+	if !c.unresolved() {
+		t.Fatal("Escape discarded an unresolved completion")
 	}
 	confirm()
 	if n := len(fault.plans); n != 5 || fault.plans[n-1] != fault.plans[n-2] {

@@ -2,11 +2,13 @@ package desktop
 
 import (
 	"github.com/waltwang/nestworth-go/internal/testfixture"
+	"image"
 	"reflect"
 	"testing"
 
 	"gioui.org/io/key"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/internal/application"
 	"github.com/waltwang/nestworth-go/internal/domain"
 	"github.com/waltwang/nestworth-go/internal/wailsapi/reconciliation"
@@ -54,11 +56,40 @@ func TestConfirmHoldingAccountMatchesWails(t *testing.T) {
 	const evidence = "Synthetic brokerage statement"
 	const note = "Checked the complete account against the same statement."
 	const date, minute = "2026-11-23", "18:05"
+	h.activate(t, title)
+	acknowledgement := &h.c.draft.check.scopeReviewed
+	h.focused(acknowledgement)
+	h.press(key.NameSpace)
+	h.settle()
+	if !acknowledgement.Value {
+		t.Fatal("Space did not toggle the completeness checkbox")
+	}
+	dateTrigger := &h.c.draft.check.datePicker.Trigger
+	h.click("Evidence date", true)
+	h.settle()
+	if h.shell.overlay.Trigger != dateTrigger {
+		t.Fatal("the evidence date picker did not open")
+	}
+	h.press(key.NameEscape)
+	h.settle()
+	if h.shell.overlay.Trigger != nil || h.c.draft == nil || !acknowledgement.Value {
+		t.Fatal("Escape did not close only the open date picker")
+	}
+	h.focused(dateTrigger)
+	h.press(key.NameEscape)
+	h.settle()
+	h.focused(accountButton)
+	if h.c.draft != nil {
+		t.Fatal("Escape kept the whole-account draft open")
+	}
+	if got, err := api.Get(ctx, session.ID); err != nil || !reflect.DeepEqual(got, session) {
+		t.Fatalf("Escape wrote whole-account evidence: %+v / %v", got, err)
+	}
 	open := func() *holdingReconDraft {
 		t.Helper()
 		h.activate(t, title)
 		d := h.c.draft
-		if d.accountID != ids.account.String() || d.itemID != "scope" || h.c.canReview(d) {
+		if d.accountID != ids.account.String() || d.itemID != "scope" || d.check.scopeReviewed.Value || h.c.canReview(d) {
 			t.Fatal("whole account draft did not require explicit completeness acknowledgement")
 		}
 		if findPageLabel(&h.router, "Synthetic Index Fund") != nil || findPageLabel(&h.router, "Record completeness") == nil || findPageLabel(&h.router, "USD cash") == nil {
@@ -181,4 +212,45 @@ func TestConfirmHoldingAccountRejectsExistingException(t *testing.T) {
 	}
 	h.activate(t, "Cancel")
 	h.focused(&h.c.checkpointActions(ids.account.String(), "scope").checkAccount)
+}
+
+func TestConfirmHoldingAccountRevealsInitialCheckbox(t *testing.T) {
+	app, _, _, ids := openExistingBuyFixture(t)
+	seedTestLockedProductWithUnlock(t, app, ids.account, nil, "2026-11-22")
+	testfixture.SetClock(app, linkedContractClock)
+	api := reconciliation.NewService(app)
+	session := startTestHoldingReconciliation(t, api, ids.account)
+	if session.Counts.Pending != 4 {
+		t.Fatalf("expected four captured checkpoints, got %+v", session.Counts)
+	}
+
+	h := newLinkedProductHarness(t, app, api)
+	h.size = image.Pt(900, 600)
+	h.settle()
+	h.activate(t, "Confirm account")
+	d := h.c.draft
+	if d == nil || d.check == nil {
+		t.Fatal("whole-account draft did not open")
+	}
+	label := i18n.English.Text(i18n.HoldingReconScopeReviewed)
+	bounds := semanticBounds(t, &h.router, label, false)
+	offset := h.shell.stage.Position.Offset
+	if bounds.Max.Y+offset <= h.size.Y {
+		t.Fatalf("fixture did not start with the checkbox below the viewport: bounds=%v offset=%d", bounds, offset)
+	}
+	if offset <= 0 || bounds.Min.Y < h.shell.chrome.height || bounds.Max.Y > h.size.Y {
+		t.Fatalf("whole-account draft did not reveal its initial checkbox: bounds=%v offset=%d", bounds, offset)
+	}
+	h.focused(&d.check.scopeReviewed)
+	h.press(key.NameSpace)
+	h.settle()
+	if !d.check.scopeReviewed.Value {
+		t.Fatal("Space did not activate the revealed checkbox")
+	}
+	h.press(key.NameEscape)
+	h.settle()
+	h.focused(&h.c.checkpointActions(ids.account.String(), "scope").checkAccount)
+	if got, err := api.Get(t.Context(), session.ID); err != nil || !reflect.DeepEqual(got, session) {
+		t.Fatalf("revealing, toggling and dismissing changed the session: %+v / %v", got, err)
+	}
 }

@@ -209,9 +209,10 @@ static NSAccessibilityRole axRole(NSUInteger role) {
 			layoutChanged = YES;
 		} else {
 			NSDictionary *previous = element.entry;
-			BOOL radioSelectionChanged = axNumber(entry, @"Role").unsignedIntegerValue == NestworthAXRadioButton &&
+			NSUInteger role = axNumber(entry, @"Role").unsignedIntegerValue;
+			BOOL toggleValueChanged = (role == NestworthAXCheckbox || role == NestworthAXRadioButton) &&
 				![previous[@"Selected"] isEqual:entry[@"Selected"]];
-			if (![previous[@"Value"] isEqual:entry[@"Value"]] || radioSelectionChanged) {
+			if (![previous[@"Value"] isEqual:entry[@"Value"]] || toggleValueChanged) {
 				[valueChanges addObject:element];
 			}
 			if (![previous[@"SelectionStart"] isEqual:entry[@"SelectionStart"]] ||

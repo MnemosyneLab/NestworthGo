@@ -142,8 +142,8 @@ type shell struct {
 	titlebar                              titlebarMetrics
 	chrome                                titlebarLayout
 
-	accountTitleMenu                                      ui.Select
-	openWealthHistory, exitWealthHistory, refreshUpcoming widget.Clickable
+	accountTitleMenu                     ui.Select
+	openWealthHistory, exitWealthHistory widget.Clickable
 }
 
 func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {
@@ -786,8 +786,13 @@ func (s *shell) layout(gtx layout.Context) layout.Dimensions {
 	}
 	fundsPolicyOpen := s.fundsPolicyOpen()
 	fundsProductSetupOpen, fundsProductTermsOpen := s.fundsProductSetupOpen(), s.fundsProductTermsOpen()
+	if s.tasks != nil {
+		s.tasks.pollReviewIgnore(gtx, s.activeRoute() == tasksRoute)
+	}
+	reviewIgnoreOpen := s.activeRoute() == tasksRoute && s.tasks != nil && s.tasks.reviewIgnoreOpen()
+	reviewManagementOpen := s.activeRoute() == tasksRoute && s.tasks != nil && s.tasks.reviewManagementOpen()
 	accountActionOpen := s.activeRoute() == accountsRoute && s.accounts != nil && s.accounts.accountActionOpen()
-	if s.settingsPage.confirming || directoryArchiveOpen || s.directoryCreationOpen() || catalogEditorOpen || s.accountCreationOpen() || accountActionOpen || s.accountProduct != nil || s.accountMaintenanceBlocking() || fundsReservationOpen || fundsPolicyOpen || fundsProductSetupOpen || fundsProductTermsOpen || s.returnDetailOpen() || s.assetDetailOpen() || s.healthRepairOpen() || s.snapshotRepairOpen() || s.wealthDetailOpen() || s.manualQuoteOpen() || s.marketOperationOpen() || s.quoteHistoryOpen() || s.fxSourceOpen() || s.instrumentSourceOpen() || s.agentEvidenceOpen() || s.historyRecordOpen() || s.startReconciliationReviewOpen() || s.portfolioPositionImportOpen() {
+	if s.settingsPage.confirming || directoryArchiveOpen || s.directoryCreationOpen() || catalogEditorOpen || s.accountCreationOpen() || accountActionOpen || s.accountProduct != nil || s.accountMaintenanceBlocking() || fundsReservationOpen || fundsPolicyOpen || fundsProductSetupOpen || fundsProductTermsOpen || s.returnDetailOpen() || s.assetDetailOpen() || s.healthRepairOpen() || s.snapshotRepairOpen() || s.wealthDetailOpen() || s.manualQuoteOpen() || s.marketOperationOpen() || s.quoteHistoryOpen() || s.fxSourceOpen() || s.instrumentSourceOpen() || s.agentEvidenceOpen() || s.historyRecordOpen() || s.startReconciliationReviewOpen() || reviewManagementOpen || reviewIgnoreOpen || s.portfolioPositionImportOpen() {
 		gtx = gtx.Disabled()
 	}
 	s.overlay.BeginFrame(gtx)
@@ -837,6 +842,7 @@ func (s *shell) layout(gtx layout.Context) layout.Dimensions {
 	}
 	if s.tasks != nil {
 		s.tasks.pollReviewAcknowledgement(s.activeRoute() == tasksRoute)
+		s.tasks.pollReviewRefresh(s.activeRoute() == tasksRoute)
 	}
 	entry := s.trail.current()
 	if entry != s.textSelectionEntry {
@@ -928,6 +934,18 @@ func (s *shell) layout(gtx layout.Context) layout.Dimensions {
 			list.layoutConfirmation(gtx, view)
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		})
+		return dims
+	}
+	if reviewIgnoreOpen {
+		dims := accessibility.Hidden(gtx, background)
+		windowContext.Locale = gtx.Locale
+		s.tasks.layoutReviewIgnore(windowContext, view)
+		return dims
+	}
+	if reviewManagementOpen {
+		dims := accessibility.Hidden(gtx, background)
+		windowContext.Locale = gtx.Locale
+		s.tasks.layoutReviewManagementSheet(windowContext, view)
 		return dims
 	}
 	if s.startReconciliationReviewOpen() {
