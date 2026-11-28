@@ -40,18 +40,45 @@
 
 Go 回归另覆盖规则及忽略响应丢失后复用同一命令、并发旧修订拒绝写入、日界线过后的日期拒绝与可继续编辑、快速忽略结束时保留已移开的焦点、归档后自动读回历史，以及长窗体复选框入视口。账务活动、影响明细、持仓与核对关联变动在所有配对只读对照中一致。
 
+## PR #304 布局复验
+
+原生 Wails 包仍使用 `443e13385293a85e716a9f6b0943b5c087986d2e`，Gio 包使用 `5565fdea65ec8723fc6745353ea9e6521322e9c3`。在同一台 Apple Silicon Mac mini 上使用固定 QA 包和简体中文。两端分别从同一份空态和有数据合成账本复制，每次启动前核对路径、签名、内嵌提交和合成标记。两种窗口尺寸和两种主题共 16 次隔离启动。下表 48 张原图及下方 8 张交互原图均保留原始像素。
+
+| 合成样本 | 窗口与主题 | Wails 原图 | Gio 原图 |
+| --- | --- | --- | --- |
+| 空态 | 1280×800 浅色 | [近期事项](screenshots/pr304-layout-wails-empty-wide-light-upcoming.jpg) · [投资复核](screenshots/pr304-layout-wails-empty-wide-light-review.jpg) · [账户核对](screenshots/pr304-layout-wails-empty-wide-light-reconciliation.jpg) | [近期事项](screenshots/pr304-layout-gio-empty-wide-light-upcoming.jpg) · [投资复核](screenshots/pr304-layout-gio-empty-wide-light-review.jpg) · [账户核对](screenshots/pr304-layout-gio-empty-wide-light-reconciliation.jpg) |
+| 空态 | 1280×800 深色 | [近期事项](screenshots/pr304-layout-wails-empty-wide-dark-upcoming.jpg) · [投资复核](screenshots/pr304-layout-wails-empty-wide-dark-review.jpg) · [账户核对](screenshots/pr304-layout-wails-empty-wide-dark-reconciliation.jpg) | [近期事项](screenshots/pr304-layout-gio-empty-wide-dark-upcoming.jpg) · [投资复核](screenshots/pr304-layout-gio-empty-wide-dark-review.jpg) · [账户核对](screenshots/pr304-layout-gio-empty-wide-dark-reconciliation.jpg) |
+| 空态 | 900×600 浅色 | [近期事项](screenshots/pr304-layout-wails-empty-narrow-light-upcoming.jpg) · [投资复核](screenshots/pr304-layout-wails-empty-narrow-light-review.jpg) · [账户核对](screenshots/pr304-layout-wails-empty-narrow-light-reconciliation.jpg) | [近期事项](screenshots/pr304-layout-gio-empty-narrow-light-upcoming.jpg) · [投资复核](screenshots/pr304-layout-gio-empty-narrow-light-review.jpg) · [账户核对](screenshots/pr304-layout-gio-empty-narrow-light-reconciliation.jpg) |
+| 空态 | 900×600 深色 | [近期事项](screenshots/pr304-layout-wails-empty-narrow-dark-upcoming.jpg) · [投资复核](screenshots/pr304-layout-wails-empty-narrow-dark-review.jpg) · [账户核对](screenshots/pr304-layout-wails-empty-narrow-dark-reconciliation.jpg) | [近期事项](screenshots/pr304-layout-gio-empty-narrow-dark-upcoming.jpg) · [投资复核](screenshots/pr304-layout-gio-empty-narrow-dark-review.jpg) · [账户核对](screenshots/pr304-layout-gio-empty-narrow-dark-reconciliation.jpg) |
+| 有数据 | 1280×800 浅色 | [近期事项](screenshots/pr304-layout-wails-populated-wide-light-upcoming.jpg) · [投资复核](screenshots/pr304-layout-wails-populated-wide-light-review.jpg) · [账户核对](screenshots/pr304-layout-wails-populated-wide-light-reconciliation.jpg) | [近期事项](screenshots/pr304-layout-gio-populated-wide-light-upcoming.jpg) · [投资复核](screenshots/pr304-layout-gio-populated-wide-light-review.jpg) · [账户核对](screenshots/pr304-layout-gio-populated-wide-light-reconciliation.jpg) |
+| 有数据 | 1280×800 深色 | [近期事项](screenshots/pr304-layout-wails-populated-wide-dark-upcoming.jpg) · [投资复核](screenshots/pr304-layout-wails-populated-wide-dark-review.jpg) · [账户核对](screenshots/pr304-layout-wails-populated-wide-dark-reconciliation.jpg) | [近期事项](screenshots/pr304-layout-gio-populated-wide-dark-upcoming.jpg) · [投资复核](screenshots/pr304-layout-gio-populated-wide-dark-review.jpg) · [账户核对](screenshots/pr304-layout-gio-populated-wide-dark-reconciliation.jpg) |
+| 有数据 | 900×600 浅色 | [近期事项](screenshots/pr304-layout-wails-populated-narrow-light-upcoming.jpg) · [投资复核](screenshots/pr304-layout-wails-populated-narrow-light-review.jpg) · [账户核对](screenshots/pr304-layout-wails-populated-narrow-light-reconciliation.jpg) | [近期事项](screenshots/pr304-layout-gio-populated-narrow-light-upcoming.jpg) · [投资复核](screenshots/pr304-layout-gio-populated-narrow-light-review.jpg) · [账户核对](screenshots/pr304-layout-gio-populated-narrow-light-reconciliation.jpg) |
+| 有数据 | 900×600 深色 | [近期事项](screenshots/pr304-layout-wails-populated-narrow-dark-upcoming.jpg) · [投资复核](screenshots/pr304-layout-wails-populated-narrow-dark-review.jpg) · [账户核对](screenshots/pr304-layout-wails-populated-narrow-dark-reconciliation.jpg) | [近期事项](screenshots/pr304-layout-gio-populated-narrow-dark-upcoming.jpg) · [投资复核](screenshots/pr304-layout-gio-populated-narrow-dark-review.jpg) · [账户核对](screenshots/pr304-layout-gio-populated-narrow-dark-reconciliation.jpg) |
+
+- **投资复核**。窄窗验证单行搜索、两列筛选、四个标题操作和全局计数。输入 `Synthetic Layout Stock` 后匹配唯一的待关注标的，保留行内操作。状态下拉按 Escape 后焦点回到入口。空态首次进入可见自动刷新完成、零计数和插图。Go 回归验证服务标为过期时仅自动刷新一次，切换页签或筛选不重复刷新，单个手动入口仍可独立重试并保留筛选。[Wails 搜索](screenshots/pr304-layout-wails-populated-narrow-dark-review-search.jpg) · [Gio 搜索](screenshots/pr304-layout-gio-populated-narrow-dark-review-search.jpg)
+- **近期事项**。空态在三个页签上方显示同一说明与「目前没有待处理事项」。有数据样本保留三项待处理和一项可办理产品。窄窗展开「已可办理」，看到 `Synthetic locked product` 和数据说明。两端各有一个标题刷新入口。Gio 的 Sydney Reserve Account 显示 A$12,515.00 缺口，进入同账户读到两笔原币预留。Escape 关闭侧栏，返回后焦点回到「检查预留」。[Wails 滚动](screenshots/pr304-layout-wails-populated-narrow-dark-upcoming-scroll.jpg) · [Gio 滚动](screenshots/pr304-layout-gio-populated-narrow-dark-upcoming-scroll.jpg) · [Gio 返回](screenshots/pr304-layout-gio-populated-narrow-dark-upcoming-return.jpg)
+- **账户核对**。账户、币种及归属说明在同一选中卡片。空态样本的账户数从 3/3 切到 2/3，Tab 到原生 AX 复选框后用 Space 恢复 3/3 并保留焦点。Wails 起始流程无开场备注。Gio 保留可选「开场备注」入口，展开后焦点落在实际输入框。两端窄窗均切换「进行中」历史筛选并确认焦点回到选择器。[Gio 开场备注](screenshots/pr304-layout-gio-empty-wide-light-reconciliation-note.jpg) · [Wails 历史](screenshots/pr304-layout-wails-populated-narrow-dark-reconciliation-history.jpg) · [Gio 历史](screenshots/pr304-layout-gio-populated-narrow-dark-reconciliation-history.jpg)
+
+两套源账本和全部 16 份运行副本以考虑 WAL 的 SQLite 只读连接比较。账户及现金、持仓、账务活动和影响明细、预留、产品操作、核对会话和回执、投资规则、忽略、提醒及事件等 26 张表逐行一致。两端首次启动均为默认应用配置增加一条 `app_configuration` 来源修订。空态副本最终读到完成的投资复核发布及零提醒。
+
+Mac 桌面全量测试通过响应式阈值守卫 `TestPagesNameTheirResponsiveThresholds`。以下三项在本轮 Gio 提交和 macOS 同机对照 `443e1338` 均失败。
+
+- `TestPortfolioCatalogActionsTrailAt900x600ShellViewport`
+- `TestPortfolioMyHoldingsGroupedAmountsAndCompactNavigation`
+- `TestAccountPositionsFilterAndScopedInstrumentHistory`
+
 ## 回归命令
 
 以下为 Mac 上运行的定向 Go 测试和本地化测试。包括同一请求在丢失回执后重试、并发更新拒绝旧修订、历史分页独立重试和返回焦点。窄窗历史测试先通过实际滚动露出目标会话，再用键盘打开并保留原断言。
 
 ```sh
-go -C experiments/gio test -p 4 -mod=readonly -count=1 -timeout=2m ./internal/desktop -run '^(TestTask|TestUpcoming|TestCreateMixedReconciliation|TestTermDepositTasks|TestReconciliation|TestHoldingReconciliation|TestHoldingCheck|TestConfirmHoldingAccount|TestReviewRuleEditor)'
-go -C experiments/gio test -p 4 -mod=readonly -count=1 ./internal/i18n ./internal/accessibility
+go -C experiments/gio test -p 4 -mod=readonly -count=1 -timeout=2m ./internal/desktop -run '^(TestPagesNameTheirResponsiveThresholds|TestTask|TestUpcoming|TestCreateMixedReconciliation|TestTermDepositTasks|TestReconciliation|TestHoldingReconciliation|TestHoldingCheck|TestConfirmHoldingAccount|TestReviewRuleEditor)'
+go -C experiments/gio test -p 4 -mod=readonly -count=1 ./internal/i18n ./internal/accessibility ./internal/ui
 git diff --check
 ```
 
 ## 验收范围
 
-Gio 首次打开投资复核时保留显式刷新。规则写入成功后会自动刷新提醒和历史。Gio 规则编辑取消后返回规则列表并恢复原编辑按钮焦点。近期事项继续使用定向产品页和预留侧栏。无障碍使用 macOS AX 树读取复选框角色和状态，并以原生键盘交互复现。VoiceOver 朗读未单独验证。
+Gio 首次打开投资复核时按服务返回的发布状态决定是否刷新。待发布、未完成或过期时自动刷新一次，已完成的发布直接读取，手动刷新从标题操作触发。规则写入成功后会自动刷新提醒和历史。Gio 规则编辑取消后返回规则列表并恢复原编辑按钮焦点。近期事项继续使用定向产品页和预留侧栏。无障碍使用 macOS AX 树读取复选框角色和状态，并以原生键盘交互复现。VoiceOver 朗读未单独验证。
 
 截图中出现的账户、证券、产品和预留名称均取自隔离合成样本。
