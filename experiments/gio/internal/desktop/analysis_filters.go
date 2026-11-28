@@ -152,10 +152,10 @@ func readAnalysisContext(ctx context.Context, reader analysisContextReader) (ana
 }
 
 func (c *analysisFilterControls) layout(gtx layout.Context, view ui.View, refs analysisContext, now time.Time, effective domain.AnalysisQuery, change func(analysisSelection, analysisSelection)) layout.Dimensions {
-	return c.layoutFilters(gtx, view, refs, now, effective, nil, change)
+	return c.layoutFilters(gtx, view, refs, now, effective, analysisFilterLayout{compact: true, searchableAccountScope: true}, change)
 }
 
-func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View, context analysisContext, now time.Time, effective domain.AnalysisQuery, returns *returnFilterLayout, change func(analysisSelection, analysisSelection)) layout.Dimensions {
+func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View, context analysisContext, now time.Time, effective domain.AnalysisQuery, style analysisFilterLayout, change func(analysisSelection, analysisSelection)) layout.Dimensions {
 	refs, origin := context.analysisReferences, context.origin
 	l := view.Language
 	if c.more.Clicked(gtx) {
@@ -219,13 +219,10 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 		if scope == domain.ScopeInstrument {
 			choices, label = refs.instruments, i18n.AnalysisInstrument
 		}
-		searchable := true
-		if returns != nil {
-			label = i18n.ReturnFilterScopeTarget
-			if scope == domain.ScopeAccount {
-				searchable = false
-			}
+		if style.scopeTargetLabel != i18n.NoMessage {
+			label = style.scopeTargetLabel
 		}
+		searchable := scope == domain.ScopeInstrument || style.searchableAccountScope
 		fields = append(fields, analysisSelect(&c.target, label, choices, selection.scope.ID, searchable, func(value string) {
 			next := c.selection
 			next.scope.ID = value
@@ -304,65 +301,7 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 				set(next)
 			}))
 	}
-	if returns != nil {
-		return c.layoutReturnFilters(gtx, view, *returns, context, selection, fields, additional, analysisDateWindow{from, to}, origin.first, last, set)
-	}
-	return view.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			view.Origin = view.Origin.Add(image.Pt(gtx.Dp(12), gtx.Dp(12)))
-			width := gtx.Constraints.Max.X
-			drawFields := func(fields []analysisFilterField, offset int) layout.Dimensions {
-				return ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-					return (ui.Grid{MinColumn: 155, Gap: 10, MaxColumns: 4, Balanced: true}).Layout(gtx, view, len(fields),
-						func(gtx layout.Context, view ui.View, i int) layout.Dimensions { return fields[i](gtx, view) })
-				})
-			}
-			gap := gtx.Dp(10)
-			primary := drawFields(fields, 0)
-			offset := primary.Size.Y + gap
-			if origin.first <= last {
-				c.shortcuts.copy = &analysisFilterDateCopy
-				shortcuts := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-					return c.shortcuts.layout(gtx, view, analysisDateWindow{from, to}, origin.first, last, func(window analysisDateWindow) {
-						next := c.selection
-						next.from, next.to = window.from, window.to
-						set(next)
-					})
-				})
-				offset += shortcuts.Size.Y + gap
-			}
-			widgets := []layout.Widget{
-				view.ButtonOf(&c.reset, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Title: l.Text(i18n.ReturnFilterReset)}),
-				analysisToggle(view, &c.more, l.Text(i18n.AnalysisMoreFilters), c.expanded),
-			}
-			if c.expanded && selection != selection.clearAdditional() {
-				widgets = append(widgets, view.Button(&c.clear, l.Text(i18n.AnalysisClearAdditional)))
-			}
-			buttons := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, _ ui.View) layout.Dimensions {
-				return (ui.Wrap{Gap: 8}).Layout(gtx, len(widgets), func(gtx layout.Context, i int) layout.Dimensions {
-					return widgets[i](gtx)
-				})
-			})
-			offset += buttons.Size.Y + gap
-			summary := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-				return view.Message(analysisFilterSummary(l, context, selection), view.Colors.SecondaryInk)(gtx)
-			})
-			offset += summary.Size.Y
-			if len(additional) > 0 {
-				chips := c.chipWidgets(view, refs, selection)
-				if len(chips) > 0 {
-					dims := ui.Place(gtx, view, image.Pt(0, offset+gap), width, func(gtx layout.Context, _ ui.View) layout.Dimensions {
-						return (ui.Wrap{Gap: 8}).Layout(gtx, len(chips), func(gtx layout.Context, index int) layout.Dimensions {
-							return chips[index](gtx)
-						})
-					})
-					offset += dims.Size.Y + gap
-				}
-				offset += gap + drawFields(additional, offset+gap).Size.Y
-			}
-			return layout.Dimensions{Size: image.Pt(width, offset)}
-		})
-	})
+	return c.layoutToolbar(gtx, view, style, context, selection, fields, additional, analysisDateWindow{from, to}, origin.first, last, set)
 }
 
 func analysisAssetClasses(l i18n.Language) []ui.Choice {

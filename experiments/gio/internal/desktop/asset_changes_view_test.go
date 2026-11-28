@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gioui.org/io/input"
+	"gioui.org/io/key"
 	"github.com/shopspring/decimal"
 
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
@@ -61,13 +62,137 @@ func TestAssetTrendSummaryDistinguishesValueChangeFromReturn(t *testing.T) {
 		Change:         assetTestMoney(t, "30", "USD"),
 		ChangeRate:     &rate,
 	}
-	gtx := chartTableContext(610)
-	assetSummary(view, totals, false)(gtx)
-	var router input.Router
-	router.Frame(gtx.Ops)
-	assertPageLabel(t, &router, "+US$30.00")
-	assertPageLabel(t, &router, "+3%")
-	assertPageLabel(t, &router, "变化率 =（期末价值 − 期初价值）÷ 期初价值，包含资金进出，不代表投资收益率。")
+	for _, tc := range []struct {
+		name  string
+		width int
+		wide  bool
+	}{
+		{"1280 with expanded sidebar", 1000, true},
+		{"900 with collapsed sidebar", 780, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gtx := chartTableContext(tc.width)
+			gtx.Constraints.Min.Y = 0
+			assetSummary(view, totals, false)(gtx)
+			var router input.Router
+			router.Frame(gtx.Ops)
+			beginning := assertPageLabel(t, &router, "期初价值")
+			ending := assertPageLabel(t, &router, "期末价值")
+			change := assertPageLabel(t, &router, "变化")
+			changeRate := assertPageLabel(t, &router, "区间变化率")
+			if beginning.Min.Y != ending.Min.Y || change.Min.Y != changeRate.Min.Y {
+				t.Fatalf("trend summary labels do not form complete rows: %v %v %v %v", beginning, ending, change, changeRate)
+			}
+			if tc.wide && (beginning.Min.Y != change.Min.Y || ending.Max.X > change.Min.X) ||
+				!tc.wide && (beginning.Min.Y >= change.Min.Y || beginning.Min.X != change.Min.X || ending.Min.X != changeRate.Min.X) {
+				t.Fatalf("wrong trend summary columns: %v %v %v %v", beginning, ending, change, changeRate)
+			}
+			assertPageLabel(t, &router, "+US$30.00")
+			assertPageLabel(t, &router, "+3%")
+			assertPageLabel(t, &router, "变化率 =（期末价值 − 期初价值）÷ 期初价值，包含资金进出，不代表投资收益率。")
+		})
+	}
+}
+
+type assetTrendHeaderReader struct {
+	calendarFilterReader
+	weekResult <-chan struct{}
+	summary    application.AssetChangeSummary
+}
+
+func (r *assetTrendHeaderReader) AssetTrend(ctx context.Context, q domain.AnalysisQuery, interval application.AssetTrendGranularity, _ application.AssetTrendMetric) (application.AssetTrendResult, error) {
+	switch interval {
+	case application.TrendWeek:
+		select {
+		case <-r.weekResult:
+			return application.AssetTrendResult{}, errors.New("synthetic trend read failure")
+		case <-ctx.Done():
+			return application.AssetTrendResult{}, ctx.Err()
+		}
+	case application.TrendMonth:
+		return application.AssetTrendResult{}, nil
+	default:
+		return application.AssetTrendResult{
+			ValueChange:          &r.summary,
+			AnalysisAvailability: application.AnalysisAvailability{Available: true},
+			Points:               []application.AssetTrendPoint{{Period: q.From, Value: r.summary.BeginningValue}},
+		}, nil
+	}
+}
+
+func TestAssetTrendHeaderPreservesPickerAnchorsAndFocusWhenDataChanges(t *testing.T) {
+	weekResult := make(chan struct{})
+	reader := &assetTrendHeaderReader{weekResult: weekResult,
+		summary: application.AssetChangeSummary{
+			BeginningValue: assetTestMoney(t, "1000", "USD"),
+			EndingValue:    assetTestMoney(t, "1030", "USD"),
+		},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	now := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
+	page := &assetChangesPage{ctx: ctx, reader: reader, clock: func() time.Time { return now }, invalidate: func() {}}
+	t.Cleanup(page.workers.Wait)
+	h := newShellHarnessWithPages(t, ledgerPages{assets: page})
+	h.shell.prefs.saved.Language = settings.LanguageEnglish
+	h.size = image.Pt(900, 600)
+	h.frame()
+	h.click("Asset changes", false)
+	finish := func() {
+		for range 3 {
+			page.workers.Wait()
+			h.frame()
+		}
+	}
+	finish()
+	title := assertPageLabel(t, &h.router, "Net worth · USD")
+	interval := semanticBounds(t, &h.router, "Granularity", true)
+	metric := semanticBounds(t, &h.router, "Metric", true)
+	var chartRange image.Rectangle
+	var findChartRange func(nodes []input.SemanticNode)
+	findChartRange = func(nodes []input.SemanticNode) {
+		for _, node := range nodes {
+			if node.Desc.Label == "2026-09-01 – 2026-09-06" && node.Desc.Bounds.Min.Y >= interval.Max.Y {
+				chartRange = node.Desc.Bounds
+			}
+			findChartRange(node.Children)
+		}
+	}
+	findChartRange(h.router.AppendSemantics(nil))
+	if title.Min.Y >= interval.Max.Y || interval.Min.Y != metric.Min.Y || interval.Max.X >= metric.Min.X ||
+		interval.Dx() >= 120 || metric.Dx() >= 240 || chartRange.Empty() {
+		t.Fatalf("trend chart title, controls and range do not form a compact header: %v %v %v %v", title, interval, metric, chartRange)
+	}
+	h.click("Granularity", true)
+	interval = semanticBounds(t, &h.router, "Granularity", true)
+	if h.shell.overlay.Trigger != &page.interval.Trigger || !h.shell.overlay.Anchor.Overlaps(interval) {
+		t.Fatalf("trend menu anchor %v does not overlap %v", h.shell.overlay.Anchor, interval)
+	}
+	h.press(key.NameEscape)
+	h.focused(&page.interval.Trigger)
+	h.press(key.NameReturn)
+	h.click("Week", false)
+	assertPageLabel(t, &h.router, "Loading asset changes…")
+	semanticBounds(t, &h.router, "Metric", true)
+	h.focused(&page.interval.Trigger)
+	close(weekResult)
+	finish()
+	assertPageLabel(t, &h.router, "Could not load asset changes.")
+	h.focused(&page.interval.Trigger)
+	h.press(key.NameReturn)
+	h.click("Month", false)
+	finish()
+	assertPageLabel(t, &h.router, "No asset changes are available for this period.")
+	semanticBounds(t, &h.router, "Metric", true)
+	h.focused(&page.interval.Trigger)
+
+	h.click("Categories", false)
+	finish()
+	category := semanticBounds(t, &h.router, "Category type", true)
+	hint := assertPageLabel(t, &h.router, i18n.English.Text(i18n.AssetCategoryHint))
+	if category.Dx() > 190 || category.Max.X >= hint.Min.X || hint.Min.Y >= category.Max.Y {
+		t.Fatalf("category picker and explanation were laid out separately: %v %v", category, hint)
+	}
 }
 
 func TestAssetCategoryEmptyHasLocalizedNextStepWithoutAnInventedTotal(t *testing.T) {

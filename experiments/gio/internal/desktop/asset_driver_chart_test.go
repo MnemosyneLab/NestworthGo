@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"testing"
 
+	"gioui.org/io/input"
+
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/charts"
@@ -53,6 +55,26 @@ func TestAssetDriverScaleUsesOnlySignedContributions(t *testing.T) {
 	if assetDriverNotice(data) != i18n.AssetDriverMismatch || spec.Bars[0].Value.Valid() || spec.Bars[1].Value.Valid() ||
 		spec.Bars[0].Text != "+US$5.25" || spec.Bars[1].Text != "-A$2.50" {
 		t.Fatalf("mixed currencies shared a scale or lost the known amounts: %+v", spec.Bars)
+	}
+}
+
+func TestAssetDriverExplanationIsOutsideChart(t *testing.T) {
+	view := ui.View{Theme: ui.NewTheme(), Language: i18n.SimplifiedChinese, Colors: &lightPalette, DecimalSeparator: ".", GroupingSeparator: ","}
+	beginning, ending, change := assetTestMoney(t, "100", "USD"), assetTestMoney(t, "105.25", "USD"), assetTestMoney(t, "5.25", "USD")
+	data := application.AssetChangeResult{
+		Summary:   application.AssetChangeSummary{BeginningValue: beginning, EndingValue: ending},
+		Waterfall: []application.AssetChangeRow{{Key: "price", Bucket: domain.BucketPriceChange, Amount: change}},
+	}
+	var router input.Router
+	gtx := chartTableContext(610)
+	gtx.Constraints.Min.Y = 0
+	gtx.Source = router.Source()
+	new(assetChangesPage).driverContributions(view, data)(gtx)
+	router.Frame(gtx.Ops)
+	assertPageLabel(t, &router, view.Language.Text(i18n.AssetDriverChartHelp))
+	assertPageLabel(t, &router, "价格变动, +US$5.25")
+	if spec := assetDriverBars(view, data); spec.Summary != "" || !spec.ActionableRows {
+		t.Fatal("the chart must keep its action without repeating the visible explanation")
 	}
 }
 

@@ -2,9 +2,12 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"time"
 
 	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
 	"github.com/shopspring/decimal"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
@@ -227,14 +230,60 @@ func assetTrendTable(view ui.View, spec charts.LineSpec) charts.Table {
 	return table
 }
 
-func (p *assetChangesPage) assetTrendRows(view ui.View, data application.AssetTrendResult, query domain.AnalysisQuery) []ui.ColumnChild {
-	l := view.Language
-	metric := p.trendMetric()
-	var rows []ui.ColumnChild
-	if data.ValueChange != nil {
-		rows = append(rows, ui.Rigid(assetSummary(view, *data.ValueChange, metric == application.TrendLiabilities)))
+func (p *assetChangesPage) layoutAssetTrend(gtx layout.Context, view ui.View, status []ui.ColumnChild) layout.Dimensions {
+	result := p.current
+	if result == nil || result.trend == nil || result.query.From > result.query.To {
+		if p.refs.origin != nil {
+			options := ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.assetTrendOptions(gtx, view, "") })
+			status = append([]ui.ColumnChild{options}, status...)
+		}
+		return (ui.Column{Gap: ui.Space12}).Layout(gtx, status...)
 	}
-	rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.options(gtx, view) }))
+
+	data, query := *result.trend, result.query
+	metric := p.trendMetric()
+	availability := assetTrendAvailability(view, data)
+	if len(data.Points) == 0 && data.ValueChange == nil {
+		options := ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.assetTrendOptions(gtx, view, "") })
+		status = append([]ui.ColumnChild{options}, status...)
+		return (ui.Column{Gap: ui.Space12}).Layout(gtx, append(status, availability...)...)
+	}
+	if data.ValueChange != nil {
+		status = append(status, ui.Rigid(assetSummary(view, *data.ValueChange, metric == application.TrendLiabilities)))
+	}
+
+	width, gap := gtx.Constraints.Max.X, gtx.Dp(ui.Space12)
+	y := 0
+	if len(status) > 0 {
+		preceding := (ui.Column{Gap: ui.Space12}).Layout(gtx, status...)
+		y = preceding.Size.Y + gap
+	}
+	card := ui.Place(gtx, view, image.Pt(0, y), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
+		return p.assetTrendCard(gtx, view, data, query, metric, availability)
+	})
+	y += card.Size.Y
+
+	if data.ValueChange == nil {
+		l := view.Language
+		value := returnMoney(view, data.Summary)
+		var rows []ui.ColumnChild
+		if metric == application.TrendReturnRate {
+			value = returnRate(view, data.Rate)
+			rows = append(rows, ui.Rigid(view.Message(returnCoverage(l, data.Coverage, data.ReturnDayCoverage), view.Colors.SecondaryInk)))
+		}
+		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.AssetTrendPeriodValue)+" · "+value, view.Colors.Ink)))
+		y += gap
+		totals := ui.Place(gtx, view, image.Pt(0, y), width, func(gtx layout.Context, _ ui.View) layout.Dimensions {
+			return (ui.Column{Gap: ui.Space8}).Layout(gtx, rows...)
+		})
+		y += totals.Size.Y
+	}
+	return layout.Dimensions{Size: image.Pt(width, y)}
+}
+
+func assetTrendAvailability(view ui.View, data application.AssetTrendResult) []ui.ColumnChild {
+	l := view.Language
+	var rows []ui.ColumnChild
 	if data.ValuationForced != nil {
 		rows = append(rows, ui.Rigid(assetValuationWarning(view)))
 	}
@@ -249,26 +298,115 @@ func (p *assetChangesPage) assetTrendRows(view ui.View, data application.AssetTr
 	case !data.Available:
 		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.AssetNoData), view.Colors.SecondaryInk)))
 	}
-	if len(data.Points) == 0 && data.ValueChange == nil {
-		return rows
-	}
-	spec, missing := assetTrendLine(view, data, query, metric, p.trendInterval())
-	if missing > 0 {
-		rows = append(rows, ui.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.AssetTrendMissingPeriods), missing), view.Colors.SecondaryInk)))
-		if metric != application.TrendReturnRate && p.openHealth != nil {
-			rows = append(rows, ui.Rigid(p.assetCoverageLink(view, query)))
-		}
-	}
-	rows = append(rows, ui.Rigid(analysisLineCardTable(view, &p.trendChart, spec, &p.trendSelected, &p.trendTable, lineTableItems(spec), func(current charts.LineSpec) charts.Table {
-		return assetTrendTable(view, current)
-	})))
-	if data.ValueChange == nil {
-		value := returnMoney(view, data.Summary)
-		if metric == application.TrendReturnRate {
-			value = returnRate(view, data.Rate)
-			rows = append(rows, ui.Rigid(view.Message(returnCoverage(l, data.Coverage, data.ReturnDayCoverage), view.Colors.SecondaryInk)))
-		}
-		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.AssetTrendPeriodValue)+" · "+value, view.Colors.Ink)))
-	}
 	return rows
+}
+
+func (p *assetChangesPage) assetTrendCard(gtx layout.Context, view ui.View, data application.AssetTrendResult, query domain.AnalysisQuery, metric application.AssetTrendMetric, availability []ui.ColumnChild) layout.Dimensions {
+	l := view.Language
+	spec, missing := assetTrendLine(view, data, query, metric, p.trendInterval())
+	rangeLabel := wealthDay(view, query.From) + " – " + wealthDay(view, query.To)
+	caption := []ui.ColumnChild{ui.Rigid(view.Message(rangeLabel, view.Colors.SecondaryInk))}
+	caption = append(caption, availability...)
+	if missing > 0 {
+		caption = append(caption, ui.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.AssetTrendMissingPeriods), missing), view.Colors.SecondaryInk)))
+		if metric != application.TrendReturnRate && p.openHealth != nil {
+			caption = append(caption, ui.Rigid(p.assetCoverageLink(view, query)))
+		}
+	}
+	body := analysisLineBodyTable(view, &p.trendChart, spec, &p.trendSelected, &p.trendTable, lineTableItems(spec), func(current charts.LineSpec) charts.Table {
+		return assetTrendTable(view, current)
+	})
+	return view.Card(gtx, func(gtx layout.Context) layout.Dimensions {
+		return (ui.Column{Gap: ui.Space4}).Layout(gtx,
+			ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+				const pad = ui.Space16
+				return (layout.Inset{Top: ui.Space12, Left: pad, Right: pad}).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					header := view
+					header.Origin = header.Origin.Add(image.Pt(gtx.Dp(pad), gtx.Dp(ui.Space12)))
+					return p.assetTrendOptions(gtx, header, spec.Label)
+				})
+			}),
+			ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return (layout.Inset{Left: ui.Space16, Right: ui.Space16}).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return (ui.Column{Gap: ui.Space4}).Layout(gtx, caption...)
+				})
+			}),
+			ui.Rigid(body))
+	})
+}
+
+// Keep the same trigger instances and compact layout when a request temporarily
+// removes the chart. Pass the header's actual origin through every placement so
+// menu anchors follow the controls even when the title or selectors wrap.
+func (p *assetChangesPage) assetTrendOptions(gtx layout.Context, view ui.View, title string) layout.Dimensions {
+	l := view.Language
+	intervals := []ui.Choice{
+		{ID: string(application.TrendDay), Label: l.Text(i18n.AssetDaily)},
+		{ID: string(application.TrendWeek), Label: l.Text(i18n.AssetWeekly)},
+		{ID: string(application.TrendMonth), Label: l.Text(i18n.AssetMonthly)},
+	}
+	const intervalWidth, metricWidth unit.Dp = 86, 204
+	interval := assetTrendSelect(&p.interval, i18n.AssetInterval, intervals, string(p.trendInterval()), intervalWidth, func(value string) {
+		p.state.interval = application.AssetTrendGranularity(value)
+		p.change()
+	})
+	metric := assetTrendSelect(&p.metric, i18n.AssetTrendMetric, assetTrendChoices(l), string(p.trendMetric()), metricWidth, func(value string) {
+		p.state.metric = application.AssetTrendMetric(value)
+		p.change()
+	})
+	width, gap := gtx.Constraints.Max.X, gtx.Dp(ui.Space12)
+	left := assetTrendControlWidth(gtx, view, i18n.AssetInterval, intervalWidth)
+	right := assetTrendControlWidth(gtx, view, i18n.AssetTrendMetric, metricWidth)
+	controls := left + gap + right
+	x, y, heading := 0, 0, 0
+	if title != "" {
+		if width >= gtx.Dp(192)+gap+controls {
+			x = width - controls
+		}
+		titleWidth := width
+		if x > 0 {
+			titleWidth = x - gap
+		}
+		name := ui.Place(gtx, view, image.Point{}, titleWidth, func(gtx layout.Context, view ui.View) layout.Dimensions {
+			return (layout.Inset{Top: ui.Space8}).Layout(gtx, view.Body(ui.TextHeading, title, view.Colors.Ink))
+		})
+		heading = name.Size.Y
+		if x == 0 {
+			y = heading + gap
+		}
+	}
+	first := ui.Place(gtx, view, image.Pt(x, y), min(left, width), interval)
+	if width >= controls {
+		second := ui.Place(gtx, view, image.Pt(x+left+gap, y), right, metric)
+		return layout.Dimensions{Size: image.Pt(width, max(heading, y+max(first.Size.Y, second.Size.Y)))}
+	}
+	y += first.Size.Y + gap
+	second := ui.Place(gtx, view, image.Pt(0, y), min(right, width), metric)
+	return layout.Dimensions{Size: image.Pt(width, y+second.Size.Y)}
+}
+
+func assetTrendControlWidth(gtx layout.Context, view ui.View, label i18n.MessageID, width unit.Dp) int {
+	probe := gtx
+	probe.Constraints.Min = image.Point{}
+	macro := op.Record(probe.Ops)
+	caption := view.WithoutTextSelection().Line(probe, ui.TextCaption, view.Language.Text(label), view.Colors.SecondaryInk)
+	macro.Stop()
+	return caption.Size.X + gtx.Dp(width+ui.Space8)
+}
+
+func assetTrendSelect(control *ui.Select, label i18n.MessageID, choices []ui.Choice, value string, fieldWidth unit.Dp, change func(string)) analysisFilterField {
+	return func(gtx layout.Context, view ui.View) layout.Dimensions {
+		width, height, gap := gtx.Constraints.Max.X, gtx.Dp(ui.ControlDefault), gtx.Dp(ui.Space8)
+		captionContext := gtx
+		captionContext.Constraints.Min = image.Point{}
+		captionContext.Constraints.Max.X = min(width, max(width/2, width-gtx.Dp(fieldWidth)-gap))
+		caption := view.Body(ui.TextCaption, view.Language.Text(label), view.Colors.SecondaryInk)
+		name := (layout.Inset{Top: ui.Space8}).Layout(captionContext, caption)
+		x := name.Size.X + gap
+		picker := ui.Place(gtx, view, image.Pt(x, 0), min(gtx.Dp(fieldWidth), max(0, width-x)), func(gtx layout.Context, view ui.View) layout.Dimensions {
+			control.Layout(gtx, view, ui.PickerField{Label: label, Origin: view.Origin, HideLabel: true}, ui.SelectOptions{Items: choices}, value, change)
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, height)}
+		})
+		return layout.Dimensions{Size: image.Pt(width, max(name.Size.Y, picker.Size.Y))}
+	}
 }

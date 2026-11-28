@@ -49,8 +49,8 @@ func (p *assetChangesPage) layout(gtx layout.Context, view ui.View) layout.Dimen
 			})
 		})
 		offset += filters.Size.Y + gap
-		if p.state.tab == assetCategoriesTab || p.state.tab == assetTrendTab && (p.current == nil || p.current.trend == nil) {
-			options := ui.Place(gtx, view, image.Pt(0, offset), width, p.options)
+		if p.state.tab == assetCategoriesTab {
+			options := ui.Place(gtx, view, image.Pt(0, offset), width, p.categoryOptions)
 			offset += options.Size.Y + gap
 		}
 	}
@@ -58,40 +58,34 @@ func (p *assetChangesPage) layout(gtx layout.Context, view ui.View) layout.Dimen
 	return layout.Dimensions{Size: image.Pt(width, offset+body.Size.Y)}
 }
 
-func (p *assetChangesPage) options(gtx layout.Context, view ui.View) layout.Dimensions {
+func (p *assetChangesPage) categoryOptions(gtx layout.Context, view ui.View) layout.Dimensions {
 	l := view.Language
-	var fields []analysisFilterField
-	if p.state.tab == assetCategoriesTab {
-		kinds := []application.AnalysisCategoryType{application.CategoryIncome, application.CategorySpending, application.CategoryFees,
-			application.CategoryInvestmentReturn, application.CategoryDividendInterest}
-		types := make([]ui.Choice, 0, len(kinds))
-		for _, kind := range kinds {
-			types = append(types, ui.Choice{ID: string(kind), Label: l.Text(assetCategoryLabel(kind))})
-		}
-		fields = append(fields, analysisSelect(&p.category, i18n.AssetCategoryType, types, string(p.categoryType()), false, func(value string) {
-			p.state.category = application.AnalysisCategoryType(value)
-			p.change()
-		}), func(gtx layout.Context, view ui.View) layout.Dimensions {
-			return view.Message(l.Text(i18n.AssetCategoryHint), view.Colors.SecondaryInk)(gtx)
-		})
-	} else {
-		intervals := []ui.Choice{
-			{ID: string(application.TrendDay), Label: l.Text(i18n.AssetDaily)},
-			{ID: string(application.TrendWeek), Label: l.Text(i18n.AssetWeekly)},
-			{ID: string(application.TrendMonth), Label: l.Text(i18n.AssetMonthly)},
-		}
-		fields = append(fields,
-			analysisSelect(&p.interval, i18n.AssetInterval, intervals, string(p.trendInterval()), false, func(value string) {
-				p.state.interval = application.AssetTrendGranularity(value)
-				p.change()
-			}),
-			analysisSelect(&p.metric, i18n.AssetTrendMetric, assetTrendChoices(l), string(p.trendMetric()), false, func(value string) {
-				p.state.metric = application.AssetTrendMetric(value)
-				p.change()
-			}))
+	kinds := [...]application.AnalysisCategoryType{application.CategoryIncome, application.CategorySpending, application.CategoryFees,
+		application.CategoryInvestmentReturn, application.CategoryDividendInterest}
+	types := make([]ui.Choice, 0, len(kinds))
+	for _, kind := range kinds {
+		types = append(types, ui.Choice{ID: string(kind), Label: l.Text(assetCategoryLabel(kind))})
 	}
-	return (ui.Grid{MinColumn: 160, Gap: 10, MaxColumns: len(fields)}).Layout(gtx, view, len(fields),
-		func(gtx layout.Context, view ui.View, i int) layout.Dimensions { return fields[i](gtx, view) })
+	selector := analysisSelect(&p.category, i18n.AssetCategoryType, types, string(p.categoryType()), false, func(value string) {
+		p.state.category = application.AnalysisCategoryType(value)
+		p.change()
+	})
+	width, gap := gtx.Constraints.Max.X, gtx.Dp(ui.Space12)
+	pickerWidth := min(width, gtx.Dp(184))
+	picker := ui.Place(gtx, view, image.Point{}, pickerWidth, selector)
+	hint := func(gtx layout.Context, view ui.View) layout.Dimensions {
+		gtx.Constraints.Min.X = 0
+		return view.Message(l.Text(i18n.AssetCategoryHint), view.Colors.SecondaryInk)(gtx)
+	}
+	if remaining := width - pickerWidth - gap; remaining >= gtx.Dp(220) {
+		// Align the explanation beside the trigger, below its field label.
+		y := picker.Size.Y - gtx.Dp(ui.ControlDefault)
+		next := ui.Place(gtx, view, image.Pt(pickerWidth+gap, y), min(remaining, gtx.Dp(456)), hint)
+		return layout.Dimensions{Size: image.Pt(width, max(picker.Size.Y, y+next.Size.Y))}
+	}
+	y := picker.Size.Y + gap
+	next := ui.Place(gtx, view, image.Pt(0, y), width, hint)
+	return layout.Dimensions{Size: image.Pt(width, y+next.Size.Y)}
 }
 
 func (p *assetChangesPage) content(gtx layout.Context, view ui.View) layout.Dimensions {
@@ -120,6 +114,9 @@ func (p *assetChangesPage) content(gtx layout.Context, view ui.View) layout.Dime
 			rows = append(rows, ui.Rigid(returnMonthButton(view, &p.reload, i18n.HistoryRetry, nil, true)))
 		}
 	}
+	if p.state.tab == assetTrendTab {
+		return p.layoutAssetTrend(gtx, view, rows)
+	}
 	if result := p.current; result != nil && result.query.From <= result.query.To {
 		rangeLabel := wealthDay(view, result.query.From) + " – " + wealthDay(view, result.query.To)
 		rows = append(rows, ui.Rigid(view.Body(ui.TextLabel, rangeLabel, view.Colors.Ink)))
@@ -129,8 +126,6 @@ func (p *assetChangesPage) content(gtx layout.Context, view ui.View) layout.Dime
 				rows = append(rows, ui.Rigid(p.assetCoverageLink(view, result.query)))
 			}
 			rows = append(rows, p.assetDriverRows(view, *result.drivers, result.query)...)
-		case result.trend != nil:
-			rows = append(rows, p.assetTrendRows(view, *result.trend, result.query)...)
 		case result.categories != nil:
 			rows = append(rows, p.categoryRows(view, *result.categories)...)
 		}
@@ -152,10 +147,10 @@ func (p *assetChangesPage) assetCoverageLink(view ui.View, query domain.Analysis
 func (p *assetChangesPage) assetDriverRows(view ui.View, data application.AssetChangeResult, query domain.AnalysisQuery) []ui.ColumnChild {
 	l := view.Language
 	var rows []ui.ColumnChild
-	if data.ValuationForced == nil || !data.Available {
-		rows = append(rows, ui.Rigid(view.Message(analysisBasis(l, query.Valuation, data.ValuationForced), view.Colors.SecondaryInk)))
-	}
 	if !data.Available {
+		if data.ValuationForced != nil {
+			rows = append(rows, ui.Rigid(assetValuationWarning(view)))
+		}
 		hint := i18n.AssetDriverNoDataHint
 		if data.MissingReason == "no usable asset days are available for this period" {
 			hint = i18n.AssetDriverNoUsableDays
@@ -273,11 +268,8 @@ func assetSummaryFigures(view ui.View, totals application.AssetChangeSummary, de
 	}{
 		{i18n.AssetBeginning, assetLevelMoney(view, totals.BeginningValue, debts), ui.TextMoneyMD},
 		{i18n.AssetEnding, assetLevelMoney(view, totals.EndingValue, debts), ui.TextMoneyMD},
-		{i18n.AssetNetChange, assetMoney(view, totals.Change, debts), ui.TextMoneyMD},
-		{i18n.AssetChangeRate, returnRate(view, totals.ChangeRate), ui.TextMetricMD},
-	}
-	if drivers {
-		figures[2].label, figures[3].label = i18n.AssetSummaryChange, i18n.AssetSummaryRate
+		{i18n.AssetSummaryChange, assetMoney(view, totals.Change, debts), ui.TextMoneyMD},
+		{i18n.AssetSummaryRate, returnRate(view, totals.ChangeRate), ui.TextMetricMD},
 	}
 	if !debts {
 		figures[2].value = assetSignedMoney(view, totals.Change)
@@ -298,7 +290,13 @@ func assetSummaryFigures(view ui.View, totals application.AssetChangeSummary, de
 		return view.Colors.Destructive
 	}
 	return func(gtx layout.Context) layout.Dimensions {
-		return (ui.Grid{MinColumn: 135, Gap: 12, MaxColumns: len(figures), Balanced: true}).Layout(gtx, view, len(figures),
+		// Four trend figures need stable columns for both formatted money and
+		// labels. Keep two balanced rows when the chart card is narrower.
+		grid := ui.Grid{MinColumn: 200, Gap: ui.Space12, MaxColumns: len(figures), Balanced: true}
+		if drivers {
+			grid.MinColumn = 135
+		}
+		return grid.Layout(gtx, view, len(figures),
 			func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
 				figure := figures[i]
 				return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(4)}.Layout(gtx,

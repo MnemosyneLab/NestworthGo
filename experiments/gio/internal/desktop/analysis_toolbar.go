@@ -12,15 +12,17 @@ import (
 )
 
 const (
-	returnFilterMinColumn    unit.Dp = 155
-	returnFilterActionsWidth unit.Dp = 224
+	analysisFilterMinColumn    unit.Dp = 155
+	analysisFilterActionsWidth unit.Dp = 224
 )
 
-type returnFilterLayout struct {
-	compact bool
+type analysisFilterLayout struct {
+	compact                bool
+	scopeTargetLabel       i18n.MessageID
+	searchableAccountScope bool
 }
 
-func (c *analysisFilterControls) layoutReturnFilters(gtx layout.Context, view ui.View, style returnFilterLayout, refs analysisContext, selection analysisSelection,
+func (c *analysisFilterControls) layoutToolbar(gtx layout.Context, view ui.View, style analysisFilterLayout, refs analysisContext, selection analysisSelection,
 	primary, additional []analysisFilterField, window analysisDateWindow, earliest, latest string, set func(analysisSelection)) layout.Dimensions {
 	padding, rowGap := ui.Space16, ui.Space12
 	if style.compact {
@@ -33,14 +35,14 @@ func (c *analysisFilterControls) layoutReturnFilters(gtx layout.Context, view ui
 			gap := gtx.Dp(rowGap)
 			drawFields := func(fields []analysisFilterField, rowWidth, offset int) layout.Dimensions {
 				return ui.Place(gtx, view, image.Pt(0, offset), rowWidth, func(gtx layout.Context, view ui.View) layout.Dimensions {
-					return (ui.Grid{MinColumn: returnFilterMinColumn, Gap: ui.Space12, MaxColumns: 4, Balanced: true}).Layout(gtx, view, len(fields),
+					return (ui.Grid{MinColumn: analysisFilterMinColumn, Gap: ui.Space12, MaxColumns: 4, Balanced: true}).Layout(gtx, view, len(fields),
 						func(gtx layout.Context, view ui.View, index int) layout.Dimensions { return fields[index](gtx, view) })
 				})
 			}
-			actionsWidth := min(width, gtx.Dp(returnFilterActionsWidth))
+			actionsWidth := min(width, gtx.Dp(analysisFilterActionsWidth))
 			primaryWidth := width
 			actionsX := width - actionsWidth
-			minFieldsWidth := len(primary)*gtx.Dp(returnFilterMinColumn) + max(0, len(primary)-1)*gtx.Dp(ui.Space12)
+			minFieldsWidth := len(primary)*gtx.Dp(analysisFilterMinColumn) + max(0, len(primary)-1)*gtx.Dp(ui.Space12)
 			if actionsX-gap >= minFieldsWidth {
 				primaryWidth = actionsX - gap
 			}
@@ -51,7 +53,7 @@ func (c *analysisFilterControls) layoutReturnFilters(gtx layout.Context, view ui
 			} else {
 				actionsX = 0
 			}
-			actions := ui.Place(gtx, view, image.Pt(actionsX, actionsY), actionsWidth, c.layoutReturnFilterActions)
+			actions := ui.Place(gtx, view, image.Pt(actionsX, actionsY), actionsWidth, c.layoutToolbarActions)
 			offset := max(fields.Size.Y, actionsY+actions.Size.Y)
 			if earliest <= latest {
 				c.shortcuts.showRange = true
@@ -70,7 +72,7 @@ func (c *analysisFilterControls) layoutReturnFilters(gtx layout.Context, view ui
 			})
 			offset += gap + rule.Size.Y
 			more := ui.Place(gtx, view, image.Pt(0, offset+gap), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-				return c.layoutReturnFilterDisclosure(gtx, view, refs, selection)
+				return c.layoutToolbarDisclosure(gtx, view, refs, selection)
 			})
 			offset += gap + more.Size.Y
 			if len(additional) != 0 {
@@ -93,7 +95,7 @@ func (c *analysisFilterControls) layoutReturnFilters(gtx layout.Context, view ui
 	})
 }
 
-func (c *analysisFilterControls) layoutReturnFilterActions(gtx layout.Context, view ui.View) layout.Dimensions {
+func (c *analysisFilterControls) layoutToolbarActions(gtx layout.Context, view ui.View) layout.Dimensions {
 	l := view.Language
 	gtx.Constraints.Min = image.Point{}
 	gtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-gtx.Dp(ui.ControlCompact+ui.Space8))
@@ -113,7 +115,7 @@ func (c *analysisFilterControls) layoutReturnFilterActions(gtx layout.Context, v
 	return layout.Dimensions{Size: image.Pt(buttonAt.X+helper.Size.X, max(reset.Size.Y, helper.Size.Y))}
 }
 
-func (c *analysisFilterControls) layoutReturnFilterDisclosure(gtx layout.Context, view ui.View, refs analysisContext, selection analysisSelection) layout.Dimensions {
+func (c *analysisFilterControls) layoutToolbarDisclosure(gtx layout.Context, view ui.View, refs analysisContext, selection analysisSelection) layout.Dimensions {
 	l := view.Language
 	name, summary := l.Text(i18n.AnalysisMoreFilters), analysisFilterSummary(l, refs, selection)
 	icon := lucide.ChevronRight

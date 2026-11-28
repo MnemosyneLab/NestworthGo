@@ -14,7 +14,7 @@ import (
 
 func assetDriverBars(view ui.View, data application.AssetChangeResult) charts.BarSpec {
 	l := view.Language
-	spec := charts.BarSpec{Label: l.Text(i18n.AssetDriverChart), Summary: l.Text(i18n.AssetDriverChartHelp), Symmetric: true, ActionableRows: true, CompactLabels: true, ColorValues: true,
+	spec := charts.BarSpec{Label: l.Text(i18n.AssetDriverChart), Symmetric: true, ActionableRows: true, CompactLabels: true, ColorValues: true,
 		Messages: charts.Messages{Empty: l.Text(i18n.AssetDriverNoChanges), Missing: l.Text(i18n.OverviewNoValue), Selected: l.Text(i18n.ChartSelected)}}
 	var currency domain.CurrencyCode
 	mixedCurrencies := false
@@ -86,7 +86,10 @@ func (p *assetChangesPage) driverContributions(view ui.View, data application.As
 			}
 			return dims
 		}
-		rows := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextHeading, spec.Label, view.Colors.Ink))}
+		rows := []ui.ColumnChild{
+			ui.Rigid(view.Body(ui.TextHeading, spec.Label, view.Colors.Ink)),
+			ui.Rigid(view.Message(view.Language.Text(i18n.AssetDriverChartHelp), view.Colors.SecondaryInk)),
+		}
 		if notice != i18n.NoMessage {
 			rows = append(rows, ui.Rigid(view.Message(view.Language.Text(notice), view.Colors.WarningInk)))
 		}
