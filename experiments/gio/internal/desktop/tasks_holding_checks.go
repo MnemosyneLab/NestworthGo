@@ -10,6 +10,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/statement"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
@@ -238,11 +239,12 @@ func (c *holdingReconciliation) holdingSourceFields(gtx layout.Context, view ui.
 }
 
 func checkpointCheckbox(view ui.View, box *widget.Bool, label i18n.MessageID, enabled bool) layout.Widget {
+	name := view.Language.Text(label)
 	return func(gtx layout.Context) layout.Dimensions {
 		if !enabled {
 			gtx = gtx.Disabled()
 		}
-		return view.Checkbox(box, view.Language.Text(label))(gtx)
+		return accessibility.Checkbox(gtx, box, name, view.Checkbox(box, name))
 	}
 }
 

@@ -89,6 +89,7 @@ type tasksPage struct {
 	reviewCoverage   *domain.ReviewCoveragePage
 	reviewFilter     domain.ReviewAlertFilter
 	reviewControls   taskReviewControls
+	reviewIgnore     taskReviewIgnoreState
 	reviewManagement taskReviewManagement
 	reviewKnown      map[domain.ReviewEpisodeID]taskReviewKnown
 	reviewCursors    []string
@@ -211,7 +212,7 @@ func (p *tasksPage) leave() {
 }
 
 func (p *tasksPage) read() {
-	if p.tab == tasksInvestment && p.reviewControls.refreshRequest != nil {
+	if p.tab == tasksInvestment && (p.reviewControls.refreshRequest != nil || p.reviewIgnoreWriting()) {
 		return
 	}
 	p.leave()
@@ -267,6 +268,7 @@ func (p *tasksPage) update() {
 				p.current = previous
 			}
 			p.updateReviewRefreshNotice()
+			p.releaseReviewIgnoreFocus()
 			return
 		}
 		p.review, p.reviewCoverage = result.value.review, result.value.coverage
@@ -274,6 +276,7 @@ func (p *tasksPage) update() {
 			p.taskBadges.values[tasksInvestment] = p.review.Summary.ActionableRules
 		}
 		p.updateReviewRefreshNotice()
+		p.releaseReviewIgnoreFocus()
 		p.reviewKnown, p.statements = result.value.reviewKnown, result.value.statements
 		if p.tab == tasksReconciliation && p.holdingRecon != nil {
 			p.holdingRecon.directory = result.value.holdings
@@ -367,6 +370,9 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 		if p.reviewControls.notice != i18n.NoMessage {
 			rows = append(rows, ui.Rigid(view.Message(l.Text(p.reviewControls.notice), view.Colors.SecondaryInk)))
 		}
+		if p.reviewIgnore.notice != i18n.NoMessage {
+			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutReviewIgnoreNotice(gtx, view) }))
+		}
 		if p.reviewAck.status != i18n.NoMessage {
 			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutReviewAcknowledgement(gtx, view) }))
 		}
@@ -391,7 +397,8 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 				if p.reviewCoverage != nil {
 					rows = p.reviewCoverageRows(view)
 				} else if p.review != nil {
-					rows = p.reviewRows(view)
+					listView := view.WithScrollAnchors(&p.list)
+					return p.layoutReviewAlertRows(gtx, listView, listOrigin)
 				}
 			case tasksReconciliation:
 				if p.holdingRecon == nil {

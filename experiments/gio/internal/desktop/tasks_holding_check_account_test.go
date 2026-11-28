@@ -54,11 +54,40 @@ func TestConfirmHoldingAccountMatchesWails(t *testing.T) {
 	const evidence = "Synthetic brokerage statement"
 	const note = "Checked the complete account against the same statement."
 	const date, minute = "2026-11-23", "18:05"
+	h.activate(t, title)
+	acknowledgement := &h.c.draft.check.scopeReviewed
+	h.focused(acknowledgement)
+	h.press(key.NameSpace)
+	h.settle()
+	if !acknowledgement.Value {
+		t.Fatal("Space did not toggle the completeness checkbox")
+	}
+	dateTrigger := &h.c.draft.check.datePicker.Trigger
+	h.click("Evidence date", true)
+	h.settle()
+	if h.shell.overlay.Trigger != dateTrigger {
+		t.Fatal("the evidence date picker did not open")
+	}
+	h.press(key.NameEscape)
+	h.settle()
+	if h.shell.overlay.Trigger != nil || h.c.draft == nil || !acknowledgement.Value {
+		t.Fatal("Escape did not close only the open date picker")
+	}
+	h.focused(dateTrigger)
+	h.press(key.NameEscape)
+	h.settle()
+	h.focused(accountButton)
+	if h.c.draft != nil {
+		t.Fatal("Escape kept the whole-account draft open")
+	}
+	if got, err := api.Get(ctx, session.ID); err != nil || !reflect.DeepEqual(got, session) {
+		t.Fatalf("Escape wrote whole-account evidence: %+v / %v", got, err)
+	}
 	open := func() *holdingReconDraft {
 		t.Helper()
 		h.activate(t, title)
 		d := h.c.draft
-		if d.accountID != ids.account.String() || d.itemID != "scope" || h.c.canReview(d) {
+		if d.accountID != ids.account.String() || d.itemID != "scope" || d.check.scopeReviewed.Value || h.c.canReview(d) {
 			t.Fatal("whole account draft did not require explicit completeness acknowledgement")
 		}
 		if findPageLabel(&h.router, "Synthetic Index Fund") != nil || findPageLabel(&h.router, "Record completeness") == nil || findPageLabel(&h.router, "USD cash") == nil {

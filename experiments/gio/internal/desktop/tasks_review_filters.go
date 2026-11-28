@@ -6,6 +6,7 @@ import (
 	"image"
 	"strings"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/widget"
@@ -122,6 +123,10 @@ func (p *tasksPage) layoutReviewFilters(gtx layout.Context, view ui.View) layout
 	return (ui.Grid{MinColumn: 158, MaxColumns: 3, Gap: ui.Space8}).Layout(gtx, view, 3, func(gtx layout.Context, view ui.View, index int) layout.Dimensions {
 		switch index {
 		case 0:
+			if p.reviewIgnore.fallback && gtx.Enabled() && p.request == nil {
+				gtx.Execute(key.FocusCmd{Tag: &c.status.Trigger})
+				p.reviewIgnore.fallback = false
+			}
 			var items []ui.Choice
 			_, coverage := p.checks.(taskReviewCoverageReader)
 			for _, status := range taskReviewFilterStates {
@@ -169,7 +174,7 @@ func (p *tasksPage) reviewRefreshAction(view ui.View) layout.Widget {
 		if !ok {
 			return layout.Dimensions{}
 		}
-		busy := c.refreshRequest != nil || p.reviewAck.intent != nil || p.request != nil || p.taskBadges.request != nil
+		busy := c.refreshRequest != nil || p.reviewAck.intent != nil || p.request != nil || p.taskBadges.request != nil || p.reviewIgnoreWriting()
 		if busy {
 			gtx = gtx.Disabled()
 		}

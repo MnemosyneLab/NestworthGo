@@ -48,13 +48,17 @@ var taskReviewPanelTitles = [...]i18n.MessageID{
 const taskReviewManagementLimit = 20
 
 type taskReviewManagement struct {
-	triggers [len(taskReviewPanelTitles)]widget.Clickable
-	dialog   *taskReviewManagementSheet
-	restore  *widget.Clickable
+	triggers    [len(taskReviewPanelTitles)]widget.Clickable
+	dialog      *taskReviewManagementSheet
+	restore     *widget.Clickable
+	pendingRule *taskReviewRuleDraft
 }
 
 type taskReviewManagementSheet struct {
 	panel                       analysisSheet
+	editor                      *taskReviewRuleDraft
+	newRule, retryRule          widget.Clickable
+	editorRestore               *widget.Clickable
 	origin                      *widget.Clickable
 	mode                        taskReviewPanel
 	rule                        domain.ReviewRule
@@ -63,6 +67,7 @@ type taskReviewManagementSheet struct {
 	ruleCursors, episodeCursors []string
 	back, previous, next        widget.Clickable
 	buttons                     map[string]*widget.Clickable
+	ruleEdits, ruleArchives     map[domain.ReviewRuleID]*widget.Clickable
 	cancel                      context.CancelFunc
 	loading                     <-chan historyResult[taskReviewManagementRead]
 	current                     taskReviewManagementRead
@@ -74,12 +79,15 @@ type taskReviewManagementSheet struct {
 }
 
 type taskReviewManagementRead struct {
-	rules        []domain.ReviewRule
-	suppressions []domain.ReviewSuppression
-	history      []domain.ReviewEpisodeHistoryItem
-	events       []domain.ReviewEpisodeEvent
-	instruments  map[domain.InstrumentID]string
-	next         string
+	rules               []domain.ReviewRule
+	suppressions        []domain.ReviewSuppression
+	history             []domain.ReviewEpisodeHistoryItem
+	events              []domain.ReviewEpisodeEvent
+	instruments         map[domain.InstrumentID]string
+	archivedInstruments map[domain.InstrumentID]bool
+	currency            domain.CurrencyCode
+	timezone            string
+	next                string
 }
 
 func (p *tasksPage) reviewManagementOpen() bool {
@@ -154,8 +162,27 @@ func readReviewManagementPage(ctx context.Context, manager taskReviewManager, mo
 		return result, err
 	}
 	result.instruments = make(map[domain.InstrumentID]string, len(instruments))
+	if mode == taskReviewRules {
+		result.archivedInstruments = make(map[domain.InstrumentID]bool)
+	}
 	for _, instrument := range instruments {
 		result.instruments[instrument.ID] = instrument.Name
+		if result.archivedInstruments != nil && instrument.ArchivedAt != nil {
+			result.archivedInstruments[instrument.ID] = true
+		}
+	}
+	if commands, ok := manager.(taskReviewRuleCommands); ok && mode == taskReviewRules {
+		household, readErr := commands.Household(ctx)
+		if readErr != nil {
+			return result, readErr
+		}
+		result.currency = household.BaseCurrency
+		origin, readErr := commands.HistoryOrigin(ctx)
+		if readErr == nil && origin != nil && origin.Timezone != "" && origin.Timezone != "Local" {
+			if _, err := domain.LoadFinancialLocation(origin.Timezone); err == nil {
+				result.timezone = origin.Timezone
+			}
+		}
 	}
 	return result, nil
 }
@@ -200,9 +227,22 @@ func (p *tasksPage) layoutReviewManagementSheet(gtx layout.Context, view ui.View
 		return
 	}
 	p.pollReviewManagement(d)
-	tags := []event.Tag{&d.back, &d.previous, &d.next}
+	if d.editor != nil {
+		p.layoutReviewRuleEditor(gtx, view, d)
+		return
+	}
+	if d.editorRestore != nil && d.loading == nil {
+		gtx.Execute(key.FocusCmd{Tag: d.editorRestore})
+		d.editorRestore = nil
+	}
+	tags := []event.Tag{&d.back, &d.previous, &d.next, &d.newRule, &d.retryRule}
 	for _, button := range d.buttons {
 		tags = append(tags, button)
+	}
+	for _, buttons := range []map[domain.ReviewRuleID]*widget.Clickable{d.ruleEdits, d.ruleArchives} {
+		for _, button := range buttons {
+			tags = append(tags, button)
+		}
 	}
 	canClose := d.writing == nil
 	if d.panel.dismissed(gtx, tags...) && canClose {
@@ -251,6 +291,19 @@ func (p *tasksPage) reviewManagementRows(view ui.View, d *taskReviewManagementSh
 		rows = append(rows, view.Message(l.Text(i18n.TasksReviewManageSaved), view.Colors.Ink))
 	}
 	manager := p.checks.(taskReviewManager)
+	if _, canEdit := p.checks.(taskReviewRuleCommands); canEdit && d.mode == taskReviewRules && d.write == nil {
+		if p.reviewManagement.pendingRule != nil {
+			rows = append(rows, view.Message(l.Text(i18n.TasksReviewManageUnverified), view.Colors.WarningInk),
+				p.reviewManagementButton(view, &d.retryRule, i18n.TasksReviewRuleRetry, true, func() { p.resumeReviewRuleSave(d) }))
+		} else {
+			rows = append(rows, p.reviewManagementButton(view, &d.newRule, i18n.TasksReviewRuleNew, d.current.timezone != "", func() {
+				p.openReviewRuleEditor(d, domain.ReviewRule{}, &d.newRule, false)
+			}))
+			if d.current.timezone == "" {
+				rows = append(rows, view.Message(l.Text(i18n.TasksReviewRuleZoneUnavailable), view.Colors.WarningInk))
+			}
+		}
+	}
 	start := len(rows)
 	switch d.mode {
 	case taskReviewRules:
@@ -356,7 +409,7 @@ func (p *tasksPage) reviewRuleManagementRow(view ui.View, manager taskReviewMana
 		view.Message(reviewRuleManagementTrigger(view, rule.Spec), view.Colors.SecondaryInk),
 		view.Message(reviewRuleManagementPredicate(view, d.current.instruments, rule.Spec.Predicate), view.Colors.Ink),
 	}
-	if d.write == nil {
+	if d.write == nil && p.reviewManagement.pendingRule == nil {
 		start := func() {
 			input := application.SaveReviewRuleV2Input{RuleID: string(rule.ID), MutationID: domain.NewMutationID().String(),
 				ExpectedRevision: rule.RowRevision, Name: rule.Name, Enabled: !rule.Enabled, Severity: rule.Severity, Spec: rule.Spec}
@@ -368,6 +421,22 @@ func (p *tasksPage) reviewRuleManagementRow(view ui.View, manager taskReviewMana
 			p.writeReviewManagement()
 		}
 		rows = append(rows, p.reviewManagementButton(view, portfolioButton(d.buttons, string(rule.ID)), toggle, rule.RowRevision > 0, start, rule.Name))
+		if _, canEdit := manager.(taskReviewRuleCommands); canEdit {
+			if d.ruleEdits == nil {
+				d.ruleEdits = make(map[domain.ReviewRuleID]*widget.Clickable)
+				d.ruleArchives = make(map[domain.ReviewRuleID]*widget.Clickable)
+			}
+			edit := portfolioButton(d.ruleEdits, rule.ID)
+			archive := portfolioButton(d.ruleArchives, rule.ID)
+			rows = append(rows,
+				p.reviewManagementButton(view, edit, i18n.TasksReviewRuleEdit, rule.RowRevision > 0, func() {
+					p.openReviewRuleEditor(d, rule, edit, false)
+				}, rule.Name),
+				p.reviewManagementButton(view, archive, i18n.TasksReviewRuleArchive, rule.RowRevision > 0, func() {
+					p.openReviewRuleEditor(d, rule, archive, true)
+				}, rule.Name),
+			)
+		}
 	}
 	return fundsCard(view, rule.Name, rows...)
 }
@@ -445,28 +514,30 @@ func reviewRuleManagementPredicate(view ui.View, names map[domain.InstrumentID]s
 }
 
 func (p *tasksPage) reviewSuppressionManagementRow(view ui.View, manager taskReviewManager, d *taskReviewManagementSheet, item domain.ReviewSuppression) layout.Widget {
-	name := reviewManagementInstrumentNames(view, d.current.instruments, []domain.InstrumentID{item.InstrumentID})[0]
-	label, expired := reviewSuppressionManagementLabel(view, item, time.Now())
-	rows := []layout.Widget{view.Message(label, view.Colors.SecondaryInk)}
-	if item.RuleID != "" {
-		rows = append(rows, view.Message(view.Language.Text(i18n.TasksReviewManageRuleScope), view.Colors.SecondaryInk))
-	}
-	if d.write == nil {
-		resume := func() {
-			mutationID := domain.NewMutationID().String()
-			d.write = func(ctx context.Context) error {
-				return manager.ClearReviewSuppressionV2(ctx, item.ID, mutationID, item.Revision)
+	return func(gtx layout.Context) layout.Dimensions {
+		name := reviewManagementInstrumentNames(view, d.current.instruments, []domain.InstrumentID{item.InstrumentID})[0]
+		label, expired := reviewSuppressionManagementLabel(view, item, gtx.Now)
+		rows := []layout.Widget{view.Message(label, view.Colors.SecondaryInk)}
+		if item.RuleID != "" {
+			rows = append(rows, view.Message(view.Language.Text(i18n.TasksReviewManageRuleScope), view.Colors.SecondaryInk))
+		}
+		if d.write == nil {
+			resume := func() {
+				mutationID := domain.NewMutationID().String()
+				d.write = func(ctx context.Context) error {
+					return manager.ClearReviewSuppressionV2(ctx, item.ID, mutationID, item.Revision)
+				}
+				d.panel.focus = true
+				p.writeReviewManagement()
 			}
-			d.panel.focus = true
-			p.writeReviewManagement()
+			action := i18n.TasksReviewManageResume
+			if expired {
+				action = i18n.TasksReviewManageRemoveExpired
+			}
+			rows = append(rows, p.reviewManagementButton(view, portfolioButton(d.buttons, item.ID), action, item.Revision > 0, resume, name))
 		}
-		action := i18n.TasksReviewManageResume
-		if expired {
-			action = i18n.TasksReviewManageRemoveExpired
-		}
-		rows = append(rows, p.reviewManagementButton(view, portfolioButton(d.buttons, item.ID), action, item.Revision > 0, resume, name))
+		return fundsCard(view, name, rows...)(gtx)
 	}
-	return fundsCard(view, name, rows...)
 }
 
 func reviewSuppressionManagementLabel(view ui.View, item domain.ReviewSuppression, now time.Time) (string, bool) {

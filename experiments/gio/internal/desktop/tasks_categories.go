@@ -57,7 +57,7 @@ func (p *tasksPage) invalidateTaskBadges() {
 func (p *tasksPage) readTaskBadges() {
 	badges := &p.taskBadges
 	if badges.loaded || badges.request != nil || p.checks == nil || p.request != nil ||
-		p.reviewControls.refreshRequest != nil || p.reviewAck.request != nil {
+		p.reviewControls.refreshRequest != nil || p.reviewAck.request != nil || p.reviewIgnoreWriting() {
 		return
 	}
 	ctx, cancel := context.WithCancel(p.ctx)

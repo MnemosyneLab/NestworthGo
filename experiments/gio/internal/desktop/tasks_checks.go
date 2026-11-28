@@ -125,7 +125,11 @@ func (p *tasksPage) reviewRows(view ui.View) []layout.Widget {
 			known, hasKnownRead := p.reviewKnown[rule.EpisodeID]
 			fields = append(fields, view.Hairline, taskReviewRule(view, rule, p.reviewAcknowledgeButton(view, group.DisplayName, rule), known, hasKnownRead))
 		}
-		card := fundsCard(view, group.DisplayName, fields...)
+		if p.reviewIgnore.reposition && p.reviewIgnore.restore == group.InstrumentID {
+			p.list.Position = layout.Position{First: len(rows)}
+			p.reviewIgnore.reposition = false
+		}
+		card := fundsCardWithHeader(view, p.reviewIgnoreHeader(view, group), fields...)
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return accessibility.Row(gtx, group.InstrumentID, card)
 		})

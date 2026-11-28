@@ -2529,6 +2529,73 @@ const (
 	TasksReviewEmpty
 	TasksReviewTriggered
 	TasksReviewWindow
+	TasksReviewIgnoreMenu
+	TasksReviewIgnoreDays
+	TasksReviewIgnoreUntil
+	TasksReviewIgnorePermanent
+	TasksReviewIgnoreResumeOn
+	TasksReviewIgnoreSave
+	TasksReviewIgnoreFutureDate
+	TasksReviewIgnoreConfirm
+	TasksReviewIgnoreSaved
+	TasksReviewIgnoreChanged
+	TasksReviewIgnoreFailed
+	TasksReviewIgnoreUncertain
+	TasksReviewIgnoreTimezoneError
+
+	TasksReviewRuleAddCondition
+	TasksReviewRuleAddGroup
+	TasksReviewRuleAddInstrument
+	TasksReviewRuleAddType
+	TasksReviewRuleArchive
+	TasksReviewRuleArchiveConfirm
+	TasksReviewRuleCondition
+	TasksReviewRuleConditionHelp
+	TasksReviewRuleConditionInvalid
+	TasksReviewRuleConditions
+	TasksReviewRuleConsecutive
+	TasksReviewRuleConsecutiveDays
+	TasksReviewRuleEdit
+	TasksReviewRuleExclude
+	TasksReviewRuleFXMode
+	TasksReviewRuleGroup
+	TasksReviewRuleGroupAll
+	TasksReviewRuleGroupAny
+	TasksReviewRuleGroupLogic
+	TasksReviewRuleInclude
+	TasksReviewRuleInstrumentCondition
+	TasksReviewRuleInvalid
+	TasksReviewRuleLookback
+	TasksReviewRuleMetric
+	TasksReviewRuleMinHits
+	TasksReviewRuleName
+	TasksReviewRuleNameInvalid
+	TasksReviewRuleNative
+	TasksReviewRuleNew
+	TasksReviewRuleOperator
+	TasksReviewRulePolicyInvalid
+	TasksReviewRulePreview
+	TasksReviewRulePreviewFailed
+	TasksReviewRulePreviewInstrument
+	TasksReviewRulePreviewResult
+	TasksReviewRulePriority
+	TasksReviewRuleRemoveCondition
+	TasksReviewRuleRemoveGroup
+	TasksReviewRuleRemoveSelected
+	TasksReviewRuleRolling
+	TasksReviewRuleSelected
+	TasksReviewRuleTarget
+	TasksReviewRuleTargetHelp
+	TasksReviewRuleTargetInvalid
+	TasksReviewRuleThreshold
+	TasksReviewRuleTrigger
+	TasksReviewRuleWindowDays
+	TasksReviewRuleDailyHelp
+	TasksReviewRuleNestedGroupLogic
+	TasksReviewRuleRetry
+	TasksReviewRuleTimezone
+	TasksReviewRuleZoneUnavailable
+	TasksReviewRuleZoneInvalid
 	TasksReviewManageRules
 	TasksReviewManageIgnored
 	TasksReviewManageHistory

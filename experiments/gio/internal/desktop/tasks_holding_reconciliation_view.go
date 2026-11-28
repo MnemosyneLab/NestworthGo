@@ -346,7 +346,7 @@ func holdingPositionEvidence(view ui.View, item domain.ReconciliationItem) []lay
 func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) layout.Dimensions {
 	c, l := p.holdingRecon, view.Language
 	d := c.draft
-	if !c.unresolved() && d.cancel.Clicked(gtx) {
+	if !c.unresolved() && d.dismiss(gtx, view) {
 		c.draft, c.restore, c.restoreEditScroll = nil, d.entry, c.id != ""
 		gtx.Execute(op.InvalidateCmd{})
 		return layout.Dimensions{}
@@ -425,7 +425,13 @@ func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) la
 			rows = append(rows, holdingReconCounts(view, *c.session))
 		}
 		rows = append(rows, view.Message(l.Text(i18n.HoldingReconFinishHelp), view.Colors.SecondaryInk),
-			checkpointCheckbox(view, &d.partial, i18n.HoldingReconPartial, ready))
+			func(gtx layout.Context) layout.Dimensions {
+				if d.initialFocus && ready {
+					gtx.Execute(key.FocusCmd{Tag: &d.partial})
+					d.initialFocus = false
+				}
+				return checkpointCheckbox(view, &d.partial, i18n.HoldingReconPartial, ready)(gtx)
+			})
 	}
 	if d.product == nil && d.action != statement.Resume && d.action != statement.Pause {
 		label := i18n.PreviewNotes
@@ -469,6 +475,25 @@ func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) la
 		}))
 	}
 	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
+}
+
+func (d *holdingReconDraft) dismiss(gtx layout.Context, view ui.View) bool {
+	if d.cancel.Clicked(gtx) {
+		return true
+	}
+	if (d.action != statement.Check && d.action != statement.Finish) ||
+		(view.Overlay != nil && view.Overlay.Trigger != nil) {
+		return false
+	}
+	for {
+		event, ok := gtx.Event(key.Filter{Name: key.NameEscape})
+		if !ok {
+			return false
+		}
+		if event.(key.Event).State == key.Press {
+			return true
+		}
+	}
 }
 
 func (d *holdingReconDraft) focusAdjustmentField(gtx layout.Context, field *ui.TextField) {

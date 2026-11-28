@@ -105,6 +105,18 @@ var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 var machineID = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 var diagnosticFieldKey = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
+// These constants carry rule-spec values to Go services and never supply choice labels.
+var reviewRuleProtocolTokens = map[string]string{
+	"reviewRuleAllCurrent": "all_current", "reviewRuleSelected": "instruments",
+	"reviewRuleAll": "all", "reviewRuleAny": "any",
+	"reviewRuleType": "type", "reviewRuleInstrument": "instrument",
+	"reviewRuleAmount": "amount", "reviewRuleCost": "cost", "reviewRuleChange": "price_change", "reviewRuleAnnual": "annualized",
+	"reviewRuleNative": "native", "reviewRuleConvert": "convert_on_day", "reviewRuleInclude": "in", "reviewRuleExclude": "not_in",
+	"reviewRuleSingle": "single", "reviewRuleStreak": "consecutive", "reviewRuleRolling": "rolling",
+	"reviewRulePriorityHigh": "p0", "reviewRulePriorityWarn": "p1", "reviewRulePriorityNormal": "p2",
+	"reviewRuleCivilDay": "calendar_day", "reviewRuleNameField": "name",
+}
+
 func uncatalogedText(file *ast.File) []*ast.BasicLit {
 	var violations []*ast.BasicLit
 	ast.PreorderStack(file, nil, func(node ast.Node, parents []ast.Node) bool {
@@ -132,6 +144,17 @@ func nonDisplayLiteral(lit *ast.BasicLit, value string, parents []ast.Node) bool
 		if decl, ok := parents[len(parents)-2].(*ast.GenDecl); ok && decl.Tok == token.CONST &&
 			len(n.Names) == 1 && strings.HasPrefix(n.Names[0].Name, "taskReviewStatus") {
 			return machineID.MatchString(value)
+		}
+		if decl, ok := parents[len(parents)-2].(*ast.GenDecl); ok && decl.Tok == token.CONST && len(n.Names) == 1 {
+			switch n.Names[0].Name {
+			case "taskReviewIgnorePermanentMode":
+				return value == "permanent"
+			case "taskReviewIgnoreDateMode":
+				return value == "until_date"
+			}
+			if token, ok := reviewRuleProtocolTokens[n.Names[0].Name]; ok {
+				return value == token
+			}
 		}
 		if typ, ok := n.Type.(*ast.SelectorExpr); ok && named(typ.X, "domain") && typ.Sel.Name == "CurrencyCode" {
 			return currencyCode.MatchString(value)
