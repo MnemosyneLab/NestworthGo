@@ -129,6 +129,10 @@ func nonDisplayLiteral(lit *ast.BasicLit, value string, parents []ast.Node) bool
 	case *ast.ImportSpec, *ast.Field:
 		return true // Import paths and struct tags.
 	case *ast.ValueSpec:
+		if decl, ok := parents[len(parents)-2].(*ast.GenDecl); ok && decl.Tok == token.CONST &&
+			len(n.Names) == 1 && strings.HasPrefix(n.Names[0].Name, "taskReviewStatus") {
+			return machineID.MatchString(value)
+		}
 		if typ, ok := n.Type.(*ast.SelectorExpr); ok && named(typ.X, "domain") && typ.Sel.Name == "CurrencyCode" {
 			return currencyCode.MatchString(value)
 		}

@@ -178,8 +178,14 @@ func TestTaskReviewAcknowledgementMatchesWails(t *testing.T) {
 			t.Fatalf("Wails acknowledgement did not use the same identity and revision: %+v / %v", receipt, err)
 		}
 		wantPage := pending(t, ref)
-		if tasks.review == nil || tasks.review.Summary != wantPage.Summary || len(tasks.review.Items) != 0 || len(wantPage.Items) != 0 {
-			t.Fatalf("Gio and Wails pending review differ: %+v / %+v", tasks.review, wantPage)
+		if tasks.review == nil || tasks.review.Summary.ActionableRules != wantPage.Summary.ActionableRules ||
+			len(tasks.review.Items) != 1 || len(tasks.review.Items[0].Rules) != 1 || len(wantPage.Items) != 0 {
+			t.Fatalf("Gio and Wails review counts or retained acknowledgement differ: %+v / %+v", tasks.review, wantPage)
+		}
+		acknowledged := tasks.review.Items[0].Rules[0]
+		if acknowledged.EpisodeID != got.EpisodeID || acknowledged.EpisodeRevision != got.EpisodeRevision+1 ||
+			acknowledged.Status != taskReviewStatusAcknowledged || acknowledged.Actionable {
+			t.Fatalf("the default filter must retain the exact acknowledged episode without its write action: %+v", acknowledged)
 		}
 		event, reference := ackEvent(t, wails.NewService(gio), got.EpisodeID), ackEvent(t, ref, want.EpisodeID)
 		if event.EpisodeID != reference.EpisodeID || event.PayloadJSON != reference.PayloadJSON || event.CreatedAt != reference.CreatedAt {

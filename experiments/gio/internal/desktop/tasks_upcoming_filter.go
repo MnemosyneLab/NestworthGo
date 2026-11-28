@@ -23,7 +23,7 @@ const (
 )
 
 var taskUpcomingFilters = [...]i18n.MessageID{
-	i18n.TasksAllActions, i18n.TasksReceiptsDue, i18n.ReserveTitle, i18n.TasksScheduled,
+	i18n.TasksUpcomingAll, i18n.TasksUpcomingReceiptFilter, i18n.TasksUpcomingReserveFilter, i18n.TasksUpcomingScheduleFilter,
 }
 
 func (f taskUpcomingFilter) matches(row domain.UpcomingAction) bool {

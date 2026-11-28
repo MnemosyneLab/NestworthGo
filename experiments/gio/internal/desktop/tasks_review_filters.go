@@ -1,0 +1,302 @@
+package desktop
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"strings"
+
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/widget"
+
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
+	"github.com/waltwang/nestworth-go/internal/application"
+	"github.com/waltwang/nestworth-go/internal/domain"
+)
+
+type taskReviewCoverageReader interface {
+	ListReviewCoverageV2(context.Context, domain.ReviewCoverageFilter, string, int) (domain.ReviewCoveragePage, error)
+}
+
+type taskReviewRefresher interface {
+	ReconcileInvestmentReviewsV2(context.Context) (application.ReviewReconcileResult, error)
+}
+
+type taskReviewControls struct {
+	status, instrument ui.Select
+	search             ui.SearchField
+	refresh            widget.Clickable
+	refreshRequest     <-chan historyResult[application.ReviewReconcileResult]
+	notice             i18n.MessageID
+}
+
+const (
+	taskReviewStatusUnignored    = "unignored"
+	taskReviewStatusAll          = "all"
+	taskReviewStatusPending      = "pending"
+	taskReviewStatusAcknowledged = "acknowledged"
+	taskReviewStatusIgnored      = "ignored"
+	taskReviewStatusUnknown      = "unknown"
+	taskReviewStatusConfirming   = "confirming"
+	taskReviewStatusPaused       = "paused"
+	taskReviewStatusCoverage     = "coverage"
+)
+
+var taskReviewFilterStates = [...]string{
+	taskReviewStatusUnignored, taskReviewStatusAll, taskReviewStatusPending, taskReviewStatusAcknowledged,
+	taskReviewStatusIgnored, taskReviewStatusUnknown, taskReviewStatusConfirming, taskReviewStatusPaused, taskReviewStatusCoverage,
+}
+
+var taskReviewInstrumentTypes = [...]domain.InstrumentType{
+	domain.InstrumentStock, domain.InstrumentETF, domain.InstrumentMutualFund, domain.InstrumentBankInvestmentProduct,
+	domain.InstrumentBond, domain.InstrumentPreciousMetal, domain.InstrumentCrypto, domain.InstrumentOther,
+}
+
+func taskReviewStatusLabel(status string) i18n.MessageID {
+	switch status {
+	case "unignored":
+		return i18n.TasksReviewUnignored
+	case "all":
+		return i18n.TasksReviewAll
+	case "pending":
+		return i18n.TasksReviewNeedsAttention
+	case "acknowledged":
+		return i18n.TasksReviewRead
+	case "ignored":
+		return i18n.TasksReviewIgnored
+	case "triggered":
+		return i18n.TasksReviewTriggeredStatus
+	case "confirming":
+		return i18n.TasksReviewConfirming
+	case "paused":
+		return i18n.TasksReviewPaused
+	case "coverage":
+		return i18n.TasksReviewCoverage
+	case "unknown":
+		return i18n.TasksReviewMissingData
+	case "uncomputed":
+		return i18n.TasksReviewUncomputed
+	case "healthy":
+		return i18n.TasksReviewHealthy
+	default:
+		return i18n.TasksReviewUnknown
+	}
+}
+
+func taskReviewCoverageMode(status string) bool {
+	switch status {
+	case "unknown", "confirming", "paused", "coverage":
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeTaskReviewFilter(filter domain.ReviewAlertFilter) domain.ReviewAlertFilter {
+	if filter.Status == "" {
+		filter.Status = taskReviewStatusUnignored
+	}
+	return filter
+}
+
+func (p *tasksPage) resetReviewPage() {
+	p.reviewCursors, p.list.Position = nil, layout.Position{}
+}
+
+func (p *tasksPage) changeReviewFilter(gtx layout.Context, filter domain.ReviewAlertFilter) {
+	if p.reviewFilter == filter {
+		return
+	}
+	p.reviewFilter = filter
+	p.resetReviewPage()
+	p.read()
+	gtx.Execute(op.InvalidateCmd{})
+}
+
+func (p *tasksPage) layoutReviewFilters(gtx layout.Context, view ui.View) layout.Dimensions {
+	l, c := view.Language, &p.reviewControls
+	filter := p.reviewFilter
+	return (ui.Grid{MinColumn: 158, MaxColumns: 3, Gap: ui.Space8}).Layout(gtx, view, 3, func(gtx layout.Context, view ui.View, index int) layout.Dimensions {
+		switch index {
+		case 0:
+			var items []ui.Choice
+			_, coverage := p.checks.(taskReviewCoverageReader)
+			for _, status := range taskReviewFilterStates {
+				if coverage || !taskReviewCoverageMode(status) {
+					items = append(items, ui.Choice{ID: status, Label: l.Text(taskReviewStatusLabel(status))})
+				}
+			}
+			c.status.Layout(gtx, view, ui.PickerField{Label: i18n.TasksReviewStatusFilter, Origin: view.Origin},
+				ui.SelectOptions{Items: items}, filter.Status, func(value string) {
+					filter.Status = value
+					p.changeReviewFilter(gtx, filter)
+				})
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(24+ui.ControlDefault))}
+		case 1:
+			items := []ui.Choice{{ID: taskReviewStatusAll, Label: l.Text(i18n.TasksReviewAllTypes)}}
+			for _, kind := range taskReviewInstrumentTypes {
+				items = append(items, ui.Choice{ID: string(kind), Label: l.Text(instrumentDetailTypes[kind])})
+			}
+			value := filter.InstrumentType
+			if value == "" {
+				value = taskReviewStatusAll
+			}
+			c.instrument.Layout(gtx, view, ui.PickerField{Label: i18n.PortfolioInstrumentType, Origin: view.Origin},
+				ui.SelectOptions{Items: items}, value, func(value string) {
+					if value == taskReviewStatusAll {
+						value = ""
+					}
+					filter.InstrumentType = value
+					p.changeReviewFilter(gtx, filter)
+				})
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(24+ui.ControlDefault))}
+		default:
+			return c.search.Layout(gtx, view, i18n.TasksReviewSearch, i18n.TasksReviewSearchHint, func(value string) {
+				filter.Query = value
+				p.changeReviewFilter(gtx, filter)
+			})
+		}
+	})
+}
+
+func (p *tasksPage) reviewRefreshAction(view ui.View) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		c := &p.reviewControls
+		refresher, ok := p.checks.(taskReviewRefresher)
+		if !ok {
+			return layout.Dimensions{}
+		}
+		busy := c.refreshRequest != nil || p.reviewAck.intent != nil
+		if busy {
+			gtx = gtx.Disabled()
+		}
+		if gtx.Enabled() && c.refresh.Clicked(gtx) {
+			c.notice = i18n.TasksReviewRefreshing
+			c.refreshRequest = runHistoryRead(&p.workers, p.invalidate, func() (application.ReviewReconcileResult, error) {
+				return refresher.ReconcileInvestmentReviewsV2(p.ctx)
+			})
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		return taskPagerButton(view, &c.refresh, i18n.TasksReviewRefresh, !busy)(gtx)
+	}
+}
+
+func (p *tasksPage) pollReviewRefresh(active bool) {
+	c := &p.reviewControls
+	select {
+	case result := <-c.refreshRequest:
+		c.refreshRequest = nil
+		c.notice = i18n.TasksReviewRefreshed
+		if result.err != nil {
+			c.notice = i18n.TasksReviewRefreshFailed
+			return
+		}
+		p.reviewAck.generation++
+		p.resetReviewPage()
+		p.invalidateTaskBadges()
+		if active && p.tab == tasksInvestment {
+			p.read()
+		}
+		if p.reviewAck.onChange != nil {
+			p.reviewAck.onChange()
+		}
+	default:
+	}
+}
+
+func taskReviewProjection(view ui.View, status string) layout.Widget {
+	l := view.Language
+	switch status {
+	case "complete":
+		return nil
+	case "stale":
+		return view.Message(l.Text(i18n.TasksReviewStale), view.Colors.WarningInk)
+	case "needs_repair":
+		return view.Message(l.Text(i18n.TasksReviewRepair), view.Colors.ErrorInk)
+	default:
+		return view.Message(l.Text(i18n.TasksReviewPending), view.Colors.SecondaryInk)
+	}
+}
+
+func taskReviewBadge(view ui.View, status string) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		tone := ui.BadgeNeutral
+		switch status {
+		case "pending", "unknown", "uncomputed":
+			tone = ui.BadgeWarning
+		case "acknowledged", "healthy":
+			tone = ui.BadgeSuccess
+		}
+		return view.Badge(gtx, tone, view.Language.Text(taskReviewStatusLabel(status)))
+	}
+}
+
+func (p *tasksPage) reviewInstrumentAction(view ui.View, id domain.InstrumentID, name string) layout.Widget {
+	if _, err := domain.ParseInstrumentID(id.String()); err != nil || p.openInstrument == nil {
+		return nil
+	}
+	button := portfolioButton(p.instruments, id)
+	label := fmt.Sprintf(view.Language.Text(i18n.PortfolioOpenInstrument), name)
+	return taskLink(view, button, label, func() { p.openInstrument(id, name, button) })
+}
+
+func (p *tasksPage) reviewCoverageRows(view ui.View) []layout.Widget {
+	l := view.Language
+	page := p.reviewCoverage
+	var rows []layout.Widget
+	if status := taskReviewProjection(view, page.ProjectionStatus); status != nil {
+		rows = append(rows, status)
+	}
+	if len(page.Items) == 0 && page.ProjectionStatus == "complete" {
+		rows = append(rows, view.Message(l.Text(i18n.TasksReviewNoCoverage), view.Colors.Ink))
+	}
+	for _, group := range page.Items {
+		kind := l.Text(instrumentDetailTypes[group.InstrumentType])
+		fields := []layout.Widget{view.Message(kind, view.Colors.SecondaryInk), taskReviewBadge(view, group.Status)}
+		for _, rule := range group.Rules {
+			fields = append(fields, view.Hairline,
+				view.Message(rule.Name+" · "+l.Text(taskReviewStatusLabel(rule.State)), view.Colors.Ink))
+			if rule.Window.WindowStart != "" && rule.LatestClosedOn != "" {
+				window := fmt.Sprintf(l.Text(i18n.TasksReviewCoverageWindow), historyDay(view, rule.Window.WindowStart),
+					historyDay(view, rule.LatestClosedOn), rule.Window.HitCount, rule.Window.UnknownCount)
+				fields = append(fields, view.Message(window, view.Colors.SecondaryInk))
+			}
+			var reasons []string
+			for _, reason := range rule.Missing {
+				reasons = append(reasons, l.Text(taskReviewCoverageReason(reason)))
+			}
+			if len(reasons) != 0 {
+				fields = append(fields, view.Message(strings.Join(reasons, " · "), view.Colors.SecondaryInk))
+			}
+		}
+		if len(group.Rules) == 0 {
+			fields = append(fields, view.Message(l.Text(i18n.TasksReviewUncomputedHelp), view.Colors.SecondaryInk))
+		}
+		if link := p.reviewInstrumentAction(view, group.InstrumentID, group.DisplayName); link != nil {
+			fields = append(fields, link)
+		}
+		card := fundsCard(view, group.DisplayName, fields...)
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions { return accessibility.Row(gtx, group.InstrumentID, card) })
+	}
+	return rows
+}
+
+func taskReviewCoverageReason(reason string) i18n.MessageID {
+	switch reason {
+	case "quote_missing", "daily_close_missing":
+		return i18n.TasksReviewPriceMissing
+	case "fx_missing":
+		return i18n.TasksReviewFXMissing
+	case "historical_cost":
+		return i18n.TasksReviewCostMissing
+	case "historical_amount_unknown":
+		return i18n.TasksReviewHoldingAmountUnknown
+	case "daily_performance_unknown":
+		return i18n.TasksReviewPerformanceUnknown
+	default:
+		return i18n.TasksReviewAssessmentUnavailable
+	}
+}

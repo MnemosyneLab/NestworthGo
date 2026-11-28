@@ -188,8 +188,8 @@ func TestReconciliationSessionListMatchesWailsAndRestoresOlderPage(t *testing.T)
 	reveal("Saved sessions and history")
 	view := ui.View{Language: i18n.English, DateFormat: h.shell.prefs.saved.DateFormat,
 		TimeFormat: h.shell.prefs.saved.TimeFormat, TimeLocation: h.shell.prefs.displayLocation()}
-	partial := "Completed · Partially completed · " + statementRecordedTime(view, completed[26].StartedAt)
-	reveal(partial)
+	reveal(statementRecordedTime(view, completed[26].StartedAt))
+	assertPageLabel(t, &h.router, "Partially completed")
 	if c.sessionButtons[outside.ID] != nil || c.sessionButtons[completed[0].ID] != nil || c.sessionButtons[completed[2].ID] == nil {
 		t.Fatal("the first page did not contain exactly the 25 scoped completed sessions")
 	}
@@ -202,7 +202,7 @@ func TestReconciliationSessionListMatchesWailsAndRestoresOlderPage(t *testing.T)
 	older := completed[0]
 	scroll(-200)
 	scrolledFrom := tasks.list.Position
-	rowLabel := "Completed · " + statementRecordedTime(view, older.StartedAt)
+	rowLabel := statementRecordedTime(view, older.StartedAt)
 	scroll(110)
 	reveal(rowLabel)
 	oldPosition := tasks.list.Position

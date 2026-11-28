@@ -24,6 +24,19 @@ func taskReviewRule(view ui.View, rule domain.ReviewAlertRule, acknowledge layou
 			layout.Flexed(1, view.Body(ui.TextLabel, rule.Name, view.Colors.Ink)),
 		)
 	})}
+	handling := rule.Status
+	if handling != "ignored" && handling != "paused" {
+		handling = taskReviewStatusPending
+		if rule.AcknowledgedAt != nil || rule.Status == "acknowledged" {
+			handling = taskReviewStatusAcknowledged
+		}
+	}
+	fields = append(fields, layout.Rigid(view.Body(ui.TextCaption, fmt.Sprintf(l.Text(i18n.TasksReviewHandling),
+		l.Text(taskReviewStatusLabel(handling))), view.Colors.SecondaryInk)))
+	if rule.SuppressedUntil != "" {
+		fields = append(fields, layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.TasksReviewSuppressedUntil),
+			historyDay(view, rule.SuppressedUntil)), view.Colors.SecondaryInk)))
+	}
 	if rule.TriggeredOn != "" {
 		triggered := fmt.Sprintf(l.Text(i18n.TasksReviewTriggered), historyDay(view, rule.TriggeredOn))
 		fields = append(fields, layout.Rigid(view.Message(triggered, view.Colors.SecondaryInk)))

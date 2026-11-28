@@ -83,6 +83,55 @@ func reconciliationScopeOverlaps(sessions []domain.ReconciliationSession, ids []
 	return false
 }
 
+func (p *tasksPage) reconciliationSelectionCard(view ui.View, d *holdingReconDraft) layout.Widget {
+	c, l := p.holdingRecon, view.Language
+	view = view.WithScrollAnchors(&p.list)
+	return func(gtx layout.Context) layout.Dimensions {
+		if c.draft != d {
+			// A session or page visit may have abandoned the last preview while
+			// keeping the account selection in the task list.
+			d.reading, d.review, d.startSheet = nil, nil, nil
+		}
+		ready := d.reading == nil && d.review == nil && p.request == nil && p.err == nil
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
+			padding := gtx.Dp(ui.Space20)
+			origin := p.reconciliationList.rowOrigin.Add(image.Pt(padding, padding))
+			rows := []layout.Widget{tradeTitle(view, i18n.ReconciliationSelectAccounts)}
+			rows = append(rows, p.reconciliationSelectionRows(view, &origin, d, ready)...)
+			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+				return d.note.Layout(gtx, view, ui.FieldOptions{Label: i18n.ReconciliationOpeningNote, MaxBytes: 2000, Disabled: !ready})
+			})
+			if d.problem != i18n.NoMessage {
+				rows = append(rows, view.Message(l.Text(d.problem), view.Colors.ErrorInk))
+			}
+			if d.reading != nil {
+				rows = append(rows, view.Message(l.Text(i18n.TasksChecksLoading), view.Colors.SecondaryInk))
+			}
+			rows = append(rows, view.Hairline, func(gtx layout.Context) layout.Dimensions {
+				canReview := ready && c.canReview(d)
+				if canReview && c.start.Clicked(gtx) {
+					c.draft = d
+					p.previewHoldingReconciliation()
+					gtx.Execute(op.InvalidateCmd{})
+				}
+				c.restoreFocus(gtx, &c.start)
+				if !canReview {
+					gtx = gtx.Disabled()
+				}
+				return view.PrimaryButton(&c.start, l.Text(i18n.ReconciliationStart))(gtx)
+			})
+			children := make([]layout.FlexChild, 0, len(rows))
+			for _, row := range rows {
+				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return fieldPosition(gtx, &origin, row)
+				}))
+			}
+			return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space8)}.Layout(gtx, children...)
+		})
+	}
+}
+
 func (p *tasksPage) reconciliationSelectionRows(view ui.View, origin *image.Point, d *holdingReconDraft, ready bool) []layout.Widget {
 	s, directory, l := d.selection, p.holdingRecon.directory, view.Language
 	var rows []layout.Widget

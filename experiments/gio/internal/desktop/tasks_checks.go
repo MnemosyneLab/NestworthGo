@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"gioui.org/io/event"
 	"gioui.org/layout"
@@ -94,42 +95,35 @@ func (p *tasksPage) reviewRows(view ui.View) []layout.Widget {
 	l := view.Language
 	report := p.review
 	var rows []layout.Widget
+	summary := report.Summary
 	if report.PublishedOn != "" {
 		date := historyDay(view, report.PublishedOn)
-		rows = append(rows, view.Message(fmt.Sprintf(l.Text(i18n.TasksReviewPublished), date), view.Colors.SecondaryInk))
+		counts := fmt.Sprintf(l.Text(i18n.TasksReviewSummary), summary.MatchedGroups, summary.TotalGroups, summary.PendingGroups, summary.ActionableRules, summary.UnknownGroups)
+		rows = append(rows, fundsCard(view, counts, view.Message(fmt.Sprintf(l.Text(i18n.TasksReviewPublished), date), view.Colors.SecondaryInk)))
 	}
-	switch report.ProjectionStatus {
-	case "complete":
-		if len(report.Items) == 0 {
-			rows = append(rows, view.Message(l.Text(i18n.TasksReviewEmpty), view.Colors.Ink))
+	if status := taskReviewProjection(view, report.ProjectionStatus); status != nil {
+		rows = append(rows, status)
+	}
+	if len(report.Items) == 0 && report.ProjectionStatus == "complete" {
+		label := i18n.TasksReviewNoMatches
+		if p.reviewFilter == (domain.ReviewAlertFilter{Status: "unignored"}) {
+			label = i18n.TasksReviewEmpty
 		}
-	case "stale":
-		rows = append(rows, view.Message(l.Text(i18n.TasksReviewStale), view.Colors.SecondaryInk))
-	case "needs_repair":
-		rows = append(rows, view.Message(l.Text(i18n.TasksReviewRepair), view.Colors.ErrorInk))
-	default:
-		rows = append(rows, view.Message(l.Text(i18n.TasksReviewPending), view.Colors.SecondaryInk))
+		rows = append(rows, view.Message(l.Text(label), view.Colors.Ink))
 	}
 	for _, group := range report.Items {
-		var fields []layout.Widget
+		kind := l.Text(instrumentDetailTypes[group.InstrumentType])
+		meta := []string{kind}
+		if group.Currency != "" {
+			meta = append(meta, group.Currency.String())
+		}
+		fields := []layout.Widget{view.Message(strings.Join(meta, " · "), view.Colors.SecondaryInk), taskReviewBadge(view, group.Status)}
+		if link := p.reviewInstrumentAction(view, group.InstrumentID, group.DisplayName); link != nil {
+			fields = append(fields, link)
+		}
 		for _, rule := range group.Rules {
-			if !taskReviewVisible(rule) {
-				continue
-			}
-			if len(fields) != 0 {
-				fields = append(fields, view.Hairline)
-			}
 			known, hasKnownRead := p.reviewKnown[rule.EpisodeID]
-			fields = append(fields, taskReviewRule(view, rule, p.reviewAcknowledgeButton(view, group.DisplayName, rule), known, hasKnownRead))
-		}
-		if len(fields) == 0 {
-			continue
-		}
-		if id, err := domain.ParseInstrumentID(group.InstrumentID.String()); err == nil && p.openInstrument != nil {
-			button := portfolioButton(p.instruments, id)
-			label := fmt.Sprintf(l.Text(i18n.PortfolioOpenInstrument), group.DisplayName)
-			link := taskLink(view, button, label, func() { p.openInstrument(id, group.DisplayName, button) })
-			fields = append([]layout.Widget{link}, fields...)
+			fields = append(fields, view.Hairline, taskReviewRule(view, rule, p.reviewAcknowledgeButton(view, group.DisplayName, rule), known, hasKnownRead))
 		}
 		card := fundsCard(view, group.DisplayName, fields...)
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
@@ -189,10 +183,18 @@ func taskLink(view ui.View, button *widget.Clickable, label string, open func())
 }
 
 func (p *tasksPage) layoutReviewPager(gtx layout.Context, view ui.View) layout.Dimensions {
-	if p.tab != tasksInvestment || p.request != nil || p.err != nil || p.review == nil {
+	if p.tab != tasksInvestment || p.request != nil || p.err != nil {
 		return layout.Dimensions{}
 	}
-	cursor := p.review.NextCursor
+	var cursor string
+	switch {
+	case p.reviewCoverage != nil:
+		cursor = p.reviewCoverage.NextCursor
+	case p.review != nil:
+		cursor = p.review.NextCursor
+	default:
+		return layout.Dimensions{}
+	}
 	if cursor == "" && len(p.reviewCursors) == 0 {
 		return layout.Dimensions{}
 	}

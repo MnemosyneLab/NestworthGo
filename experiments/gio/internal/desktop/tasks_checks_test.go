@@ -187,8 +187,8 @@ func TestTaskChecksMatchPublishedWailsReviewAndExactCardSession(t *testing.T) {
 	label(fmt.Sprintf("Upcoming needs attention · %d", upcoming.Counts.Attention))
 	label("Investment review · 1")
 	label("Open reconciliations · 4")
-	click("Receipts due")
-	label("Overdue. Receipt is unconfirmed.")
+	click("Receipts to verify")
+	label("1 day past estimated receipt. Verify receipt.")
 	click("Investment review")
 	label("Original cost under 100 USD")
 	label("Triggered on 2026-11-21")
@@ -257,8 +257,8 @@ func TestTaskChecksMatchPublishedWailsReviewAndExactCardSession(t *testing.T) {
 	click("Back")
 	click("Upcoming actions")
 	label("Upcoming actions")
-	click("All actions")
-	label("Receipt schedule incomplete")
+	click("All")
+	label("Past maturity. Complete the terms to assess receipt.")
 	if after, err := app.ListActivities(ctx, 30); err != nil || !reflect.DeepEqual(before, after) || version != app.MobileDataVersion() {
 		t.Fatalf("task browsing changed ledger facts or version: %v", err)
 	}
@@ -287,7 +287,7 @@ type delayedTasksReview struct {
 }
 
 func (s *delayedTasksReview) ListReviewAlertGroupsV2(ctx context.Context, filter domain.ReviewAlertFilter, cursor string, size int) (domain.ReviewAlertPage, error) {
-	if filter.Status == "pending" {
+	if filter.Status == taskReviewStatusUnignored {
 		s.first.Do(func() {
 			close(s.started)
 			<-s.release

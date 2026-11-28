@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"slices"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/statement"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/lucide"
 	"github.com/waltwang/nestworth-go/internal/domain"
 )
 
@@ -61,6 +63,7 @@ type reconciliationListVisit struct {
 	page     int
 	position layout.Position
 	entry    reconciliationListEntry
+	start    *holdingReconDraft
 }
 
 type reconciliationSessionList struct {
@@ -70,6 +73,28 @@ type reconciliationSessionList struct {
 	previous, next          widget.Clickable
 	scrollHistory, focusTab bool
 	returned                string
+	rowOrigin               image.Point
+	rowHeights              []int
+}
+
+func (p *tasksPage) layoutReconciliationList(gtx layout.Context, view ui.View) layout.Dimensions {
+	state := &p.reconciliationList
+	viewport := image.Rectangle{Min: view.Origin, Max: view.Origin.Add(gtx.Constraints.Max)}
+	if view.Overlay != nil {
+		view.Overlay.ScrollOutsidePanel(gtx, &p.list, viewport)
+	}
+	rows := p.holdingReconciliationRows(view)
+	p.list.Position = restoredPosition(p.list.Position, len(rows))
+	dims := pageListGapWithRowOrigins(gtx, view, &p.list, view.Language.Text(i18n.NavTasks),
+		len(rows), ui.Space12, view.Origin, &state.rowHeights, func(origin image.Point, _, _ int) {
+			state.rowOrigin = origin.Add(image.Pt(0, p.list.Position.Offset))
+		}, func(gtx layout.Context, i int) layout.Dimensions {
+			return rows[i](gtx)
+		})
+	if view.Overlay != nil {
+		view.Overlay.OffsetScrollAnchor(&p.list, viewport)
+	}
+	return dims
 }
 
 func (p *tasksPage) holdingReconciliationRows(view ui.View) []layout.Widget {
@@ -84,7 +109,7 @@ func (p *tasksPage) holdingReconciliationRows(view ui.View) []layout.Widget {
 		state.working = make(map[string]*widget.Clickable)
 	}
 
-	rows := []layout.Widget{tradeTitle(view, i18n.ReconciliationSessions)}
+	rows := []layout.Widget{view.Message(l.Text(i18n.ReconciliationLocalOnly), view.Colors.SecondaryInk)}
 	accountID := p.reconciliationAccount.String()
 	if accountID != "" {
 		if account, ok := c.directory.account(accountID); ok {
@@ -110,14 +135,17 @@ func (p *tasksPage) holdingReconciliationRows(view ui.View) []layout.Widget {
 	}
 	_, selectedAccountActive := c.directory.account(accountID)
 	if len(c.directory.accounts) != 0 && (accountID == "" || selectedAccountActive) {
-		rows = append(rows, c.link(view, &c.start, l.Text(i18n.ReconciliationStart), func() {
-			c.draft = newHoldingReconDraft(&c.start)
-			c.draft.action = statement.Start
-			c.draft.selection = &reconciliationSelection{checks: make(map[domain.AccountID]*widget.Bool)}
+		if state.start == nil {
+			state.start = newHoldingReconDraft(&c.start)
+			state.start.action, state.start.initialFocus = statement.Start, false
+			state.start.selection = &reconciliationSelection{checks: make(map[domain.AccountID]*widget.Bool)}
 			if accountID != "" {
-				c.draft.selection.freeze([]string{accountID})
+				state.start.selection.freeze([]string{accountID})
 			}
-		}))
+		}
+		rows = append(rows, p.reconciliationSelectionCard(view, state.start))
+	} else if len(c.directory.accounts) == 0 {
+		rows = append(rows, view.Message(l.Text(i18n.ReconciliationNoActiveAccounts), view.Colors.SecondaryInk))
 	}
 	pages := max(1, (len(matching)+reconciliationSessionsPerPage-1)/reconciliationSessionsPerPage)
 	state.page = min(state.page, pages-1)
@@ -177,32 +205,100 @@ func (p *tasksPage) reconciliationSessionCard(view ui.View, session domain.Recon
 		}
 	}
 	label, context := fmt.Sprintf(l.Text(openLabel), name), status+" · "+when
-	fields := []layout.Widget{
-		view.Message(context, view.Colors.SecondaryInk),
-		func(gtx layout.Context) layout.Dimensions {
-			if button.Clicked(gtx) {
-				state.entry = reconciliationListEntry{working: working, present: true, scroll: view.PageScrollOffset(), position: p.list.Position}
-				view.RestorePageScroll(0)
-				p.openHoldingReconciliation(session.ID, button)
-				gtx.Execute(op.InvalidateCmd{})
-			}
-			c.restoreFocus(gtx, button)
-			view.Focus.Watch(gtx, button)
-			return layout.W.Layout(gtx, view.ButtonOf(button, ui.ButtonSpec{
-				Variant: ui.ButtonOutline, Title: label, Description: context,
-			}))
-		},
+	open := func(gtx layout.Context) {
+		if button.Clicked(gtx) {
+			state.entry = reconciliationListEntry{working: working, present: true, scroll: view.PageScrollOffset(), position: p.list.Position}
+			view.RestorePageScroll(0)
+			p.openHoldingReconciliation(session.ID, button)
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		c.restoreFocus(gtx, button)
 	}
-	if working {
-		fields = append(fields, holdingReconCounts(view, session))
-		for _, row := range p.statements {
-			if row.session.ID == session.ID && p.openStatement != nil {
-				fields = append(fields, p.taskStatementAction(view, row, name))
-				break
-			}
+	if !working {
+		return func(gtx layout.Context) layout.Dimensions {
+			open(gtx)
+			return view.ButtonOf(button, ui.ButtonSpec{
+				Variant: ui.ButtonOutline, Name: label, Description: context, Fill: true,
+				Content: func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space12)}.Layout(gtx,
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							return holdingReconColumn(gtx, []layout.Widget{
+								view.Body(ui.TextLabel, name, view.Colors.Ink),
+								func(gtx layout.Context) layout.Dimensions {
+									indicators := []layout.Widget{
+										view.Body(ui.TextCaption, when, view.Colors.SecondaryInk),
+										func(gtx layout.Context) layout.Dimensions {
+											return view.Badge(gtx, reconciliationSessionTone(session.Status), l.Text(reconciliationStatusLabel(session.Status)))
+										},
+									}
+									if session.Partial {
+										indicators = append(indicators, func(gtx layout.Context) layout.Dimensions {
+											return view.Badge(gtx, ui.BadgeWarning, l.Text(i18n.StatementPartial))
+										})
+									}
+									return (ui.Wrap{Gap: ui.Space8}).Layout(gtx, len(indicators), func(gtx layout.Context, i int) layout.Dimensions {
+										return indicators[i](gtx)
+									})
+								},
+							})
+						}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return ui.LayoutGlyph(gtx, lucide.ChevronRight, 16, view.Colors.SecondaryInk)
+						}))
+				},
+			})(gtx)
 		}
 	}
-	return fundsCard(view, name, fields...)
+	return func(gtx layout.Context) layout.Dimensions {
+		open(gtx)
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
+			heading := func(gtx layout.Context) layout.Dimensions {
+				return holdingReconColumn(gtx, []layout.Widget{
+					view.Body(ui.TextLabel, name+" · "+status, view.Colors.Ink),
+					holdingReconCounts(view, session),
+				})
+			}
+			continued := view.ButtonOf(button, ui.ButtonSpec{
+				Variant: ui.ButtonPrimary, Title: l.Text(i18n.ReconciliationContinue), Name: label, Description: context,
+			})
+			fields := []layout.Widget{func(gtx layout.Context) layout.Dimensions {
+				if ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 520) {
+					return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space12)}.Layout(gtx,
+						layout.Flexed(1, heading), layout.Rigid(continued))
+				}
+				return holdingReconColumn(gtx, []layout.Widget{heading, continued})
+			}}
+			for _, row := range p.statements {
+				if row.session.ID == session.ID && p.openStatement != nil {
+					fields = append(fields, p.taskStatementAction(view, row, name))
+					break
+				}
+			}
+			return holdingReconColumn(gtx, fields)
+		})
+	}
+}
+
+func reconciliationStatusLabel(status string) i18n.MessageID {
+	switch status {
+	case "completed":
+		return i18n.StatementCompleted
+	case "paused":
+		return i18n.StatementPaused
+	default:
+		return i18n.ReconciliationFilterInProgress
+	}
+}
+
+func reconciliationSessionTone(status string) ui.BadgeTone {
+	switch status {
+	case "completed":
+		return ui.BadgeSuccess
+	case "paused":
+		return ui.BadgeWarning
+	default:
+		return ui.BadgeAccent
+	}
 }
 
 func (p *tasksPage) reconciliationSessionStatus(view ui.View) layout.Widget {

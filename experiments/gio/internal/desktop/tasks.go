@@ -2,10 +2,9 @@ package desktop
 
 import (
 	"context"
-	"fmt"
+	"image"
 	"slices"
 	"sync"
-	"time"
 
 	"gioui.org/io/event"
 	"gioui.org/layout"
@@ -15,8 +14,6 @@ import (
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/internal/domain"
-	"github.com/waltwang/nestworth-go/internal/format"
-	"github.com/waltwang/nestworth-go/internal/settings"
 )
 
 type upcomingActionsReader interface {
@@ -40,6 +37,7 @@ type tasksVisit struct {
 	upcomingLimit                int
 	position                     layout.Position
 	reviewCursors                []string
+	reviewFilter                 domain.ReviewAlertFilter
 	reviewGeneration             uint64
 	reconciliationAccount        domain.AccountID
 	reconciliationList           reconciliationListVisit
@@ -54,53 +52,55 @@ type tasksVisit struct {
 type tasksRead struct {
 	upcoming    *domain.UpcomingActions
 	review      *domain.ReviewAlertPage
+	coverage    *domain.ReviewCoveragePage
 	reviewKnown map[domain.ReviewEpisodeID]taskReviewKnown
 	statements  []taskStatement
 	holdings    holdingReconDirectory
 }
 
-type taskLinks struct {
-	product, receipt widget.Clickable
-}
-
 type tasksPage struct {
-	ctx            context.Context
-	service        upcomingActionsReader
-	invalidate     func()
-	workers        sync.WaitGroup
-	cancel         context.CancelFunc
-	request        <-chan historyResult[tasksRead]
-	current        *domain.UpcomingActions
-	err            error
-	list           widget.List
-	reload         widget.Clickable
-	links          map[string]*taskLinks
-	openProduct    func(domain.ProductContractID, string, event.Tag)
-	upcomingLinks  upcomingActionLinks
-	showEligible   bool
-	eligible       widget.Clickable
-	upcomingHealth widget.Clickable
-	upcomingFilter taskUpcomingFilter
-	upcomingLimit  int
-	upcomingTabs   [len(taskUpcomingFilters)]widget.Clickable
-	upcomingMore   widget.Clickable
-	verify         func(domain.ProductContractID, string, event.Tag)
-	checks         taskChecksReader
-	tab            tasksTab
-	tabs           [len(taskTabLabels)]widget.Clickable
-	taskBadges     taskCategoryBadges
-	review         *domain.ReviewAlertPage
-	reviewKnown    map[domain.ReviewEpisodeID]taskReviewKnown
-	reviewCursors  []string
-	reviewAck      taskReviewAcknowledgement
-	statements     []taskStatement
-	instruments    map[domain.InstrumentID]*widget.Clickable
-	statementLinks map[string]*widget.Clickable
-	previous, next widget.Clickable
-	openInstrument func(domain.InstrumentID, string, event.Tag)
-	openStatement  openTaskStatement
-	openActivity   func(domain.ActivityID, event.Tag)
-	holdingRecon   *holdingReconciliation
+	ctx              context.Context
+	service          upcomingActionsReader
+	invalidate       func()
+	workers          sync.WaitGroup
+	cancel           context.CancelFunc
+	request          <-chan historyResult[tasksRead]
+	current          *domain.UpcomingActions
+	err              error
+	list             widget.List
+	reload           widget.Clickable
+	links            map[string]*taskLinks
+	openProduct      func(domain.ProductContractID, string, event.Tag)
+	upcomingLinks    upcomingActionLinks
+	showEligible     bool
+	eligible         widget.Clickable
+	upcomingHealth   widget.Clickable
+	upcomingRefresh  widget.Clickable
+	upcomingFilter   taskUpcomingFilter
+	upcomingLimit    int
+	upcomingTabs     [len(taskUpcomingFilters)]widget.Clickable
+	upcomingMore     widget.Clickable
+	verify           func(domain.ProductContractID, string, event.Tag)
+	checks           taskChecksReader
+	tab              tasksTab
+	tabs             [len(taskTabLabels)]widget.Clickable
+	taskBadges       taskCategoryBadges
+	review           *domain.ReviewAlertPage
+	reviewCoverage   *domain.ReviewCoveragePage
+	reviewFilter     domain.ReviewAlertFilter
+	reviewControls   taskReviewControls
+	reviewManagement taskReviewManagement
+	reviewKnown      map[domain.ReviewEpisodeID]taskReviewKnown
+	reviewCursors    []string
+	reviewAck        taskReviewAcknowledgement
+	statements       []taskStatement
+	instruments      map[domain.InstrumentID]*widget.Clickable
+	statementLinks   map[string]*widget.Clickable
+	previous, next   widget.Clickable
+	openInstrument   func(domain.InstrumentID, string, event.Tag)
+	openStatement    openTaskStatement
+	openActivity     func(domain.ActivityID, event.Tag)
+	holdingRecon     *holdingReconciliation
 
 	reconciliationAccount domain.AccountID
 	reconciliationList    reconciliationSessionList
@@ -119,6 +119,10 @@ func (p *tasksPage) enter(visit tasksVisit, scroll int) event.Tag {
 	p.reconciliationList.returned = ""
 	p.reconciliationList.scrollHistory, p.reconciliationList.focusTab = false, false
 	p.upcomingFilter, p.upcomingLimit = visit.upcomingFilter, visit.upcomingLimit
+	p.reviewFilter = normalizeTaskReviewFilter(visit.reviewFilter)
+	if p.reviewControls.search.Field.Text() != p.reviewFilter.Query {
+		p.reviewControls.search.Field.Editor.SetText(p.reviewFilter.Query)
+	}
 	p.reviewCursors = nil
 	if visit.reviewGeneration == p.reviewAck.generation {
 		p.reviewCursors = slices.Clone(visit.reviewCursors)
@@ -167,6 +171,7 @@ func (p *tasksPage) visit(focus event.Tag) tasksVisit {
 		reconciliationAccount: p.reconciliationAccount,
 		reconciliationList:    p.reconciliationList.reconciliationListVisit,
 		reviewGeneration:      p.reviewAck.generation,
+		reviewFilter:          p.reviewFilter,
 		upcomingFilter:        p.upcomingFilter, upcomingLimit: p.upcomingLimit,
 	}
 	if c := p.holdingRecon; c != nil && c.id != "" {
@@ -212,6 +217,7 @@ func (p *tasksPage) read() {
 	p.cancel = cancel
 	tab := p.tab
 	includeHoldings := p.holdingRecon != nil
+	filter := normalizeTaskReviewFilter(p.reviewFilter)
 	cursor := ""
 	if len(p.reviewCursors) != 0 {
 		cursor = p.reviewCursors[len(p.reviewCursors)-1]
@@ -219,7 +225,19 @@ func (p *tasksPage) read() {
 	p.request = runHistoryRead(&p.workers, p.invalidate, func() (tasksRead, error) {
 		switch tab {
 		case tasksInvestment:
-			page, err := p.checks.ListReviewAlertGroupsV2(ctx, domain.ReviewAlertFilter{Status: "pending"}, cursor, 50)
+			if taskReviewCoverageMode(filter.Status) {
+				if reader, ok := p.checks.(taskReviewCoverageReader); ok {
+					status := filter.Status
+					if status == taskReviewStatusCoverage {
+						status = taskReviewStatusAll
+					}
+					page, err := reader.ListReviewCoverageV2(ctx, domain.ReviewCoverageFilter{
+						Status: status, InstrumentType: filter.InstrumentType, Query: filter.Query,
+					}, cursor, 50)
+					return tasksRead{coverage: &page}, err
+				}
+			}
+			page, err := p.checks.ListReviewAlertGroupsV2(ctx, filter, cursor, 50)
 			if err != nil {
 				return tasksRead{}, err
 			}
@@ -239,11 +257,16 @@ func (p *tasksPage) update() {
 	select {
 	case result := <-p.request:
 		p.leave()
-		p.err, p.current, p.review, p.reviewKnown, p.statements = result.err, nil, nil, nil, nil
+		previous := p.current
+		p.err, p.current, p.review, p.reviewCoverage, p.reviewKnown, p.statements = result.err, nil, nil, nil, nil, nil
 		if p.err != nil {
+			if p.tab == tasksUpcoming {
+				p.current = previous
+			}
 			return
 		}
-		p.review, p.reviewKnown, p.statements = result.value.review, result.value.reviewKnown, result.value.statements
+		p.review, p.reviewCoverage = result.value.review, result.value.coverage
+		p.reviewKnown, p.statements = result.value.reviewKnown, result.value.statements
 		if p.tab == tasksReconciliation && p.holdingRecon != nil {
 			p.holdingRecon.directory = result.value.holdings
 		}
@@ -280,8 +303,8 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 				if p.tab == tasksReconciliation {
 					p.reconciliationList.position = p.list.Position
 				}
-				visit := tasksVisit{tab: tasksTab(i), showEligible: p.showEligible,
-					upcomingFilter: p.upcomingFilter, upcomingLimit: p.upcomingLimit,
+				visit := tasksVisit{tab: tasksTab(i), showEligible: p.showEligible, reviewFilter: p.reviewFilter,
+					reviewGeneration: p.reviewAck.generation, upcomingFilter: p.upcomingFilter, upcomingLimit: p.upcomingLimit,
 					reconciliationAccount: p.reconciliationAccount,
 					reconciliationList:    p.reconciliationList.reconciliationListVisit}
 				if visit.tab == tasksReconciliation {
@@ -294,11 +317,10 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 	}
 	if p.err != nil && p.request == nil && p.reload.Clicked(gtx) {
 		p.invalidateTaskBadges()
-		if p.tab == tasksInvestment && len(p.reviewCursors) > 0 {
-			p.enter(tasksVisit{tab: p.tab}, 0)
-		} else {
-			p.read()
+		if p.tab == tasksInvestment {
+			p.resetReviewPage()
 		}
+		p.read()
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	l := view.Language
@@ -314,39 +336,62 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 					})
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if p.err == nil {
+					if p.err == nil || p.tab == tasksUpcoming && p.current != nil {
 						return layout.Dimensions{}
 					}
 					return taskPagerButton(view, &p.reload, i18n.HistoryRetry, p.request == nil)(gtx)
 				}))
 		}),
 	}
-	if p.tab == tasksInvestment && p.reviewAck.status != i18n.NoMessage {
-		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutReviewAcknowledgement(gtx, view) }))
+	filterIndex, filterOrigin := -1, view.Origin
+	if p.tab == tasksInvestment {
+		filterIndex = len(rows)
+		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+			filterView := view
+			filterView.Origin = filterOrigin
+			return p.layoutReviewFilters(gtx, filterView)
+		}))
+		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
+				layout.Rigid(p.reviewRefreshAction(view)),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return p.layoutReviewManagement(gtx, view) }))
+		}))
+		if p.reviewControls.notice != i18n.NoMessage {
+			rows = append(rows, ui.Rigid(view.Message(l.Text(p.reviewControls.notice), view.Colors.SecondaryInk)))
+		}
+		if p.reviewAck.status != i18n.NoMessage {
+			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutReviewAcknowledgement(gtx, view) }))
+		}
 	}
+	listIndex, listOrigin := len(rows), view.Origin
 	rows = append(rows,
 		ui.Fill(func(gtx layout.Context) layout.Dimensions {
 			loading, failed := i18n.TasksLoading, i18n.TasksReadFailed
 			if p.tab != tasksUpcoming {
 				loading, failed = i18n.TasksChecksLoading, i18n.TasksChecksReadFailed
 			}
+			hasUpcoming := p.tab == tasksUpcoming && p.current != nil
 			switch {
-			case p.request != nil:
+			case p.request != nil && !hasUpcoming:
 				return view.Message(l.Text(loading), view.Colors.SecondaryInk)(gtx)
-			case p.err != nil:
+			case p.err != nil && !hasUpcoming:
 				return view.Message(l.Text(failed), view.Colors.ErrorInk)(gtx)
 			}
 			var rows []layout.Widget
 			switch p.tab {
 			case tasksInvestment:
-				if p.review != nil {
+				if p.reviewCoverage != nil {
+					rows = p.reviewCoverageRows(view)
+				} else if p.review != nil {
 					rows = p.reviewRows(view)
 				}
 			case tasksReconciliation:
 				if p.holdingRecon == nil {
 					rows = p.statementRows(view)
 				} else {
-					rows = p.holdingReconciliationRows(view)
+					listView := view
+					listView.Origin = listOrigin
+					return p.layoutReconciliationList(gtx, listView)
 				}
 			default:
 				if p.current != nil {
@@ -359,177 +404,12 @@ func (p *tasksPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 			})
 		}),
 		ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutReviewPager(gtx, view) }))
-	return ui.Column{Gap: 10}.Layout(gtx, rows...)
-}
-
-func (p *tasksPage) rows(view ui.View) []layout.Widget {
-	l := view.Language
-	data := p.current
-	window := fmt.Sprintf(l.Text(i18n.TasksWindow), historyDay(view, data.WindowStartOn), historyDay(view, data.WindowEndOn), data.Timezone)
-	var rows []layout.Widget
-	if p.checks != nil {
-		rows = append(rows, tradeTitle(view, i18n.TasksUpcomingActions))
-	}
-	rows = append(rows, view.Body(ui.TextCaption, window, view.Colors.SecondaryInk))
-	if zone, err := time.LoadLocation(data.Timezone); err == nil && !data.AsOf.IsZero() {
-		readAt := format.LocalDateTime(data.AsOf.In(zone), settings.Settings{DateFormat: view.DateFormat, TimeFormat: view.TimeFormat}, settings.Language(l))
-		rows = append(rows, view.Body(ui.TextCaption, fmt.Sprintf(l.Text(i18n.TasksReadAt), readAt), view.Colors.SecondaryInk))
-	}
-	rows = append(rows, p.upcomingFilterTabs(view))
-	rows = p.upcomingRows(view, rows, data.Items)
-	if data.Counts.Eligible > 0 {
-		label := fmt.Sprintf(l.Text(i18n.TasksEligible), data.Counts.Eligible)
-		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-			if p.eligible.Clicked(gtx) {
-				p.showEligible = !p.showEligible
-				gtx.Execute(op.InvalidateCmd{})
-			}
-			view.Focus.Watch(gtx, &p.eligible)
-			return analysisDisclosure(view, &p.eligible, label, p.showEligible)(gtx)
-		})
-		if p.showEligible {
-			for _, row := range data.Items {
-				if row.Group == "eligible" {
-					rows = append(rows, p.card(view, row))
-				}
-			}
+	return (ui.Column{Gap: 10}).LayoutWithOrigins(gtx, view.Origin, func(index int, origin image.Point) {
+		switch index {
+		case filterIndex:
+			filterOrigin = origin
+		case listIndex:
+			listOrigin = origin
 		}
-	}
-	rows = append(rows, p.upcomingDataMaintenance(view, data.Counts))
-	return rows
-}
-
-func (p *tasksPage) card(view ui.View, row domain.UpcomingAction) layout.Widget {
-	l := view.Language
-	phase := taskPhase(row)
-	tone := ui.BadgeAccent
-	switch phase {
-	case i18n.TasksOverdue, i18n.FundsDue, i18n.TasksBlocked:
-		tone = ui.BadgeWarning
-	}
-	fields := []layout.Widget{func(gtx layout.Context) layout.Dimensions {
-		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return view.Badge(gtx, tone, l.Text(phase)) })
-	}}
-	if row.AccountName != nil && *row.AccountName != "" {
-		fields = append(fields, view.Message(*row.AccountName, view.Colors.SecondaryInk))
-	}
-	if row.MaturityOn != nil {
-		fields = append(fields, productMaturity(view, row.MaturityOn))
-	}
-	if row.EligibilityOn != nil && row.MaturityOn == nil {
-		eligibility := fmt.Sprintf(l.Text(i18n.TasksEligibilityOn), historyDay(view, *row.EligibilityOn))
-		fields = append(fields, view.Message(eligibility, view.Colors.SecondaryInk))
-	}
-	receipt := l.Text(i18n.OverviewNoValue)
-	if row.EstimatedReceiptOn != nil {
-		receipt = historyDay(view, *row.EstimatedReceiptOn)
-	}
-	if row.Kind == "product_schedule" || row.EstimatedReceiptOn != nil {
-		fields = append(fields, view.Message(fmt.Sprintf(l.Text(i18n.ProductReceiptDate), receipt), view.Colors.SecondaryInk))
-	}
-	if row.RequestedReserve != nil {
-		fields = append(fields, fundsAmount(view, i18n.FundsRequested, row.RequestedReserve))
-	}
-	amountLabel := upcomingAmountLabel(row.AmountRole)
-	if row.AmountRole == "estimated_net_proceeds" && row.Amount != nil && row.AmountStatus == "partial" {
-		amountLabel = i18n.TasksPartialEstimate
-	}
-	fields = append(fields, fundsAmount(view, amountLabel, row.Amount))
-	if slices.Contains(row.Assumptions, string(domain.AssumptionWeekdaysNoHolidays)) {
-		fields = append(fields, view.Message(l.Text(i18n.TasksWeekdays), view.Colors.SecondaryInk))
-	}
-	var labels []i18n.MessageID
-	for _, reason := range row.ReasonCodes {
-		label := taskReason(reason)
-		if !slices.Contains(labels, label) {
-			labels = append(labels, label)
-			fields = append(fields, view.Message(l.Text(label), view.Colors.SecondaryInk))
-		}
-	}
-	if id := taskProductID(row); id != "" && p.openProduct != nil {
-		buttons := p.links[row.ID]
-		if buttons == nil {
-			buttons = new(taskLinks)
-			p.links[row.ID] = buttons
-		}
-		fields = append(fields, productLink(view, id, row.DisplayName, &buttons.product, p.openProduct))
-		if taskReceiptDue(row) && p.verify != nil {
-			fields = append(fields, func(gtx layout.Context) layout.Dimensions {
-				if buttons.receipt.Clicked(gtx) {
-					p.verify(id, row.DisplayName, &buttons.receipt)
-					gtx.Execute(op.InvalidateCmd{})
-				}
-				view.Focus.Watch(gtx, &buttons.receipt)
-				return layout.W.Layout(gtx, view.Button(&buttons.receipt, fmt.Sprintf(l.Text(i18n.TasksVerify), row.DisplayName)))
-			})
-		}
-	}
-	return fundsCard(view, row.DisplayName, append(fields, p.upcomingLinks.layoutLinks(view, row)...)...)
-}
-
-func taskProductID(row domain.UpcomingAction) domain.ProductContractID {
-	target := row.PrimaryTarget
-	if target.Kind != "product" || target.ProductID == nil || row.ProductID == nil || *target.ProductID != *row.ProductID {
-		return ""
-	}
-	id, err := domain.ParseProductContractID(target.ProductID.String())
-	if err != nil {
-		return ""
-	}
-	return id
-}
-
-func taskPhase(row domain.UpcomingAction) i18n.MessageID {
-	switch row.Kind {
-	case "reservation_shortfall":
-		return i18n.OverviewUpcomingShortfall
-	case "reservation_unresolved":
-		return i18n.OverviewUpcomingUnresolved
-	}
-	switch row.Phase {
-	case "receipt_due":
-		if row.DaysFromToday != nil && *row.DaysFromToday < 0 {
-			return i18n.TasksOverdue
-		}
-		return i18n.FundsDue
-	case "blocked":
-		return i18n.TasksBlocked
-	case "today":
-		if row.AnchorKind == "eligibility" {
-			return i18n.TasksAccessToday
-		}
-		return i18n.TasksMaturesToday
-	case "upcoming":
-		if row.AnchorKind == "eligibility" {
-			return i18n.TasksAccessUpcoming
-		}
-		return i18n.TasksUpcoming
-	case "eligible":
-		return i18n.TasksAccessEligible
-	case "awaiting_receipt", "scheduled_receipt":
-		return i18n.TasksAwaiting
-	default:
-		return i18n.OverviewNoValue
-	}
-}
-
-func taskReason(reason string) i18n.MessageID {
-	switch reason {
-	case "missing_policy", "unknown_access":
-		return i18n.FundsMissingRules
-	case "unknown_receipt_timing":
-		return i18n.FundsMissingTiming
-	case "unknown_amount":
-		return i18n.FundsMissingAmount
-	case "unknown_fee":
-		return i18n.FundsMissingFee
-	case "missing_fx":
-		return i18n.FundsMissingBaseFX
-	case "currency_mismatch":
-		return i18n.FundsReservationCurrency
-	case "source_missing", "source_archived", "source_zero_quantity", "source_liability":
-		return i18n.FundsUnresolvedReason
-	default:
-		return i18n.FundsUnknownRoute
-	}
+	}, rows...)
 }

@@ -139,7 +139,7 @@ type holdingReconReview struct {
 }
 
 func (c *holdingReconciliation) active() bool {
-	return c != nil && (c.id != "" || c.draft != nil)
+	return c != nil && (c.id != "" || c.draft != nil && c.draft.action != statement.Start)
 }
 
 func (c *holdingReconciliation) unresolved() bool {
@@ -439,7 +439,7 @@ func (p *tasksPage) pollHoldingReconciliation() {
 				d.startSheet = newReconciliationStartSheet()
 			}
 		case d.action == statement.Start && reconciliationStartAccountsChanged(result.err):
-			d.problem = i18n.ReconciliationScopeRefresh
+			d.problem, c.restore = i18n.ReconciliationScopeRefresh, d.entry
 			p.read()
 		case holdingReconStale(result.err) && c.id != "":
 			d.problem = i18n.HoldingReconChanged
@@ -522,6 +522,7 @@ func (p *tasksPage) pollHoldingReconciliation() {
 			if c.id != "" {
 				p.readHoldingReconciliation()
 			} else if d.action == statement.Start {
+				d.initialFocus, c.restore = false, d.entry
 				p.read()
 			}
 		} else {

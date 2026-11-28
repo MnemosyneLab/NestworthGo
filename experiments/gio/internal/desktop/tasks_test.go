@@ -196,7 +196,7 @@ func TestTermDepositTasksMatchWailsAndRouteByProduct(t *testing.T) {
 	click("Tasks & checks")
 	label("Could not load upcoming actions.")
 	click("Retry")
-	label("Upcoming window · 2026-11-22 to 2026-12-22 (Asia/Singapore)")
+	label("Today and the next 30 days · 2026-11-22 · Asia/Singapore")
 	check(tasks.current)
 
 	const due = "Verify receipt · Due Deposit"
@@ -217,11 +217,10 @@ func TestTermDepositTasksMatchWailsAndRouteByProduct(t *testing.T) {
 	}
 	label("Estimated net proceeds · 606.25 USD")
 	click("Back")
-	const blocked = "Open product · Incomplete Deposit"
+	const blocked = "View terms · Incomplete Deposit"
 	scrollProductControl(t, h, blocked)
-	label("Receipt schedule incomplete")
-	label("Estimated receipt date · Unavailable")
-	label("Access or receipt timing is unknown.")
+	label("Past maturity. Complete the terms to assess receipt.")
+	label("Receipt timing is unknown. Verify the terms before assessing whether receipt is due.")
 	click(blocked)
 	label("Term deposit · Needs information")
 	if product.id != fixture.ids["Incomplete Deposit"] || product.receipt != nil {
@@ -229,7 +228,7 @@ func TestTermDepositTasksMatchWailsAndRouteByProduct(t *testing.T) {
 	}
 	click("Back")
 	// Use the scheduled card's stable ID, then restore the long list's scroll and focus.
-	const scheduled = "Open product · Boundary Deposit"
+	const scheduled = "View terms · Boundary Deposit"
 	scrollProductControl(t, h, scheduled)
 	click(scheduled)
 	label("Maturity date · 2026-12-22")

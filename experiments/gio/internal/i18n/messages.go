@@ -2141,6 +2141,49 @@ const (
 	ProductValueAfter
 	ProductReceiptReleases
 	ProductFeeFact
+	TasksUpcomingSummary
+	TasksUpcomingWindow
+	TasksUpcomingReadAt
+	TasksUpcomingReadUnavailable
+	TasksUpcomingPartial
+	TasksUpcomingRefresh
+	TasksUpcomingStale
+	TasksUpcomingAll
+	TasksUpcomingReceiptFilter
+	TasksUpcomingReserveFilter
+	TasksUpcomingScheduleFilter
+	TasksUpcomingDueToday
+	TasksUpcomingOverdue
+	TasksUpcomingOverdueOne
+	TasksUpcomingVerifyReceipt
+	TasksUpcomingReserveAmount
+	TasksUpcomingBlockedOverdue
+	TasksUpcomingSortInDays
+	TasksUpcomingReceiptDate
+	TasksUpcomingFixedSchedule
+	TasksUpcomingEligibleRequest
+	TasksUpcomingRequestToday
+	TasksUpcomingTimingUnknown
+	TasksUpcomingReceiptUnconfirmed
+	TasksUpcomingReference
+	TasksUpcomingReserveShortfall
+	TasksUpcomingReserveUnresolved
+	TasksUpcomingReserveTotal
+	TasksUpcomingReserveLabels
+	TasksUpcomingUnknownAmount
+	TasksUpcomingUnknownRole
+	TasksUpcomingOpenTerms
+	TasksUpcomingEligibleSection
+	TasksUpcomingNormalOnly
+	TasksUpcomingUnsupported
+	TasksUpcomingMissingPolicy
+	TasksUpcomingUnknownTiming
+	TasksUpcomingDueSuppressed
+	TasksUpcomingMissingFX
+	TasksUpcomingMaturesOn
+	TasksUpcomingEligibleOn
+	TasksUpcomingAwaitingOn
+	TasksUpcomingScheduledOn
 	TasksUpcomingActions
 	TasksAllActions
 	TasksReceiptsDue
@@ -2367,6 +2410,14 @@ const (
 	ReconciliationStartCounts
 	ReconciliationRetryStart
 	ReconciliationSessions
+	ReconciliationSelectAccounts
+	ReconciliationContinue
+	ReconciliationLocalOnly
+	ReconciliationReadOnly
+	ReconciliationOpeningNote
+	ReconciliationNoActiveAccounts
+	ReconciliationUnfinishedAccounts
+	ReconciliationVerifiedAccounts
 	ReconciliationHistoryTitle
 	ReconciliationAllSessions
 	ReconciliationFilterInProgress
@@ -2442,6 +2493,36 @@ const (
 	HoldingReconAcquisitionCostInvalid
 	TasksChecksLoading
 	TasksChecksReadFailed
+	TasksReviewStatusFilter
+	TasksReviewUnignored
+	TasksReviewAll
+	TasksReviewNeedsAttention
+	TasksReviewRead
+	TasksReviewIgnored
+	TasksReviewTriggeredStatus
+	TasksReviewConfirming
+	TasksReviewMissingData
+	TasksReviewPaused
+	TasksReviewCoverage
+	TasksReviewUncomputed
+	TasksReviewHealthy
+	TasksReviewAllTypes
+	TasksReviewSearch
+	TasksReviewSearchHint
+	TasksReviewRefresh
+	TasksReviewRefreshing
+	TasksReviewRefreshed
+	TasksReviewRefreshFailed
+	TasksReviewCoverageWindow
+	TasksReviewNoCoverage
+	TasksReviewNoMatches
+	TasksReviewUncomputedHelp
+	TasksReviewPriceMissing
+	TasksReviewFXMissing
+	TasksReviewCostMissing
+	TasksReviewSummary
+	TasksReviewHandling
+	TasksReviewSuppressedUntil
 	TasksReviewPublished
 	TasksReviewStale
 	TasksReviewRepair
@@ -2449,6 +2530,46 @@ const (
 	TasksReviewEmpty
 	TasksReviewTriggered
 	TasksReviewWindow
+	TasksReviewManageRules
+	TasksReviewManageIgnored
+	TasksReviewManageHistory
+	TasksReviewManageBack
+	TasksReviewManageEmpty
+	TasksReviewManageChanged
+	TasksReviewManageUnverified
+	TasksReviewManageSaved
+	TasksReviewManageVersion
+	TasksReviewManageEnabled
+	TasksReviewManageDisabled
+	TasksReviewManageEnable
+	TasksReviewManagePause
+	TasksReviewManageAllCurrent
+	TasksReviewManageUnnamedInstrument
+	TasksReviewManageSingle
+	TasksReviewManageConsecutive
+	TasksReviewManageCount
+	TasksReviewManageAnd
+	TasksReviewManageOr
+	TasksReviewManagePermanent
+	TasksReviewManageUntil
+	TasksReviewManageExpired
+	TasksReviewManageResume
+	TasksReviewManageOpenEpisode
+	TasksReviewManageAckEpisode
+	TasksReviewManageAcknowledgedAt
+	TasksReviewManageResolvedAt
+	TasksReviewManageResolved
+	TasksReviewManageRecovered
+	TasksReviewManagePositionClosed
+	TasksReviewManageRuleArchived
+	TasksReviewManageRuleReplaced
+	TasksReviewManageEvidenceCorrected
+	TasksReviewManageEvents
+	TasksReviewManageEventOpened
+	TasksReviewManageRuleScope
+	TasksReviewManageConvertOnDay
+	TasksReviewManageUnknownExpiry
+	TasksReviewManageRemoveExpired
 	TasksReviewPriorityHighest
 	TasksReviewPriorityHigh
 	TasksReviewPriorityNormal

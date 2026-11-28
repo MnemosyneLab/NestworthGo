@@ -104,23 +104,21 @@ func TestTasksHoldingReconciliationCostCorrection(t *testing.T) {
 	click("Reconciliation")
 	sessions(app, 0)
 	start := &linkedProductHarness{previewHarness: h, c: c, tasks: tasks}
-	click("Start reconciliation")
-	h.focused(&c.draft.selection.ownerPick.Trigger)
-	start.activate(t, "Review")
-	start.activate(t, "Cancel")
-	h.focused(&c.draft.preview)
-	sessions(app, 0)
+	assertPageLabel(t, &h.router, "Select accounts to check")
+	start.activate(t, "Start reconciliation")
 	start.activate(t, "Cancel")
 	h.focused(&c.start)
 	sessions(app, 0)
 
-	click("Start reconciliation")
-	start.activate(t, "Review")
+	start.activate(t, "Start reconciliation")
 	if findPageLabel(&h.router, "Harbor Brokerage") == nil {
 		t.Fatal("start review omitted the selected account")
 	}
 	h.focused(&c.draft.startSheet.close)
-	start.activate(t, "Start reconciliation")
+	h.router.Source().Execute(key.FocusCmd{Tag: &c.draft.confirm})
+	h.frame()
+	h.press(key.NameReturn)
+	settle()
 	sessions(app, 1)
 	id := c.id
 	a, item := holdingItem(c.session, ids.holding)
@@ -391,4 +389,113 @@ func TestTasksHoldingReconciliationQuantityTargetsMatchWails(t *testing.T) {
 	}
 	linked(reopened, session.ID, 4)
 	assertNativeTradeCash(t, reopened, ids.account, map[domain.CurrencyCode]string{"USD": "156"})
+}
+
+func TestTasksReconciliationStatusReviewsKeepFinancialRecords(t *testing.T) {
+	ctx := t.Context()
+	app, storage, paths, ids := openExistingBuyFixture(t)
+	ref, _, _, refIDs := openExistingBuyFixture(t)
+	testfixture.SetClock(app, linkedContractClock)
+	testfixture.SetClock(ref, linkedContractClock)
+	api, wails := reconciliation.NewService(app), reconciliation.NewService(ref)
+	session := startTestHoldingReconciliation(t, api, ids.account)
+	want := startTestHoldingReconciliation(t, wails, refIDs.account)
+	originalLedger, err := app.ListActivities(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := &holdingReconciliation{service: api, ledger: app, clock: linkedContractClock}
+	tasks := newTasksPage(ctx, app, func() {})
+	tasks.checks, tasks.holdingRecon = app, c
+	h := &linkedProductHarness{
+		previewHarness: newShellHarnessWithPages(t, ledgerPages{tasks: tasks, version: app.MobileDataVersion}),
+		c:              c, tasks: tasks,
+	}
+	h.size = image.Pt(900, 660)
+	h.shell.prefs.saved.Language = settings.LanguageEnglish
+	t.Cleanup(tasks.workers.Wait)
+	h.settle()
+	h.activate(t, "Tasks & checks")
+	h.activate(t, "Reconciliation")
+	h.activate(t, "Open holdings reconciliation · Harbor Brokerage")
+	assertPageLabel(t, &h.router, "Accounts to review (1)")
+	assertPageLabel(t, &h.router, "Verified accounts (0)")
+	assertPageLabel(t, &h.router, "Pending 3 · Unresolved 0 · Confirmed 0 · Skipped 0")
+
+	assertState := func(status string) {
+		t.Helper()
+		actual, err := api.Get(ctx, session.ID)
+		if err != nil || actual.Status != status || actual.Revision != want.Revision ||
+			actual.Partial != want.Partial || actual.ClosingNote != want.ClosingNote || actual.Counts != want.Counts {
+			t.Fatalf("session disagrees with the Wails adapter: got %+v / %v, want %+v", actual, err, want)
+		}
+	}
+	apply := func(action string, note string, partial bool) {
+		t.Helper()
+		h.focused(&c.draft.confirm)
+		h.press(key.NameReturn)
+		h.settle()
+		want = commitStatementAction(t, wails, application.ReconciliationAction{
+			Action: action, SessionID: want.ID, ExpectedRevision: want.Revision, Note: note, AllowPartial: partial,
+		})
+		assertState(want.Status)
+		h.focused(&c.back)
+	}
+
+	h.activate(t, "Pause reconciliation")
+	if c.draft.review == nil || c.draft.review.session.Status != "paused" {
+		t.Fatal("Pause did not directly preview the next status")
+	}
+	assertState("in_progress")
+	h.activate(t, "Cancel")
+	h.focused(&c.pause)
+	assertState("in_progress")
+	h.activate(t, "Pause reconciliation")
+	apply("pause", "", false)
+	h.activate(t, "Resume reconciliation")
+	if c.draft.review == nil || c.draft.review.session.Status != "in_progress" {
+		t.Fatal("Resume did not directly preview the next status")
+	}
+	assertState("paused")
+	apply("resume", "", false)
+
+	h.activate(t, "Confirm account")
+	d := c.draft
+	d.check.scopeReviewed.Value = true
+	d.check.day, d.check.daySet = "2026-11-22", true
+	h.settle()
+	h.activate(t, "Review")
+	h.focused(&d.confirm)
+	h.press(key.NameReturn)
+	h.settle()
+	want = commitStatementAction(t, wails, application.ReconciliationAction{
+		Action: "check_account", SessionID: want.ID, ExpectedRevision: want.Revision,
+		AccountID: want.Accounts[0].AccountID, FinancialRevision: want.Accounts[0].FinancialRevision,
+		Outcome: "confirmed", ScopeReviewed: true, Source: domain.ReconciliationSource{AsOfDate: "2026-11-22"},
+	})
+	assertState("in_progress")
+	assertPageLabel(t, &h.router, "Accounts to review (0)")
+	assertPageLabel(t, &h.router, "Verified accounts (1)")
+	assertPageLabel(t, &h.router, "Pending 0 · Unresolved 0 · Confirmed 3 · Skipped 0")
+
+	h.activate(t, "Finish reconciliation")
+	note := "Synthetic statement verified."
+	c.draft.note.Editor.SetText(note)
+	h.activate(t, "Review")
+	assertState("in_progress")
+	apply("finish", note, false)
+	assertPageLabel(t, &h.router, "Completed records are read-only. Start a new session for another check.")
+	if err := storage.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, _ := reopenBaselineProfile(t, paths)
+	persisted, err := reconciliation.NewService(reopened).Get(ctx, session.ID)
+	if err != nil || persisted.Status != "completed" || persisted.Revision != want.Revision || persisted.ClosingNote != note {
+		t.Fatalf("completed session did not survive reopen: %+v / %v", persisted, err)
+	}
+	after, err := reopened.ListActivities(ctx, 100)
+	if err != nil || !reflect.DeepEqual(after, originalLedger) {
+		t.Fatalf("session actions changed the financial journal: %v", err)
+	}
 }
