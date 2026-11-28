@@ -7,6 +7,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/history"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
@@ -36,6 +37,7 @@ func (p *returnAnalysisPage) openContribution(rowKey, name string, trigger event
 		group: result.contribution.GroupBy, metric: result.contribution.ReturnType,
 		key: rowKey, name: name, trigger: trigger,
 	}
+	p.item.modal = true
 	p.output.selectedKey = rowKey
 	p.readContribution()
 }
@@ -77,7 +79,7 @@ func (p *returnAnalysisPage) layoutContributionSheet(gtx layout.Context, view ui
 		gtx.Execute(key.FocusCmd{Tag: &sheet.close})
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	var footer layout.Widget
+	var action layout.Widget
 	if p.openHistory != nil && sheet.value != nil && sheet.request == nil && sheet.err == nil {
 		if filters, ok := contributionHistoryFilters(sheet.value.HistoryHint); ok {
 			if sheet.action.Clicked(gtx) {
@@ -86,29 +88,43 @@ func (p *returnAnalysisPage) layoutContributionSheet(gtx layout.Context, view ui
 				gtx.Execute(op.InvalidateCmd{})
 				return
 			}
-			footer = contributionLedgerFooter(view, sheet, filters)
+			action = contributionLedgerAction(view, sheet, filters)
 		}
 	}
 	sheet.layoutPanel(gtx, view, sheet.name, func(gtx layout.Context, view ui.View) layout.Dimensions {
-		return p.contributionDetails(gtx, view, sheet)
-	}, footer, true)
+		if action == nil {
+			return p.contributionDetails(gtx, view, sheet)
+		}
+		// Let short evidence end at its natural height and reserve space for
+		// the Ledger action when the evidence needs to scroll.
+		gtx.Constraints.Min.Y = 0
+		return (layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space12)}).Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.Y = 0
+				return p.contributionDetails(gtx, view, sheet)
+			}),
+			layout.Rigid(action),
+		)
+	}, nil, true)
 }
 
-func contributionLedgerFooter(view ui.View, sheet *contributionSheet, filters history.Filters) layout.Widget {
+func contributionLedgerAction(view ui.View, sheet *contributionSheet, filters history.Filters) layout.Widget {
 	l := view.Language
 	var rows []ui.ColumnChild
 	if sheet.query.Filters.Currency != nil || sheet.query.Filters.AssetClass != "" ||
 		sheet.group == application.ContributionGroupCurrency || sheet.group == application.ContributionGroupAssetClass {
-		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.ContributionHistoryWider), view.Colors.SecondaryInk)))
+		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.ContributionHistoryWider), view.Colors.WarningInk)))
 	}
 	if sheet.query.Filters.MemberID != nil {
-		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.ContributionHistoryMember), view.Colors.SecondaryInk)))
+		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.ContributionHistoryMember), view.Colors.WarningInk)))
 	}
 	if filters.Account == "" && filters.Instrument == "" && len(sheet.value.ByAccount) > 1 {
-		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.ContributionHistoryFullRange), view.Colors.SecondaryInk)))
+		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.ContributionHistoryFullRange), view.Colors.SecondaryInk)))
 	}
-	rows = append(rows, ui.Rigid(view.Button(&sheet.action, l.Text(i18n.ContributionOpenHistory))))
-	return func(gtx layout.Context) layout.Dimensions { return (ui.Column{Gap: ui.Space8}).Layout(gtx, rows...) }
+	rows = append(rows, ui.Rigid(view.ButtonOf(&sheet.action, ui.ButtonSpec{
+		Variant: ui.ButtonOutline, Title: l.Text(i18n.ContributionOpenHistory), Fill: true,
+	})))
+	return func(gtx layout.Context) layout.Dimensions { return (ui.Column{Gap: ui.Space4}).Layout(gtx, rows...) }
 }
 
 func contributionHistoryFilters(hint application.ContributionHistoryHint) (history.Filters, bool) {
@@ -159,48 +175,75 @@ func (p *returnAnalysisPage) contributionDetails(gtx layout.Context, view ui.Vie
 		return view.Message(l.Text(i18n.ReturnNoData), view.Colors.SecondaryInk)(gtx)
 	}
 	value := sheet.value
-	rows := []layout.Widget{view.Message(l.Text(i18n.ReturnContribution)+" · "+returnSignedMoney(view, value.Amount), view.Colors.Ink)}
+	figures := []ui.ColumnChild{
+		ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.ReturnContribution), view.Colors.SecondaryInk)),
+		ui.Rigid(summaryFigure(view, ui.TextMetricLG, returnSignedMoney(view, value.Amount), view.Colors.Ink)),
+	}
 	if sheet.metric == application.ContributionTotalReturn || (sheet.metric == application.ContributionUnrealized && value.Rate != nil) {
-		rows = append(rows, view.Message(l.Text(i18n.ReturnRate)+" · "+returnRate(view, value.Rate), view.Colors.Ink))
+		figures = append(figures, ui.Rigid(view.Body(ui.TextLabel, returnRate(view, value.Rate), view.Colors.SecondaryInk)))
 		if value.Coverage.TotalDays > 0 {
-			rows = append(rows, view.Message(returnCoverage(l, value.Coverage, application.ReturnDayCoverage{}), view.Colors.SecondaryInk))
+			figures = append(figures, ui.Rigid(view.Body(ui.TextCaption, returnCoverage(l, value.Coverage, application.ReturnDayCoverage{}), view.Colors.SecondaryInk)))
 		}
 	}
+	rows := []layout.Widget{func(gtx layout.Context) layout.Dimensions {
+		return (ui.Column{Gap: ui.Space2}).Layout(gtx, figures...)
+	}}
 	if value.ValuationForced != nil {
-		rows = append(rows, view.Message(l.Text(i18n.AnalysisBaseFallback), view.Colors.WarningInk))
+		rows = append(rows, view.Message(l.Text(i18n.ReturnBaseFallback), view.Colors.WarningInk))
 	}
 	if value.Status == domain.CompletenessPartial || value.Status == domain.CompletenessUnavailable {
-		rows = append(rows, view.Message(l.Text(contributionAvailabilityCopy(value.AnalysisAvailability)), view.Colors.WarningInk))
+		note := view.Message(l.Text(contributionAvailabilityCopy(value.AnalysisAvailability)), view.Colors.WarningInk)
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			return view.Panel(gtx, ui.Mix(view.Colors.Divider, view.Colors.Warning, 0.4), func(gtx layout.Context) layout.Dimensions {
+				return layout.UniformInset(ui.Space8).Layout(gtx, note)
+			})
+		})
 	}
 	rows = append(rows, view.Body(ui.TextCaption, l.Text(i18n.RankingIndependent), view.Colors.SecondaryInk))
 	if len(value.Components) > 0 {
-		rows = append(rows, view.Body(ui.TextLabel, l.Text(i18n.ReturnComposition), view.Colors.Ink))
-		for _, part := range value.Components {
-			name := p.refs.names[part.InstrumentID]
-			if name == "" {
-				name = returnComponentLabel(l, domain.ReturnComponent(part.Key))
+		rows = append(rows, contributionBreakdown(view, i18n.ReturnComposition, value.Components, func(part application.ContributionComponent) string {
+			if part.InstrumentID != "" {
+				return p.contributionName(l, application.ContributionGroupInstrument, application.ContributionRow{Key: part.InstrumentID})
 			}
-			amount := returnSignedMoney(view, part.Amount)
-			rows = append(rows, labeledRow(view, name+" · "+amount, name, amount, view.Colors.Ink))
-		}
+			return returnComponentLabel(l, domain.ReturnComponent(part.Key))
+		}))
 	}
 	if len(value.ByAccount) > 0 {
-		rows = append(rows, view.Body(ui.TextLabel, l.Text(i18n.RankingByAccount), view.Colors.Ink))
-		for _, part := range value.ByAccount {
-			name := p.refs.names[part.AccountID]
-			if name == "" {
-				name = l.Text(i18n.AccountReferenceUnavailable)
+		rows = append(rows, contributionBreakdown(view, i18n.RankingByAccount, value.ByAccount, func(part application.ContributionComponent) string {
+			if name := p.refs.names[part.AccountID]; name != "" {
+				return name
 			}
-			amount := returnSignedMoney(view, part.Amount)
-			rows = append(rows, labeledRow(view, name+" · "+amount, name, amount, view.Colors.Ink))
-		}
+			return l.Text(i18n.AccountReferenceUnavailable)
+		}))
 	}
 	if _, valid := contributionHistoryFilters(value.HistoryHint); !valid {
 		rows = append(rows, view.Message(l.Text(i18n.ContributionHistoryUnavailable), view.Colors.SecondaryInk))
 	}
-	return analysisResultList(gtx, view, &sheet.list, l.Text(i18n.ReturnContribution), len(rows), func(gtx layout.Context, index int) layout.Dimensions {
-		return rows[index](gtx)
+	const compactSheetBodyHeight = 440
+	gap := ui.Space12
+	if gtx.Constraints.Max.Y < gtx.Dp(compactSheetBodyHeight) {
+		gap = ui.Space4
+	}
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	return keyboardList(gtx, view, &sheet.list, l.Text(i18n.ReturnContribution), len(rows), func(gtx layout.Context, index int) layout.Dimensions {
+		inset := layout.Inset{Right: ui.Space8}
+		if index > 0 {
+			inset.Top = gap
+		}
+		return inset.Layout(gtx, rows[index])
 	})
+}
+
+func contributionBreakdown(view ui.View, heading i18n.MessageID, parts []application.ContributionComponent, label func(application.ContributionComponent) string) layout.Widget {
+	rows := make([]ui.ColumnChild, 0, len(parts)+1)
+	rows = append(rows, ui.Rigid(view.Body(ui.TextLabel, view.Language.Text(heading), view.Colors.Ink)))
+	for _, part := range parts {
+		name, amount := label(part), returnSignedMoney(view, part.Amount)
+		rows = append(rows, ui.Rigid(labeledRow(view, name+" · "+amount, name, amount, view.Colors.Ink)))
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		return (ui.Column{Gap: ui.Space4}).Layout(gtx, rows...)
+	}
 }
 
 func contributionAvailabilityCopy(value application.AnalysisAvailability) i18n.MessageID {

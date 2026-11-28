@@ -33,17 +33,20 @@ func TestContributionChartKeepsRankedSignsAndExactText(t *testing.T) {
 	var p returnAnalysisPage
 	spec := p.contributionBars(view, data, rankedContributionRows(data.Rows, contributionLargest, 10))
 	rows := spec.Rows()
-	if !spec.Symmetric || len(spec.Validate()) != 0 || len(rows) != 3 {
+	if !spec.Symmetric || !spec.CompactLabels || !spec.ColorValues || len(spec.Validate()) != 0 || len(rows) != 3 {
 		t.Fatalf("ranking chart has an unexpected scale or set of bars: %+v", spec)
 	}
 	for index, want := range []struct {
 		id     charts.ID
 		amount string
 		value  float64
+		tone   charts.Tone
 	}{
-		{"gain", "+US$5.25", 5.25}, {"loss", "-US$2.50", -2.5}, {"zero", "US$0.00", 0},
+		{"gain", "+US$5.25", 5.25, charts.ToneGain},
+		{"loss", "-US$2.50", -2.5, charts.ToneLoss},
+		{"zero", "US$0.00", 0, charts.ToneNeutral},
 	} {
-		if got := rows[index]; got.ID != want.id || got.Value != want.amount || got.Missing || spec.Bars[index].Value != charts.Num(want.value) {
+		if got := rows[index]; got.ID != want.id || got.Value != want.amount || got.Missing || spec.Bars[index].Value != charts.Num(want.value) || spec.Bars[index].Tone != want.tone {
 			t.Fatalf("bar %d lost its ranked amount: %+v", index, got)
 		}
 	}

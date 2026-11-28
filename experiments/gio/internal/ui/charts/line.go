@@ -68,6 +68,13 @@ type LineSpec struct {
 	IncludeZero bool
 	// Area fills under each line; use it for a single series.
 	Area bool
+	// AreaOpacity opts in to a uniform fill under each connected segment. Zero
+	// keeps the default gradient when Area is enabled.
+	AreaOpacity float64
+	// MarkerThreshold hides ordinary point markers at or above this number of
+	// observations. Isolated, provisional, and interactive markers remain.
+	// Zero keeps the default spacing-based marker policy.
+	MarkerThreshold int
 	// FormatTime writes the date in the readout and tooltip, in full.
 	FormatTime func(time.Time) string
 	// FormatTick labels the time axis. Give it a compact form such as month and
@@ -219,7 +226,8 @@ type lineSeriesPlan struct {
 	// have no line.
 	isolated []int
 	// last is the index of the final point that has a value, or -1.
-	last int
+	last               int
+	hideRegularMarkers bool
 }
 
 // linePlan is a line chart's geometry for one plot rectangle.
@@ -252,7 +260,10 @@ func (s LineSpec) plan(d lineDomain, plot image.Rectangle, maxXTicks, missingMar
 	p.zeroInside = lo < 0 && hi > 0
 
 	for i, series := range s.Series {
-		sp := lineSeriesPlan{id: series.ID, ink: series.Color, marker: markerShape(i) % markerShapes, last: -1}
+		sp := lineSeriesPlan{
+			id: series.ID, ink: series.Color, marker: markerShape(i) % markerShapes, last: -1,
+			hideRegularMarkers: s.MarkerThreshold > 0 && len(series.Points) >= s.MarkerThreshold,
+		}
 		if sp.ink == (color.NRGBA{}) {
 			sp.ink = colors.ChartInk(i)
 		}
@@ -313,6 +324,33 @@ func (sp *lineSeriesPlan) addChain(chain []int) {
 		current.points = append(current.points, at)
 	}
 	sp.chains = append(sp.chains, all)
+}
+
+func (s lineSeriesPlan) restingMarkers(showAll bool, mark func(int)) {
+	if s.hideRegularMarkers {
+		for i, pt := range s.points {
+			if pt.provisional {
+				mark(i)
+			}
+		}
+		for _, i := range s.isolated {
+			if !s.points[i].provisional {
+				mark(i)
+			}
+		}
+		return
+	}
+	if showAll {
+		for i := range s.points {
+			mark(i)
+		}
+	}
+	for _, i := range s.isolated {
+		mark(i)
+	}
+	if s.last >= 0 {
+		mark(s.last)
+	}
 }
 
 func (p linePlan) lookup(sel Selection) (seriesIndex, pointIndex int, ok bool) {
@@ -729,6 +767,10 @@ func (c *LineChart) drawSeries(gtx layout.Context, view ui.View, spec LineSpec, 
 			for _, chain := range s.chains {
 				poly := append([]f32.Point{{X: chain[0].X, Y: baseline}}, chain...)
 				poly = append(poly, f32.Pt(chain[len(chain)-1].X, baseline))
+				if spec.AreaOpacity > 0 {
+					fillPolygon(gtx, poly, ui.WithAlpha(ink, spec.AreaOpacity))
+					continue
+				}
 				// The fill fades toward the baseline from the line's far edge,
 				// on whichever side of the baseline the chain lies.
 				far := baseline
@@ -778,17 +820,7 @@ func (c *LineChart) drawSeries(gtx layout.Context, view ui.View, spec LineSpec, 
 				drawMarker(gtx, s.marker, pt.at, markerRadius*0.5, colors.Surface)
 			}
 		}
-		if showAll {
-			for i := range s.points {
-				mark(i)
-			}
-		}
-		for _, i := range s.isolated {
-			mark(i)
-		}
-		if s.last >= 0 {
-			mark(s.last)
-		}
+		s.restingMarkers(showAll, mark)
 	}
 	// Active and selected points sit above the series. The active point draws a
 	// guide to the axis; the selected point carries an ink ring and a firmer

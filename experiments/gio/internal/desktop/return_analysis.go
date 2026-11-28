@@ -166,7 +166,18 @@ func (p *returnAnalysisPage) readRefs() {
 	ctx, cancel := context.WithCancel(p.ctx)
 	p.cancel, p.err = cancel, nil
 	p.refsRead = runHistoryRead(&p.workers, p.invalidate, func() (analysisContext, error) {
-		return readAnalysisContext(ctx, p.reader)
+		refs, err := readAnalysisContext(ctx, p.reader)
+		if err != nil || refs.origin == nil {
+			return refs, err
+		}
+		if source, ok := p.reader.(interface {
+			Household(context.Context) (domain.Household, error)
+		}); ok {
+			if household, err := source.Household(ctx); err == nil {
+				refs.baseCurrency = household.BaseCurrency
+			}
+		}
+		return refs, nil
 	})
 }
 

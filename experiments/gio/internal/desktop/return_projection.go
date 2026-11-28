@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"image"
-	"strings"
 
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -99,15 +98,8 @@ func (p *returnAnalysisPage) layoutProjection(gtx layout.Context, view ui.View) 
 			status = i18n.ReturnNoClosedDays
 		}
 		var rows []ui.ColumnChild
-		if p.tab == returnTrendTab {
-			hint := i18n.ReturnTrendModeHint
-			if p.output.trendDisplay() == application.ReturnTrendLinkedRate {
-				hint = i18n.ReturnDailyRateHint
-			}
-			rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(hint), view.Colors.SecondaryInk)))
-		} else {
-			rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.RankingIndependent), view.Colors.SecondaryInk)))
-		}
+		contributionIndex := -1
+		contributionOrigin := view.Origin
 		if status != i18n.NoMessage {
 			ink := view.Colors.SecondaryInk
 			if status == i18n.ReturnFailed {
@@ -125,61 +117,83 @@ func (p *returnAnalysisPage) layoutProjection(gtx layout.Context, view ui.View) 
 			if p.current.trend != nil {
 				rows = append(rows, p.trendRows(gtx, view, *p.current.trend, p.current.summaryFrom, p.current.summaryTo)...)
 			}
-			if p.current.contribution != nil {
-				rows = append(rows, p.contributionRows(view, *p.current.contribution)...)
+			if data := p.current.contribution; data != nil {
+				if data.Available {
+					contributionIndex = len(rows)
+					rows = append(rows, ui.Fill(func(gtx layout.Context) layout.Dimensions {
+						view.Origin = contributionOrigin
+						return p.layoutContribution(gtx, view, *data)
+					}))
+				} else {
+					rows = append(rows, ui.Rigid(emptyState(view, l.Text(i18n.RankingUnavailable))))
+				}
 			}
 		}
-		return (ui.Column{Gap: 10, MinFill: 310}).Layout(gtx, rows...)
+		return (ui.Column{Gap: 10, MinFill: 310}).LayoutWithOrigins(gtx, view.Origin, func(index int, at image.Point) {
+			if index == contributionIndex {
+				contributionOrigin = at
+			}
+		}, rows...)
 	})
 	return layout.Dimensions{Size: image.Pt(width, offset+body.Size.Y)}
 }
 
 func (p *returnAnalysisPage) projectionOptions(gtx layout.Context, view ui.View) layout.Dimensions {
-	out, l := &p.output, view.Language
-	var fields []analysisFilterField
 	if p.tab == returnTrendTab {
-		modes := []ui.Choice{
-			{ID: string(application.ReturnTrendCumulativeAmount), Label: l.Text(i18n.ReturnCumulative)},
-			{ID: string(application.ReturnTrendLinkedRate), Label: l.Text(i18n.ReturnLinked)},
-			{ID: string(application.ReturnTrendPeriodReturnAmount), Label: l.Text(i18n.ReturnPeriodAmount)},
-		}
-		fields = append(fields, analysisSelect(&out.mode, i18n.ReturnDisplay, modes, string(out.trendDisplay()), false, func(value string) {
-			out.display = application.ReturnTrendDisplay(value)
-			p.changeProjection()
-		}))
-	} else {
-		metrics := []ui.Choice{
-			{ID: string(application.ContributionTotalReturn), Label: l.Text(i18n.RankingTotalReturn)},
-			{ID: string(application.ContributionRealized), Label: l.Text(i18n.ReturnRealized)},
-			{ID: string(application.ContributionDividendInterest), Label: l.Text(i18n.RankingDividendInterest)},
-		}
-		groups := []ui.Choice{
-			{ID: string(application.ContributionGroupInstrument), Label: l.Text(i18n.RankingByInstrument)},
-			{ID: string(application.ContributionGroupAccount), Label: l.Text(i18n.RankingByAccount)},
-		}
-		if out.contributionMetric() != application.ContributionRealized {
-			groups = append(groups,
-				ui.Choice{ID: string(application.ContributionGroupCurrency), Label: l.Text(i18n.RankingByCurrency)},
-				ui.Choice{ID: string(application.ContributionGroupAssetClass), Label: l.Text(i18n.RankingByAssetClass)})
-		}
-		fields = append(fields,
-			analysisSelect(&out.kind, i18n.ReturnMetric, metrics, string(out.contributionMetric()), false, func(value string) {
-				out.metric = application.ContributionReturnType(value)
-				out.group, out.sort = out.contributionGroup(), out.contributionSort()
-				out.selectedKey = ""
-				p.changeProjection()
-			}),
-			analysisSelect(&out.groupBy, i18n.ReturnGroupBy, groups, string(out.contributionGroup()), false, func(value string) {
-				out.group = application.ContributionGroupBy(value)
-				out.selectedKey = ""
-				p.changeProjection()
-			}))
-		if p.current == nil || p.current.contribution == nil || !p.current.contribution.Available {
-			fields = append(fields, p.contributionSortControl(l))
-		}
+		return p.trendOptions(gtx, view)
 	}
-	return (ui.Grid{MinColumn: 165, MaxColumns: len(fields), Gap: 10, Balanced: true}).Layout(gtx, view, len(fields),
-		func(gtx layout.Context, view ui.View, i int) layout.Dimensions { return fields[i](gtx, view) })
+	out, l := &p.output, view.Language
+	metrics := []ui.Choice{
+		{ID: string(application.ContributionTotalReturn), Label: l.Text(i18n.RankingTotalReturn)},
+		{ID: string(application.ContributionRealized), Label: l.Text(i18n.ReturnRealized)},
+		{ID: string(application.ContributionDividendInterest), Label: l.Text(i18n.RankingDividendInterest)},
+	}
+	groups := []ui.Choice{
+		{ID: string(application.ContributionGroupInstrument), Label: l.Text(i18n.RankingByInstrument)},
+		{ID: string(application.ContributionGroupAccount), Label: l.Text(i18n.RankingByAccount)},
+	}
+	if out.contributionMetric() != application.ContributionRealized {
+		groups = append(groups,
+			ui.Choice{ID: string(application.ContributionGroupCurrency), Label: l.Text(i18n.RankingByCurrency)},
+			ui.Choice{ID: string(application.ContributionGroupAssetClass), Label: l.Text(i18n.RankingByAssetClass)})
+	}
+	fields := []analysisFilterField{
+		analysisSelect(&out.kind, i18n.ReturnMetric, metrics, string(out.contributionMetric()), false, func(value string) {
+			out.metric = application.ContributionReturnType(value)
+			out.group, out.sort = out.contributionGroup(), out.contributionSort()
+			out.selectedKey = ""
+			p.changeProjection()
+		}),
+		analysisSelect(&out.groupBy, i18n.ReturnGroupBy, groups, string(out.contributionGroup()), false, func(value string) {
+			out.group = application.ContributionGroupBy(value)
+			out.selectedKey = ""
+			p.changeProjection()
+		}),
+	}
+	if p.current == nil || p.current.contribution == nil || !p.current.contribution.Available {
+		fields = append(fields, p.contributionSortControl(l))
+	}
+	return view.Panel(gtx, view.Colors.Divider, func(gtx layout.Context) layout.Dimensions {
+		return layout.UniformInset(ui.Space8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			const fieldWidth, minimumHintWidth = 168, 210
+			pad := gtx.Dp(ui.Space8)
+			width := gtx.Constraints.Max.X
+			view.Origin = view.Origin.Add(image.Pt(pad, pad))
+			controlsWidth := min(width, len(fields)*gtx.Dp(fieldWidth)+(len(fields)-1)*pad)
+			controls := ui.Place(gtx, view, image.Point{}, controlsWidth, func(gtx layout.Context, view ui.View) layout.Dimensions {
+				return (ui.Grid{MinColumn: 152, MaxColumns: len(fields), Gap: ui.Space8, Balanced: true}).Layout(gtx, view, len(fields),
+					func(gtx layout.Context, view ui.View, i int) layout.Dimensions { return fields[i](gtx, view) })
+			})
+			x, y := 0, controls.Size.Y+pad
+			if width-controlsWidth-pad >= gtx.Dp(minimumHintWidth) {
+				x, y = controlsWidth+pad, pad
+			}
+			hint := ui.Place(gtx, view, image.Pt(x, y), width-x, func(gtx layout.Context, view ui.View) layout.Dimensions {
+				return view.Body(ui.TextCaption, l.Text(i18n.RankingIndependent), view.Colors.SecondaryInk)(gtx)
+			})
+			return layout.Dimensions{Size: image.Pt(width, max(controls.Size.Y, y+hint.Size.Y))}
+		})
+	})
 }
 
 func (p *returnAnalysisPage) contributionSortControl(l i18n.Language) analysisFilterField {
@@ -212,24 +226,10 @@ func (p *returnAnalysisPage) trendRows(gtx layout.Context, view ui.View, trend a
 	basis := returnValuationContext{p.current.query.Valuation, returnTrendCurrency(trend), trend.ValuationForced}
 	rows := []ui.ColumnChild{ui.Rigid(returnTrendSummary(view, trend, basis))}
 	if len(trend.Points) != 0 {
-		spec := returnTrendLine(view, trend, from, to)
-		start, _ := ui.ParseCivilDay(from)
-		if trend.Display == application.ReturnTrendCumulativeAmount && len(spec.Series[0].Points) != 0 && spec.Series[0].Points[0].Time.Before(start) {
-			rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.ReturnCumulativeBaselineHint), view.Colors.SecondaryInk)))
-		}
-		rows = append(rows, ui.Rigid(analysisLineCard(view, &p.output.trendChart, spec, &p.output.trendSelection, &p.output.trendTable, chartTableLabels(l, i18n.ChartCoverage))))
+		rows = append(rows, ui.Rigid(p.returnTrendChart(view, trend, from, to)))
 	}
 	if len(trend.Sources) != 0 {
-		sources := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextHeading, l.Text(i18n.ReturnSources), view.Colors.Ink))}
-		for _, source := range trend.Sources {
-			label := returnComponentLabel(l, domain.ReturnComponent(source.Key))
-			value := returnSignedMoney(view, source.Amount)
-			if source.Share != nil {
-				value += " · " + strings.TrimPrefix(returnRatePlaces(view, source.Share, 1), "+")
-			}
-			sources = append(sources, ui.Rigid(labeledRow(view, label+" · "+value, label, value, view.Colors.Ink)))
-		}
-		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return overviewBreakdownCard(gtx, view, sources) }))
+		rows = append(rows, ui.Rigid(returnTrendSources(view, trend.Sources)))
 	}
 	if p.output.trendDisplay() != application.ReturnTrendCumulativeAmount {
 		if p.output.resetTrend.Clicked(gtx) {
@@ -241,43 +241,6 @@ func (p *returnAnalysisPage) trendRows(gtx layout.Context, view ui.View, trend a
 		rows = append(rows, ui.Rigid(returnMonthButton(view, &p.output.resetTrend, i18n.ReturnTrendReset, nil, true)))
 	}
 	return rows
-}
-
-func returnTrendSummary(view ui.View, trend application.ReturnTrendResult, basis returnValuationContext) layout.Widget {
-	l := view.Language
-	amount := returnSignedMoney(view, trend.Amount)
-	if trend.Amount != nil && trend.Status == domain.CompletenessPartial {
-		amount += " · " + l.Text(i18n.OverviewKnownSubtotal)
-	}
-	fields := [...]struct {
-		label i18n.MessageID
-		value string
-		style ui.TextStyle
-	}{
-		{i18n.ReturnAmount, amount, ui.TextMoneyMD},
-		{i18n.ReturnRate, returnRate(view, trend.Rate), ui.TextMetricMD},
-	}
-	figures := func(gtx layout.Context) layout.Dimensions {
-		return (ui.Grid{MinColumn: 140, Gap: ui.Space12, MaxColumns: 2}).Layout(gtx, view, len(fields),
-			func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
-				figure := fields[i]
-				name := l.Text(figure.label)
-				return semanticRow(gtx, name+" · "+figure.value, func(gtx layout.Context) layout.Dimensions {
-					return (ui.Column{Gap: ui.Space4}).Layout(gtx,
-						ui.Rigid(view.Body(ui.TextCaption, name, view.Colors.SecondaryInk)),
-						ui.Rigid(summaryFigure(view, figure.style, figure.value, view.Colors.Ink)),
-					)
-				})
-			})
-	}
-	return func(gtx layout.Context) layout.Dimensions {
-		return overviewBreakdownCard(gtx, view, []ui.ColumnChild{
-			ui.Rigid(view.Body(ui.TextHeading, l.Text(i18n.ReturnSummary), view.Colors.Ink)),
-			ui.Rigid(returnValuationLabel(view, i18n.ReturnSummaryValuation, basis)),
-			ui.Rigid(figures),
-			ui.Rigid(view.Body(ui.TextCaption, returnCoverage(l, trend.Coverage, trend.ReturnDayCoverage), view.Colors.SecondaryInk)),
-		})
-	}
 }
 
 func analysisResultList(gtx layout.Context, view ui.View, list *widget.List, title string, count int, row layout.ListElement) layout.Dimensions {

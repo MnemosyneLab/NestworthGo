@@ -783,6 +783,38 @@ const (
 	ReturnDayValuation
 	ReturnBaseAmount
 	ReturnNativeAmount
+	ReturnShortcutDay
+	ReturnShortcutWeek
+	ReturnShortcutMonth
+	ReturnShortcutQuarter
+	ReturnShortcutHalfYear
+	ReturnShortcutYear
+	ReturnShortcutAll
+	ReturnPreviousPeriod
+	ReturnNextPeriod
+	ReturnFilterNative
+	ReturnBaseFallback
+	ReturnFilterStart
+	ReturnFilterReset
+	ReturnFilterScopeTarget
+	ReturnFilterBase
+	ReturnFilterValuation
+	ReturnFilterCashYes
+	ReturnFilterCashNo
+	ReturnFilterRounding
+	ReturnFilterRoundingHelp
+	ReturnRateDaysLinked
+	ReturnRateDaysUnavailable
+	ReturnRateDaysShort
+	ReturnOtherCoverageGaps
+	ReturnAmountPartialLabel
+	ReturnAmountUnavailableLabel
+	ReturnWeekdayLabel
+	ReturnCalendarDayLayout
+	ReturnTrendMonthLayout
+	ReturnIssueAccountValueFX
+	ReturnIssueInstrumentValueFX
+	RankingLimit
 	ReturnTrendModeHint
 	ReturnDailyRateHint
 	ReturnCumulativeBaselineHint

@@ -62,7 +62,8 @@ func (p *returnAnalysisPage) layout(gtx layout.Context, view ui.View) layout.Dim
 	filter := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
 		now := p.clock()
 		effective := p.periodQuery(p.month, now)
-		return p.filters.layout(gtx, view, p.refs.analysisReferences, origin, now, effective, p.changeFilters)
+		style := returnFilterLayout{baseCurrency: p.refs.baseCurrency, compact: p.tab == returnContributionTab}
+		return p.filters.layoutFilters(gtx, view, p.refs.analysisReferences, origin, now, effective, &style, p.changeFilters)
 	})
 	offset += filter.Size.Y + gtx.Dp(12)
 	layoutBody := p.layoutCalendar
@@ -96,7 +97,7 @@ func (p *returnAnalysisPage) layoutCalendar(gtx layout.Context, view ui.View) la
 		if p.filters.selection.from != "" && p.filters.selection.to != "" && p.filters.selection.from > p.filters.selection.to {
 			label = i18n.AnalysisInvalidRange
 		}
-		rows = append(rows, ui.Rigid(view.Message(l.Text(label), view.Colors.SecondaryInk)))
+		rows = append(rows, ui.Rigid(emptyState(view, l.Text(label))))
 	case p.request != nil:
 		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.ReturnLoading), view.Colors.SecondaryInk)))
 	case p.err != nil:
@@ -105,26 +106,32 @@ func (p *returnAnalysisPage) layoutCalendar(gtx layout.Context, view ui.View) la
 			rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.WealthHistoryRetained), view.Colors.SecondaryInk)))
 		}
 	}
-	if p.current != nil {
-		grid := func(gtx layout.Context) layout.Dimensions {
-			if p.year {
-				return p.layoutYear(gtx, view, earliest, thisMonth)
+	if data := p.current; data != nil {
+		rows = append(rows, p.calendarSummary(view)...)
+		// The grid has a separate valuation window. Keep the grid and its
+		// own basis when data was unavailable for some or all of its dates.
+		showGrid := len(data.days) > 0 || data.summary.Available || data.summaryFrom > data.summaryTo
+		if p.year {
+			showGrid = len(data.yearMonths) > 0
+		}
+		if showGrid {
+			if data.gridBasis.valuation != "" {
+				rows = append(rows, ui.Rigid(returnValuationLabel(view, i18n.ReturnCalendarValuation, data.gridBasis)))
 			}
-			return p.monthGrid(gtx, view, localNow.Format(time.DateOnly))
-		}
-		rows = append(rows,
-			ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.monthSummary(gtx, view) }))
-		if p.current.gridBasis.currency != "" {
-			rows = append(rows, ui.Rigid(returnValuationLabel(view, i18n.ReturnCalendarValuation, p.current.gridBasis)))
-		}
-		rows = append(rows, ui.Rigid(grid))
-		if len(p.current.summary.TopContributors) > 0 {
 			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.contributors(gtx, view, p.current.summary.TopContributors)
+				if p.year {
+					return p.layoutYear(gtx, view, earliest, thisMonth)
+				}
+				return p.monthGrid(gtx, view, localNow.Format(time.DateOnly))
+			}))
+		}
+		if !p.year && data.summary.Available && len(data.summary.TopContributors) > 0 {
+			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return p.contributors(gtx, view, data.summary.TopContributors)
 			}))
 		}
 	}
-	return ui.Column{Gap: 12}.Layout(gtx, rows...)
+	return ui.Column{Gap: ui.Space12}.Layout(gtx, rows...)
 }
 
 func (p *returnAnalysisPage) updateMonthButtons(gtx layout.Context, earliest, latest time.Time) {
@@ -173,22 +180,34 @@ func (p *returnAnalysisPage) monthControls(gtx layout.Context, view ui.View, ear
 	before, after := p.periodDirections(earliest, latest)
 	controls := []layout.Widget{
 		returnMonthButton(view, &p.previous, previous, ui.Glyph(lucide.ChevronLeft), before),
-		func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return view.Line(gtx, ui.TextHeading, p.month.Format(name), view.Colors.Ink)
-			})
-		},
+		view.Body(ui.TextPageTitle, p.month.Format(name), view.Colors.Ink),
 		returnMonthButton(view, &p.next, next, ui.Glyph(lucide.ChevronRight), after),
-		returnMonthButton(view, &p.today, i18n.ReturnToday, nil, p.month != latest),
-		analysisToggle(view, &p.monthMode, l.Text(i18n.ReturnMonth), !p.year),
-		analysisToggle(view, &p.yearMode, l.Text(i18n.ReturnYear), p.year),
+		func(gtx layout.Context) layout.Dimensions {
+			if p.month == latest {
+				gtx = gtx.Disabled()
+			}
+			return view.ButtonOf(&p.today, ui.ButtonSpec{
+				Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Title: l.Text(i18n.ReturnToday),
+			})(gtx)
+		},
 	}
 	if p.err != nil {
 		controls = append(controls, returnMonthButton(view, &p.reload, i18n.HistoryRetry, nil, p.request == nil))
 	}
-	return (ui.Wrap{Gap: 8}).Layout(gtx, len(controls), func(gtx layout.Context, index int) layout.Dimensions {
-		return controls[index](gtx)
-	})
+	period := func(gtx layout.Context) layout.Dimensions {
+		return (ui.Wrap{Gap: ui.Space8, Middle: true}).Layout(gtx, len(controls), func(gtx layout.Context, index int) layout.Dimensions {
+			return controls[index](gtx)
+		})
+	}
+	mode := func(gtx layout.Context) layout.Dimensions {
+		return view.TabTrack(gtx, 2, func(gtx layout.Context, index int) layout.Dimensions {
+			if index == 0 {
+				return view.TabSegment(&p.monthMode, l.Text(i18n.ReturnMonth), !p.year)(gtx)
+			}
+			return view.TabSegment(&p.yearMode, l.Text(i18n.ReturnYear), p.year)(gtx)
+		})
+	}
+	return analysisDateRow(gtx, period, mode)
 }
 
 func returnMonthButton(view ui.View, button *widget.Clickable, label i18n.MessageID, icon ui.Glyph, enabled bool) layout.Widget {
@@ -206,63 +225,93 @@ func returnMonthButton(view ui.View, button *widget.Clickable, label i18n.Messag
 	}
 }
 
-func (p *returnAnalysisPage) monthSummary(gtx layout.Context, view ui.View) layout.Dimensions {
+func (p *returnAnalysisPage) calendarSummary(view ui.View) []ui.ColumnChild {
 	l := view.Language
-	data := p.current.summary
-	if p.current.summaryFrom > p.current.summaryTo {
-		return view.Message(l.Text(i18n.ReturnNoClosedDays), view.Colors.SecondaryInk)(gtx)
-	}
-	if !data.Available && data.Summary.MissingValuationDays == 0 {
-		id := i18n.ReturnNoInvestments
+	frame := p.current
+	data := frame.summary
+	switch {
+	case frame.summaryFrom > frame.summaryTo:
+		return []ui.ColumnChild{ui.Rigid(emptyState(view, l.Text(i18n.ReturnNoClosedDays)))}
+	case !data.Available && data.Summary.MissingValuationDays == 0:
+		label := i18n.ReturnNoInvestments
 		if len(data.Days) > 0 {
-			id = i18n.ReturnInsufficient
+			label = i18n.ReturnInsufficient
 		}
-		return view.Message(l.Text(id), view.Colors.SecondaryInk)(gtx)
+		return []ui.ColumnChild{ui.Rigid(emptyState(view, l.Text(label)))}
 	}
+	dateRange := fmt.Sprintf(l.Text(i18n.ReturnSummaryRange), wealthDay(view, string(frame.summaryFrom)),
+		wealthDay(view, string(frame.summaryTo)))
 	summary := data.Summary
-	caption := fmt.Sprintf(l.Text(i18n.ReturnSummaryRange), wealthDay(view, string(p.current.summaryFrom)),
-		wealthDay(view, string(p.current.summaryTo)))
-	tone := returnTone(summary.ReturnRate, summary.ReturnAmount)
-	toneInk := func(figure int) color.NRGBA {
-		// Only the amount and the rate carry the gain or loss color.
-		if figure > 1 || tone == 0 {
-			return view.Colors.Ink
-		}
-		if tone > 0 {
-			return view.Colors.Success
-		}
-		return view.Colors.Destructive
+	return []ui.ColumnChild{
+		ui.Rigid(returnValuationLabel(view, i18n.ReturnSummaryValuation, calendarValuation(data))),
+		ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return calendarSummaryCard(gtx, view, summary, dateRange)
+		}),
 	}
-	return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space12)}.Layout(gtx,
-			layout.Rigid(view.Body(ui.TextHeading, l.Text(i18n.ReturnSummary), view.Colors.Ink)),
-			layout.Rigid(view.Body(ui.TextCaption, caption, view.Colors.SecondaryInk)),
-			layout.Rigid(returnValuationLabel(view, i18n.ReturnSummaryValuation, calendarValuation(data))),
-			layout.Rigid(view.Hairline),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				figures := [...]struct {
-					label i18n.MessageID
-					value string
-					style ui.TextStyle
-				}{
-					{i18n.ReturnAmount, returnAmountText(view, summary.ReturnAmount, summary.AmountStatus), ui.TextMoneyMD},
-					{i18n.ReturnRate, returnRate(view, summary.ReturnRate), ui.TextMetricMD},
-					{i18n.ReturnBeginning, returnMoney(view, summary.BeginningInvestedValue), ui.TextMoneyMD},
-					{i18n.ReturnEnding, returnMoney(view, summary.EndingInvestedValue), ui.TextMoneyMD},
+}
+
+func calendarSummaryCard(gtx layout.Context, view ui.View, summary application.ReturnCalendarSummary, dateRange string) layout.Dimensions {
+	l := view.Language
+	amount, rate := returnSignedMoney(view, summary.ReturnAmount), returnRate(view, summary.ReturnRate)
+	amountInk, rateInk := view.Colors.Ink, view.Colors.Ink
+	if summary.ReturnAmount != nil {
+		amountInk = returnSignInk(view, summary.ReturnAmount.Amount().Sign())
+	}
+	if summary.ReturnRate != nil {
+		rateInk = returnSignInk(view, summary.ReturnRate.Sign())
+	}
+	header := func(gtx layout.Context) layout.Dimensions {
+		parts := [...]layout.Widget{
+			view.Body(ui.TextHeading, l.Text(i18n.ReturnSummary), view.Colors.Ink),
+			view.Body(ui.TextCaption, dateRange, view.Colors.SecondaryInk),
+		}
+		return (ui.Wrap{Gap: ui.Space12, Middle: true}).Layout(gtx, len(parts), func(gtx layout.Context, i int) layout.Dimensions {
+			return parts[i](gtx)
+		})
+	}
+	figures := func(gtx layout.Context) layout.Dimensions {
+		values := [...]struct {
+			label  i18n.MessageID
+			value  string
+			ink    color.NRGBA
+			status i18n.MessageID
+		}{
+			{i18n.ReturnAmount, amount, amountInk, returnAmountStatusLabel(summary.AmountStatus)},
+			{i18n.ReturnRate, rate, rateInk, i18n.NoMessage},
+			{i18n.ReturnBeginning, returnMoney(view, summary.BeginningInvestedValue), view.Colors.Ink, i18n.NoMessage},
+			{i18n.ReturnEnding, returnMoney(view, summary.EndingInvestedValue), view.Colors.Ink, i18n.NoMessage},
+		}
+		return (ui.Grid{MinColumn: 140, Gap: ui.Space12, MaxColumns: 4, Balanced: true}).Layout(gtx, view, len(values),
+			func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
+				figure := values[i]
+				rows := []ui.ColumnChild{
+					ui.Rigid(view.Body(ui.TextCaption, l.Text(figure.label), view.Colors.SecondaryInk)),
+					ui.Rigid(summaryFigure(view, ui.TextMetricMD, figure.value, figure.ink)),
 				}
-				return (ui.Grid{MinColumn: 140, Gap: 12, MaxColumns: 4, Balanced: true}).Layout(gtx, view, len(figures),
-					func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
-						figure := figures[i]
-						return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(4)}.Layout(gtx,
-							layout.Rigid(view.Message(l.Text(figure.label), view.Colors.SecondaryInk)),
-							layout.Rigid(summaryFigure(view, figure.style, figure.value, toneInk(i))),
-						)
-					})
-			}),
-			layout.Rigid(view.Message(returnCoverage(l, summary.Coverage, summary.ReturnDayCoverage), view.Colors.SecondaryInk)),
-		)
+				if figure.status != i18n.NoMessage {
+					rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(figure.status), view.Colors.WarningInk)))
+				}
+				return (ui.Column{Gap: ui.Space2}).Layout(gtx, rows...)
+			})
+	}
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	return view.Card(gtx, func(gtx layout.Context) layout.Dimensions {
+		return (layout.Inset{Top: ui.Space12, Bottom: ui.Space12, Left: ui.Space16, Right: ui.Space16}).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return (ui.Column{Gap: ui.Space8}).Layout(gtx, ui.Rigid(header), ui.Rigid(figures),
+				ui.Rigid(returnPeriodCoverage(view, summary.ReturnRate, summary.Coverage, summary.ReturnDayCoverage)))
+		})
 	})
+}
+
+func returnSignInk(view ui.View, sign int) color.NRGBA {
+	switch {
+	case sign > 0:
+		return view.Colors.Success
+	case sign < 0:
+		return view.Colors.Destructive
+	default:
+		return view.Colors.Ink
+	}
 }
 
 var returnWeekdayLabels = [...]i18n.MessageID{i18n.WeekdaySunday, i18n.WeekdayMonday, i18n.WeekdayTuesday,
@@ -275,7 +324,7 @@ func (p *returnAnalysisPage) monthGrid(gtx layout.Context, view ui.View, today s
 	board := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return columns.Layout(gtx, view, 7, func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
 			return layout.Center.Layout(gtx, view.Body(ui.TextCaption,
-				l.Text(returnWeekdayLabels[(int(start.Weekday())+i)%7]), view.Colors.SecondaryInk))
+				fmt.Sprintf(l.Text(i18n.ReturnWeekdayLabel), l.Text(returnWeekdayLabels[(int(start.Weekday())+i)%7])), view.Colors.SecondaryInk))
 		})
 	})}
 	board = append(board, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -290,43 +339,60 @@ func (p *returnAnalysisPage) dayCell(gtx layout.Context, view ui.View, date time
 	view = view.WithoutTextSelection()
 	l := view.Language
 	day := date.Format(time.DateOnly)
-	data, exists := p.current.days[domain.LocalDate(day)]
-	title, caption, figure := fmt.Sprint(date.Day()), "", ""
-	tone := 0
+	data, exists := p.current.days[day]
+	title, rate, amount := fmt.Sprint(date.Day()), "", ""
+	var coverage string
+	amountStatus := i18n.NoMessage
 	if date.Month() != p.month.Month() || date.Day() == 1 {
-		title = date.Format(l.Text(i18n.DateDayLayout))
+		title = date.Format(l.Text(i18n.ReturnCalendarDayLayout))
 	}
 	switch {
 	case day == today:
-		caption = l.Text(i18n.ReturnDayOpen)
-	case day < today && exists && data.Available:
-		caption = returnRate(view, data.ReturnRate)
-		figure = returnAmountText(view, data.ReturnAmount, data.AmountStatus)
-		tone = returnTone(data.ReturnRate, data.ReturnAmount)
+		rate = l.Text(i18n.ReturnDayOpen)
+	case day < today && exists:
+		if data.Available {
+			rate = returnRate(view, data.ReturnRate)
+			amount = returnSignedMoney(view, data.ReturnAmount)
+		} else if data.AmountStatus != application.ReturnAmountUnavailable {
+			rate = l.Text(i18n.ReturnNoData)
+		}
+		if data.Coverage.RatedDays < data.Coverage.TotalDays {
+			coverage = fmt.Sprintf(l.Text(i18n.ReturnRateDaysShort), data.Coverage.RatedDays, data.Coverage.TotalDays)
+		}
+		amountStatus = returnAmountStatusLabel(data.AmountStatus)
 	case day < today:
-		caption = l.Text(i18n.ReturnNoData)
+		rate = l.Text(i18n.ReturnNoData)
+	default:
+		rate = "—"
 	}
-	name := wealthDay(view, day)
-	if caption != "" {
-		name += " · " + caption
+	nameParts := []string{wealthDay(view, day)}
+	for _, part := range []string{rate, amount, coverage, l.Text(amountStatus)} {
+		if part != "" {
+			nameParts = append(nameParts, part)
+		}
 	}
-	if figure != "" {
-		name += " · " + figure
-	}
+	name := strings.Join(nameParts, " · ")
+	selection := p.filters.selection
+	selected := selection.from != "" && selection.to != "" && day >= selection.from && day <= selection.to
 	enabled := day < today && exists && gtx.Enabled()
-	p0 := view.Colors
-	border, fill, ink := p0.Divider, p0.Surface, p0.SecondaryInk
-	switch {
-	case tone > 0:
-		fill, ink = ui.Mix(p0.Surface, p0.Success, 0.12), p0.Success
-	case tone < 0:
-		fill, ink = ui.Mix(p0.Surface, p0.Destructive, 0.12), p0.Destructive
+	palette := view.Colors
+	border, fill, ink := palette.Divider, palette.Surface, palette.SecondaryInk
+	if data.Available && day < today {
+		if data.ReturnAmount != nil {
+			rounded := data.ReturnAmount.Amount().RoundBank(int32(domain.CurrencyFractionDigits(data.ReturnAmount.Currency())))
+			if !rounded.IsZero() {
+				fill = ui.Mix(fill, returnSignInk(view, rounded.Sign()), 0.12)
+			}
+		}
+		if data.ReturnRate != nil {
+			ink = returnSignInk(view, data.ReturnRate.Sign())
+		}
 	}
-	if day == today {
-		border = ui.Mix(p0.Surface, p0.Accent, 0.6)
+	if selected || day == today || enabled && button.Hovered() {
+		border = ui.Mix(palette.Surface, palette.Accent, 0.5)
 	}
 	if gtx.Focused(button) {
-		border = p0.Accent
+		border = palette.Accent
 	}
 	if !enabled {
 		gtx = gtx.Disabled()
@@ -337,27 +403,43 @@ func (p *returnAnalysisPage) dayCell(gtx layout.Context, view ui.View, date time
 			gtx.Execute(key.FocusCmd{Tag: button})
 		}
 		if button.Clicked(gtx) {
-			p.openDay(domain.LocalDate(day), button)
+			p.openDay(day, button)
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
 	gtx.Constraints.Min.Y = gtx.Dp(76)
-	return accessibility.Button(gtx, button, name, "", false, func(gtx layout.Context) layout.Dimensions {
+	return accessibility.ButtonWithSelection(gtx, button, name, "", selected, func(gtx layout.Context) layout.Dimensions {
 		return button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			semantic.Button.Add(gtx.Ops)
+			semantic.LabelOp(name).Add(gtx.Ops)
+			semantic.SelectedOp(selected).Add(gtx.Ops)
 			semantic.DescriptionOp(name).Add(gtx.Ops)
 			return view.Surface(gtx, ui.SurfaceSpec{Fill: fill, Border: border, Radius: ui.RadiusLG}, func(gtx layout.Context) layout.Dimensions {
-				return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.UniformInset(ui.Space8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					rate := ink
-					if tone == 0 {
-						rate = p0.Ink
+					dateHeading := view.Body(ui.TextCaption, title, palette.SecondaryInk)
+					if day == today {
+						dateHeading = func(gtx layout.Context) layout.Dimensions {
+							return layout.Flex{Spacing: layout.SpaceBetween, Alignment: layout.Middle}.Layout(gtx,
+								layout.Rigid(view.Body(ui.TextCaption, title, palette.SecondaryInk)),
+								layout.Rigid(view.Body(ui.TextCaption, l.Text(i18n.ReturnToday), palette.SecondaryInk)),
+							)
+						}
 					}
-					return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(2)}.Layout(gtx,
-						layout.Rigid(view.Body(ui.TextCaption, title, p0.SecondaryInk)),
-						layout.Rigid(view.Body(ui.TextLabel, caption, rate)),
-						layout.Rigid(view.Body(ui.TextCaption, figure, p0.SecondaryInk)),
-					)
+					rows := []ui.ColumnChild{ui.Rigid(dateHeading)}
+					if rate != "" {
+						rows = append(rows, ui.Rigid(view.Body(ui.TextCaptionStrong, rate, ink)))
+					}
+					if coverage != "" {
+						rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, coverage, palette.WarningInk)))
+					}
+					if amount != "" {
+						rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, amount, palette.SecondaryInk)))
+					}
+					if amountStatus != i18n.NoMessage {
+						rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(amountStatus), palette.WarningInk)))
+					}
+					return (ui.Column{Gap: ui.Space2}).Layout(gtx, rows...)
 				})
 			})
 		})
@@ -366,6 +448,7 @@ func (p *returnAnalysisPage) dayCell(gtx layout.Context, view ui.View, date time
 
 func (p *returnAnalysisPage) layoutDay(gtx layout.Context, view ui.View) {
 	sheet := p.day
+	sheet.modal = true
 	if sheet.dismissed(gtx) {
 		p.closeDay()
 		gtx.Execute(op.InvalidateCmd{})
@@ -385,21 +468,32 @@ func (p *returnAnalysisPage) layoutDay(gtx layout.Context, view ui.View) {
 		gtx.Execute(key.FocusCmd{Tag: &sheet.close})
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	action := i18n.NoMessage
-	if p.openAssets != nil && sheet.hasValue {
-		action = i18n.AssetOpenDay
-		if sheet.action.Clicked(gtx) {
-			selection := p.filters.selection
-			selection.from, selection.to = sheet.date, sheet.date
-			p.closeDay()
-			p.openAssets(selection, sheet.button)
-			gtx.Execute(op.InvalidateCmd{})
-			return
-		}
+	hasAction := p.openAssets != nil && sheet.hasValue
+	if hasAction && sheet.action.Clicked(gtx) {
+		selection := p.filters.selection
+		selection.from, selection.to = sheet.date, sheet.date
+		p.closeDay()
+		p.openAssets(selection, sheet.button)
+		gtx.Execute(op.InvalidateCmd{})
+		return
 	}
-	sheet.layout(gtx, view, wealthDay(view, sheet.date), func(gtx layout.Context) layout.Dimensions {
-		return p.dayDetails(gtx, view, sheet)
-	}, action)
+	sheet.layoutPanel(gtx, view, wealthDay(view, sheet.date), func(gtx layout.Context, view ui.View) layout.Dimensions {
+		if !hasAction {
+			return p.dayDetails(gtx, view, sheet)
+		}
+		// Keep the action adjacent to the evidence when it fits, with a
+		// reserved spot below the scrolling list in a compact window.
+		gtx.Constraints.Min.Y = 0
+		return (layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space12)}).Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.Y = 0
+				return p.dayDetails(gtx, view, sheet)
+			}),
+			layout.Rigid(view.ButtonOf(&sheet.action, ui.ButtonSpec{
+				Variant: ui.ButtonOutline, Title: view.Language.Text(i18n.AssetOpenDay), Fill: true,
+			})),
+		)
+	}, nil, true)
 }
 
 func (p *returnAnalysisPage) dayDetails(gtx layout.Context, view ui.View, sheet *returnDaySheet) layout.Dimensions {
@@ -408,44 +502,93 @@ func (p *returnAnalysisPage) dayDetails(gtx layout.Context, view ui.View, sheet 
 	case sheet.request != nil:
 		return view.Message(l.Text(i18n.ReturnLoading), view.Colors.SecondaryInk)(gtx)
 	case sheet.err != nil:
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(10)}.Layout(gtx,
+		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
 			layout.Rigid(view.Message(l.Text(i18n.ReturnFailed), view.Colors.ErrorInk)),
 			layout.Rigid(view.Button(&sheet.retry, l.Text(i18n.HistoryRetry))),
 		)
 	case !sheet.hasValue:
-		return view.Message(l.Text(i18n.ReturnNoData), view.Colors.SecondaryInk)(gtx)
+		return emptyState(view, l.Text(i18n.ReturnNoData))(gtx)
 	}
 	data := sheet.value
 	return view.List(&sheet.list).Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 		basis := returnValuationContext{data.Valuation, data.Currency, data.ValuationForced}
-		children := []layout.FlexChild{layout.Rigid(returnValuationLabel(view, i18n.ReturnDayValuation, basis))}
-		for _, value := range []string{
-			l.Text(i18n.ReturnAmount) + " · " + returnAmountText(view, data.ReturnAmount, data.AmountStatus),
-			l.Text(i18n.ReturnRate) + " · " + returnRate(view, data.ReturnRate),
-			returnCoverage(l, data.Coverage, application.ReturnDayCoverage{})} {
-			children = append(children, layout.Rigid(view.Message(value, view.Colors.Ink)))
+		rows := []ui.ColumnChild{ui.Rigid(returnValuationLabel(view, i18n.ReturnDayValuation, basis))}
+		amount, label := returnSignedMoney(view, data.ReturnAmount), l.Text(i18n.ReturnAmount)
+		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return semanticRow(gtx, label+" · "+amount, func(gtx layout.Context) layout.Dimensions {
+				figures := []ui.ColumnChild{
+					ui.Rigid(view.Body(ui.TextCaption, label, view.Colors.SecondaryInk)),
+					ui.Rigid(summaryFigure(view, ui.TextMoneyLG, amount, view.Colors.Ink)),
+				}
+				if status := returnAmountStatusLabel(data.AmountStatus); status != i18n.NoMessage {
+					figures = append(figures, ui.Rigid(view.Body(ui.TextCaption, l.Text(status), view.Colors.WarningInk)))
+				}
+				return (ui.Column{Gap: ui.Space2}).Layout(gtx, figures...)
+			})
+		}), ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.ReturnRate)+" · "+returnRate(view, data.ReturnRate), view.Colors.SecondaryInk)))
+		if data.Coverage.RatedDays < data.Coverage.TotalDays {
+			coverage := fmt.Sprintf(l.Text(i18n.ReturnRateDaysShort), data.Coverage.RatedDays, data.Coverage.TotalDays)
+			rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, coverage, view.Colors.WarningInk)))
 		}
 		if len(data.Composition) > 0 {
-			children = append(children, layout.Rigid(view.Body(ui.TextLabel, l.Text(i18n.ReturnComposition), view.Colors.Ink)))
+			rows = append(rows, ui.Rigid(view.Hairline), ui.Rigid(view.Body(ui.TextLabel, l.Text(i18n.ReturnComposition), view.Colors.Ink)))
 			for _, component := range data.Composition {
-				label := returnComponentLabel(l, component.Component)
-				children = append(children, layout.Rigid(view.Message(label+" · "+returnSignedMoney(view, component.Amount), view.Colors.Ink)))
+				label, amount := returnComponentLabel(l, component.Component), returnSignedMoney(view, component.Amount)
+				rows = append(rows, ui.Rigid(labeledRow(view, label+" · "+amount, label, amount, view.Colors.Ink)))
 			}
 		}
 		if len(data.Contributors) > 0 {
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return p.contributors(gtx, view, data.Contributors)
 			}))
 		}
-		for _, issue := range data.Issues {
-			label := i18n.ReturnInsufficient
-			if issue.MissingReason == "funding cash is recorded after the product start" {
-				label = i18n.WealthHistoryFundingGap
-			}
-			children = append(children, layout.Rigid(view.Message(l.Text(label), view.Colors.SecondaryInk)))
+		if len(data.Issues) > 0 {
+			rows = append(rows, ui.Rigid(returnIssuePanel(view, data.Issues)))
 		}
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
+		return (ui.Column{Gap: ui.Space8}).Layout(gtx, rows...)
 	})
+}
+
+func returnIssuePanel(view ui.View, issues []application.ReturnIssue) layout.Widget {
+	palette := view.Colors
+	var rows []ui.ColumnChild
+	seen := make(map[i18n.MessageID]bool)
+	for _, issue := range issues {
+		label := returnIssueLabel(issue.MissingReason)
+		if !seen[label] {
+			seen[label] = true
+			text := view.Language.Text(label)
+			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return semanticRow(gtx, text, view.Body(ui.TextCaption, text, palette.WarningInk))
+			}))
+		}
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return view.Surface(gtx, ui.SurfaceSpec{Fill: ui.Mix(palette.Surface, palette.WarningInk, 0.07),
+			Border: ui.Mix(palette.Surface, palette.WarningInk, 0.28)}, func(gtx layout.Context) layout.Dimensions {
+			return layout.UniformInset(ui.Space12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return (ui.Column{Gap: ui.Space4}).Layout(gtx, rows...)
+			})
+		})
+	}
+}
+
+func returnIssueLabel(reason string) i18n.MessageID {
+	switch reason {
+	case "funding cash is recorded after the product start":
+		return i18n.WealthHistoryFundingGap
+	case "missing quote", "instrument price is unavailable", "holding quote is unavailable":
+		return i18n.OverviewMissingPrice
+	case "an FX rate is unavailable for the activity", "foreign-exchange rate is unavailable", "current foreign-exchange rate is unavailable":
+		return i18n.OverviewMissingFX
+	case "missing account value or FX rate":
+		return i18n.ReturnIssueAccountValueFX
+	case "missing instrument price or FX rate":
+		return i18n.ReturnIssueInstrumentValueFX
+	default:
+		return i18n.ReturnInsufficient
+	}
 }
 
 func analysisBasis(l i18n.Language, valuation domain.Valuation, forced *string) string {
@@ -472,7 +615,7 @@ func returnValuationLabel(view ui.View, section i18n.MessageID, basis returnValu
 	text := fmt.Sprintf(l.Text(section), fmt.Sprintf(l.Text(label), denomination))
 	rows := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextCaption, text, view.Colors.SecondaryInk))}
 	if basis.forced != nil {
-		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.AnalysisBaseFallback), view.Colors.WarningInk)))
+		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.ReturnBaseFallback), view.Colors.WarningInk)))
 	}
 	return func(gtx layout.Context) layout.Dimensions {
 		return (ui.Column{Gap: ui.Space2}).Layout(gtx, rows...)
@@ -481,7 +624,7 @@ func returnValuationLabel(view ui.View, section i18n.MessageID, basis returnValu
 
 func (p *returnAnalysisPage) contributors(gtx layout.Context, view ui.View, values []application.ReturnContributor) layout.Dimensions {
 	l := view.Language
-	rows := []layout.FlexChild{layout.Rigid(view.Body(ui.TextLabel, l.Text(i18n.ReturnContributors), view.Colors.Ink))}
+	rows := []layout.FlexChild{layout.Rigid(view.Hairline), layout.Rigid(view.Body(ui.TextLabel, l.Text(i18n.ReturnContributors), view.Colors.Ink))}
 	for _, value := range values {
 		name := p.refs.names[value.Key]
 		kind, currency, _ := strings.Cut(value.Key, ":")
@@ -496,9 +639,7 @@ func (p *returnAnalysisPage) contributors(gtx layout.Context, view ui.View, valu
 		amount := returnSignedMoney(view, value.Amount)
 		rows = append(rows, layout.Rigid(labeledRow(view, name+" · "+amount, name, amount, view.Colors.Ink)))
 	}
-	return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space8)}.Layout(gtx, rows...)
-	})
+	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space8)}.Layout(gtx, rows...)
 }
 
 func returnComponentLabel(l i18n.Language, component domain.ReturnComponent) string {
@@ -523,6 +664,45 @@ func returnCoverage(l i18n.Language, core domain.RateCoverage, gaps application.
 		parts = append(parts, fmt.Sprintf(l.Text(i18n.ReturnAmountOnly), gaps.AmountWithoutRateDays))
 	}
 	return strings.Join(parts, " · ")
+}
+
+func returnPeriodCoverage(view ui.View, rate *decimal.Decimal, core domain.RateCoverage, gaps application.ReturnDayCoverage) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		if core.TotalDays <= 0 {
+			return layout.Dimensions{}
+		}
+		l := view.Language
+		label := i18n.ReturnRateDaysLinked
+		if rate == nil {
+			label = i18n.ReturnRateDaysUnavailable
+		}
+		rows := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextCaption, fmt.Sprintf(l.Text(label), core.RatedDays, core.TotalDays), view.Colors.SecondaryInk))}
+		other := core.TotalDays - core.RatedDays - gaps.MissingValuationDays - gaps.AmountWithoutRateDays
+		for _, gap := range [...]struct {
+			label i18n.MessageID
+			days  int
+		}{
+			{i18n.ReturnMissingValuation, gaps.MissingValuationDays},
+			{i18n.ReturnAmountOnly, gaps.AmountWithoutRateDays},
+			{i18n.ReturnOtherCoverageGaps, other},
+		} {
+			if gap.days > 0 {
+				rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, fmt.Sprintf(l.Text(gap.label), gap.days), view.Colors.WarningInk)))
+			}
+		}
+		return (ui.Column{Gap: ui.Space2}).Layout(gtx, rows...)
+	}
+}
+
+func returnAmountStatusLabel(status string) i18n.MessageID {
+	switch status {
+	case application.ReturnAmountPartial:
+		return i18n.ReturnAmountPartialLabel
+	case application.ReturnAmountUnavailable:
+		return i18n.ReturnAmountUnavailableLabel
+	default:
+		return i18n.NoMessage
+	}
 }
 
 func returnMoney(view ui.View, value *domain.SignedMoney) string {

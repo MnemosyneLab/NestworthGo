@@ -32,6 +32,11 @@ var analysisDatePresets = [...]analysisDatePreset{
 
 const analysisAllDates = len(analysisDatePresets) - 1
 
+type analysisDateCopy struct {
+	presets        [len(analysisDatePresets)]i18n.MessageID
+	previous, next i18n.MessageID
+}
+
 type analysisDateShortcuts struct {
 	presets        [len(analysisDatePresets)]widget.Clickable
 	previous, next widget.Clickable
@@ -43,6 +48,7 @@ type analysisDateShortcuts struct {
 	// oneDayLabel gives charts that include today's estimate a date label
 	// that does not imply a closed day.
 	oneDayLabel i18n.MessageID
+	copy        *analysisDateCopy
 	// pinnedPreset, when pinned is set, stays highlighted even if the dates
 	// also match an earlier shortcut. Overview pins All history. Leave pinned
 	// unset and the shortcut is inferred from the dates.
@@ -141,18 +147,24 @@ func (p *analysisDateShortcuts) layout(gtx layout.Context, view ui.View, current
 	track := func(gtx layout.Context) layout.Dimensions {
 		return view.TabTrack(gtx, len(analysisDatePresets), func(gtx layout.Context, index int) layout.Dimensions {
 			preset := analysisDatePresets[index]
-			if index == 0 && p.oneDayLabel != i18n.NoMessage {
+			if p.copy != nil {
+				preset.short, preset.label = p.copy.presets[index], p.copy.presets[index]
+			} else if index == 0 && p.oneDayLabel != i18n.NoMessage {
 				preset.label = p.oneDayLabel
 			}
 			return view.TabSegmentNamed(&p.presets[index], l.Text(preset.short), l.Text(preset.label), index == active)(gtx)
 		})
+	}
+	previous, next := i18n.AnalysisPreviousRange, i18n.AnalysisNextRange
+	if p.copy != nil {
+		previous, next = p.copy.previous, p.copy.next
 	}
 	nav := func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min = image.Point{}
 		return view.Surface(gtx, ui.SurfaceSpec{Radius: ui.RadiusLG}, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min = image.Point{}
 			return layout.UniformInset(ui.Space2).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				children := []layout.FlexChild{layout.Rigid(analysisDateArrow(view, &p.previous, i18n.AnalysisPreviousRange, lucide.ChevronLeft, canBack))}
+				children := []layout.FlexChild{layout.Rigid(analysisDateArrow(view, &p.previous, previous, lucide.ChevronLeft, canBack))}
 				if p.showRange {
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return layout.Inset{Left: ui.Space4, Right: ui.Space4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -160,7 +172,7 @@ func (p *analysisDateShortcuts) layout(gtx layout.Context, view ui.View, current
 						})
 					}))
 				}
-				children = append(children, layout.Rigid(analysisDateArrow(view, &p.next, i18n.AnalysisNextRange, lucide.ChevronRight, canForward)))
+				children = append(children, layout.Rigid(analysisDateArrow(view, &p.next, next, lucide.ChevronRight, canForward)))
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 			})
 		})

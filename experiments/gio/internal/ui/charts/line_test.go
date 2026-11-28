@@ -3,6 +3,7 @@ package charts
 import (
 	"image"
 	"math"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -108,6 +109,56 @@ func TestLinePlanDeclaredBreakAndProvisionalEdges(t *testing.T) {
 	}
 	if !sp.points[4].provisional || sp.points[3].provisional {
 		t.Fatal("only the estimate is provisional")
+	}
+}
+
+func TestLineMarkerThresholdKeepsIsolatedProvisionalAndInteractivePoints(t *testing.T) {
+	points := make([]LinePoint, 24)
+	for i := range points {
+		points[i] = point(strconv.Itoa(i), i+1, Num(12))
+	}
+	points[3].Provisional = true
+	points[13].Value, points[15].Value = NoValue, NoValue
+	points[18].Value, points[18].Text = Num(-25), "-US$25.00"
+	spec := lineSpecForPlan(points...)
+	plot := image.Rect(0, 0, 960, 240)
+	marks := func(series lineSeriesPlan) []int {
+		var indexes []int
+		series.restingMarkers(true, func(i int) {
+			if series.points[i].present {
+				indexes = append(indexes, i)
+			}
+		})
+		return indexes
+	}
+	if defaultMarkers := marks(planLine(spec, plot).series[0]); !slices.Contains(defaultMarkers, 18) {
+		t.Fatalf("the default marker policy no longer shows daily markers at sufficient spacing: %v", defaultMarkers)
+	}
+	spec.MarkerThreshold = 24
+	plan := planLine(spec, plot)
+	if got := marks(plan.series[0]); !slices.Equal(got, []int{3, 14}) {
+		t.Fatalf("expected only the provisional and isolated markers at rest: %v", got)
+	}
+	if !plan.zeroInside || len(plan.series[0].chains) != 2 {
+		t.Fatalf("the marker policy altered signed values or connected gaps: %+v", plan.series[0].chains)
+	}
+	selected := Selection{Series: "net", Item: "18"}
+	keyboard, ok := plan.move(Selection{Series: "net", Item: "17"}, key.NameRightArrow)
+	if !ok || keyboard != selected {
+		t.Fatalf("keyboard movement skipped an unmarked point: %v", keyboard)
+	}
+	at, _ := plan.anchor(selected)
+	picked, ok := plan.pick(at, 24)
+	if !ok || picked != selected {
+		t.Fatalf("pointer hit testing skipped an unmarked point: %v", picked)
+	}
+	spec.Selected = selected
+	if read := spec.tooltip(plan, selected); read == nil || !read.selected || read.value != "-US$25.00" {
+		t.Fatalf("tooltip lost the signed selected value: %+v", read)
+	}
+	spec.Series[0].Points = points[:23]
+	if belowThreshold := marks(planLine(spec, plot).series[0]); !slices.Contains(belowThreshold, 18) {
+		t.Fatalf("a short series no longer shows its ordinary markers: %v", belowThreshold)
 	}
 }
 

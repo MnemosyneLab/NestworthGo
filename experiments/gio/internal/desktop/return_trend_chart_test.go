@@ -67,6 +67,12 @@ func TestReturnTrendChartProjectionKeepsCivilDatesAndGaps(t *testing.T) {
 			if spec.From.Format(time.DateOnly) != tc.from || spec.To.Format(time.DateOnly) != "2026-08-03" || len(spec.Validate()) != 0 {
 				t.Fatalf("chart bounds or IDs are invalid: %v, %v, %v", spec.From, spec.To, spec.Validate())
 			}
+			if !spec.Area || spec.FormatTick(points[0].Time) != tc.from[5:] || spec.FormatTime(points[0].Time) != tc.from {
+				t.Fatalf("chart needs area and distinct axis and readout dates: %v, %q, %q", spec.Area, spec.FormatTick(points[0].Time), spec.FormatTime(points[0].Time))
+			}
+			if spec.AreaOpacity != 0.10 || spec.MarkerThreshold != 24 {
+				t.Fatalf("return chart did not select the uniform fill and daily marker policy: opacity=%v threshold=%d", spec.AreaOpacity, spec.MarkerThreshold)
+			}
 			if tc.baseline {
 				if len(points) != 4 || points[0].Time != spec.From || points[0].Value != charts.Num(0) || rows[0].Value != "US$0.00" {
 					t.Fatalf("prior civil day is not the zero observation: %+v", points)
@@ -119,8 +125,12 @@ func TestReturnTrendChartAndTableThroughShell(t *testing.T) {
 	// The open table sits under the chart; a taller window shows its rows.
 	h.size = image.Pt(1120, 1400)
 	h.frame()
+	display := semanticBounds(t, &h.router, "Display", true)
+	if display.Dx() > int(returnTrendDisplayWidth) {
+		t.Fatalf("display picker consumed the full return toolbar: %v", display)
+	}
 	for _, label := range []string{"Return summary", "Summary valuation · Base (USD)", "Return amount · +US$2.75 · Known subtotal",
-		"Return rate · +0.44%", "Cumulative Return", "Zero marks the start of the selected period, before the first day’s return."} {
+		"Return rate · +0.44%", "This rate links 2 of 3 days.", "Cumulative Return", "Zero marks the start of the selected period, before the first day’s return."} {
 		assertPageLabel(t, &h.router, label)
 	}
 	h.click("View data table", false)
