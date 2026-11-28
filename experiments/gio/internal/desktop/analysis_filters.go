@@ -84,7 +84,7 @@ type analysisFilterControls struct {
 }
 
 type analysisReferences struct {
-	accounts, scopeAccounts, instruments, members []ui.Choice
+	accounts, instruments, members []ui.Choice
 }
 
 type analysisContextReader interface {
@@ -133,10 +133,8 @@ func readAnalysisContext(ctx context.Context, reader analysisContextReader) (ana
 		}
 	}
 	for _, record := range accounts {
-		choice := ui.Choice{ID: record.Account.ID.String(), Label: record.Account.Name}
-		out.scopeAccounts = append(out.scopeAccounts, choice)
 		if record.Account.ArchivedAt == nil {
-			out.accounts = append(out.accounts, choice)
+			out.accounts = append(out.accounts, ui.Choice{ID: record.Account.ID.String(), Label: record.Account.Name})
 		}
 		out.names[record.Account.ID.String()] = record.Account.Name
 	}
@@ -225,7 +223,7 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 		if returns != nil {
 			label = i18n.ReturnFilterScopeTarget
 			if scope == domain.ScopeAccount {
-				choices, searchable = refs.scopeAccounts, false
+				searchable = false
 			}
 		}
 		fields = append(fields, analysisSelect(&c.target, label, choices, selection.scope.ID, searchable, func(value string) {

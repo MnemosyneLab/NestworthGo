@@ -92,7 +92,19 @@ func (p *returnAnalysisPage) layoutContributionSheet(gtx layout.Context, view ui
 		}
 	}
 	sheet.layoutPanel(gtx, view, sheet.name, func(gtx layout.Context, view ui.View) layout.Dimensions {
-		return p.contributionDetails(gtx, view, sheet, action)
+		if action == nil {
+			return p.contributionDetails(gtx, view, sheet)
+		}
+		// Let short evidence end at its natural height and reserve space for
+		// the Ledger action when the evidence needs to scroll.
+		gtx.Constraints.Min.Y = 0
+		return (layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space12)}).Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.Y = 0
+				return p.contributionDetails(gtx, view, sheet)
+			}),
+			layout.Rigid(action),
+		)
 	}, nil, true)
 }
 
@@ -150,7 +162,7 @@ func contributionHistoryFilters(hint application.ContributionHistoryHint) (histo
 	return filters, true
 }
 
-func (p *returnAnalysisPage) contributionDetails(gtx layout.Context, view ui.View, sheet *contributionSheet, action layout.Widget) layout.Dimensions {
+func (p *returnAnalysisPage) contributionDetails(gtx layout.Context, view ui.View, sheet *contributionSheet) layout.Dimensions {
 	l := view.Language
 	switch {
 	case sheet.request != nil:
@@ -204,9 +216,7 @@ func (p *returnAnalysisPage) contributionDetails(gtx layout.Context, view ui.Vie
 			return l.Text(i18n.AccountReferenceUnavailable)
 		}))
 	}
-	if action != nil {
-		rows = append(rows, action)
-	} else if _, valid := contributionHistoryFilters(value.HistoryHint); !valid {
+	if _, valid := contributionHistoryFilters(value.HistoryHint); !valid {
 		rows = append(rows, view.Message(l.Text(i18n.ContributionHistoryUnavailable), view.Colors.SecondaryInk))
 	}
 	const compactSheetBodyHeight = 440
