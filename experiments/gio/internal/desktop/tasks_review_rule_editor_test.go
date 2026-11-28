@@ -6,6 +6,7 @@ import (
 	"image"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 
 	"gioui.org/io/key"
@@ -347,5 +348,89 @@ func TestReviewRuleEditorRequiresOriginOnlyForNewAndRetainsArchivedChoices(t *te
 	input, err := d.saveInput()
 	if err != nil || !slices.Equal(input.Spec.Target.InstrumentIDs, []domain.InstrumentID{fixture.instrument}) {
 		t.Fatalf("saving existing rules must preserve archived membership: %+v / %v", input, err)
+	}
+}
+
+type reviewRuleDelayedReconcile struct {
+	*application.Service
+	started chan struct{}
+	release chan struct{}
+	calls   int
+}
+
+func (s *reviewRuleDelayedReconcile) ReconcileInvestmentReviewsV2(ctx context.Context) (application.ReviewReconcileResult, error) {
+	s.calls++
+	if s.calls == 1 {
+		close(s.started)
+	}
+	select {
+	case <-s.release:
+		return s.Service.ReconcileInvestmentReviewsV2(ctx)
+	case <-ctx.Done():
+		return application.ReviewReconcileResult{}, ctx.Err()
+	}
+}
+
+func TestReviewRuleEditorArchiveRefreshesOpenEpisodeAndEvents(t *testing.T) {
+	ctx := t.Context()
+	app, _, _, base := openManagedProductFixture(t)
+	if _, err := seedTaskChecks(ctx, app, base, accountTestClock); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := app.ListReviewRulesV2(ctx, "", 20)
+	if err != nil || len(rules) != 1 {
+		t.Fatalf("read synthetic rule: %v / %v", rules, err)
+	}
+	rule := rules[0]
+	before, err := app.ListReviewEpisodeHistoryV2(ctx, string(rule.ID), "", 20)
+	if err != nil || len(before.Items) != 1 || before.Items[0].ResolvedAt != "" {
+		t.Fatalf("expected one genuinely open episode before archive: %v / %v", before.Items, err)
+	}
+	svc := &reviewRuleDelayedReconcile{Service: app, started: make(chan struct{}), release: make(chan struct{})}
+	p := newTasksPage(ctx, app, func() {})
+	p.checks, p.tab = svc, tasksInvestment
+	release := sync.OnceFunc(func() { close(svc.release) })
+	t.Cleanup(p.workers.Wait)
+	t.Cleanup(release)
+	sheet := &taskReviewManagementSheet{
+		mode:   taskReviewRules,
+		editor: newTaskReviewRuleDraft(rule, "USD", "Asia/Singapore", nil, true),
+	}
+	p.reviewManagement.dialog = sheet
+	p.prepareReviewRuleArchive(sheet.editor, svc)
+	p.workers.Wait()
+	p.pollReviewRuleEditor(sheet)
+	if !sheet.saved || !p.reviewRefreshPending() {
+		t.Fatal("saving archive must separately enqueue an authoritative refresh")
+	}
+	<-svc.started
+	// Navigate to the exact historical rule while the automatic refresh is busy.
+	history := &taskReviewManagementSheet{mode: taskReviewEpisodes, rule: rule}
+	p.reviewManagement.dialog = history
+	p.readReviewManagement()
+	if history.loading != nil {
+		t.Fatal("episode history must await the in-flight publication")
+	}
+	release()
+	p.workers.Wait()
+	p.pollReviewRefresh(true)
+	p.workers.Wait()
+	p.pollReviewManagement(history)
+	if p.reviewRefreshPending() || svc.calls != 1 || history.readErr != nil || len(history.current.history) != 1 {
+		t.Fatalf("expected one reconciler call and a refreshed history: %+v / %v / calls=%d", history.current, history.readErr, svc.calls)
+	}
+	resolved := history.current.history[0]
+	if resolved.EpisodeID != before.Items[0].EpisodeID || resolved.ResolvedReason != "rule_archived" || resolved.ResolvedAt == "" ||
+		resolved.OpenedConditionVersion != before.Items[0].OpenedConditionVersion {
+		t.Fatalf("archive failed to resolve the original episode without replacing history: %+v", resolved)
+	}
+	history.episode, history.mode = resolved, taskReviewEvents
+	p.readReviewManagement()
+	p.workers.Wait()
+	p.pollReviewManagement(history)
+	if history.readErr != nil || len(history.current.events) != 2 ||
+		!slices.ContainsFunc(history.current.events, func(event domain.ReviewEpisodeEvent) bool { return event.Kind == "resolved" }) ||
+		!slices.ContainsFunc(history.current.events, func(event domain.ReviewEpisodeEvent) bool { return event.Kind == "opened" }) {
+		t.Fatalf("archive history should keep its opened event plus one resolution: %+v / %v", history.current.events, history.readErr)
 	}
 }

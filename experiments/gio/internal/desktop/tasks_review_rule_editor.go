@@ -335,6 +335,10 @@ func (p *tasksPage) leaveReviewRuleEditor(sheet *taskReviewManagementSheet, save
 	}
 	if saved || d.conflict || d.archive && d.intent != nil {
 		sheet.saved, sheet.writeErr = saved, nil
+		if saved && p.queueReviewRefresh() {
+			p.readReviewManagement()
+			return
+		}
 		p.reviewAck.generation++
 		p.resetReviewPage()
 		p.invalidateTaskBadges()

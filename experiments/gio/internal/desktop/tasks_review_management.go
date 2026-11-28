@@ -122,6 +122,10 @@ func (p *tasksPage) readReviewManagement() {
 	if d.cancel != nil {
 		d.cancel()
 	}
+	if p.reviewRefreshPending() && d.usesPublishedReviewHistory() {
+		d.cancel, d.loading, d.readErr = nil, nil, nil
+		return
+	}
 	manager := p.checks.(taskReviewManager)
 	ctx, cancel := context.WithCancel(p.ctx)
 	d.cancel, d.readErr = cancel, nil
@@ -133,6 +137,22 @@ func (p *tasksPage) readReviewManagement() {
 	d.loading = runHistoryRead(&p.workers, p.invalidate, func() (taskReviewManagementRead, error) {
 		return readReviewManagementPage(ctx, manager, mode, cursor, rule, episode)
 	})
+}
+
+func (d *taskReviewManagementSheet) usesPublishedReviewHistory() bool {
+	return d.mode == taskReviewEpisodes || d.mode == taskReviewEvents
+}
+
+func (p *tasksPage) rereadOpenReviewHistory(published bool) {
+	d := p.reviewManagement.dialog
+	if d == nil || !d.usesPublishedReviewHistory() {
+		return
+	}
+	if published {
+		d.cursors, d.episodeCursors = nil, nil
+		d.panel.list.Position = layout.Position{}
+	}
+	p.readReviewManagement()
 }
 
 func readReviewManagementPage(ctx context.Context, manager taskReviewManager, mode taskReviewPanel, cursor string, rule domain.ReviewRuleID, episode domain.ReviewEpisodeID) (result taskReviewManagementRead, err error) {
@@ -210,11 +230,12 @@ func (p *tasksPage) pollReviewManagement(d *taskReviewManagementSheet) {
 		var conflict *domain.Error
 		if result.err == nil || errors.As(result.err, &conflict) && (conflict.Code == domain.ErrConflict || conflict.Code == domain.ErrNotFound) {
 			d.write, d.saved = nil, result.err == nil
-			p.reviewAck.generation++
-			p.reviewCursors = nil
-			p.list.Position = layout.Position{}
-			p.invalidateTaskBadges()
-			p.read()
+			if result.err != nil || d.mode != taskReviewRules || !p.queueReviewRefresh() {
+				p.reviewAck.generation++
+				p.resetReviewPage()
+				p.invalidateTaskBadges()
+				p.read()
+			}
 			p.readReviewManagement()
 		}
 	default:
@@ -231,7 +252,7 @@ func (p *tasksPage) layoutReviewManagementSheet(gtx layout.Context, view ui.View
 		p.layoutReviewRuleEditor(gtx, view, d)
 		return
 	}
-	if d.editorRestore != nil && d.loading == nil {
+	if d.editorRestore != nil && d.loading == nil && !p.reviewRefreshPending() {
 		gtx.Execute(key.FocusCmd{Tag: d.editorRestore})
 		d.editorRestore = nil
 	}
@@ -273,13 +294,20 @@ func (p *tasksPage) layoutReviewManagementSheet(gtx layout.Context, view ui.View
 func (p *tasksPage) reviewManagementRows(view ui.View, d *taskReviewManagementSheet) []layout.Widget {
 	l := view.Language
 	var rows []layout.Widget
+	refreshPending := p.reviewRefreshPending()
+	if refreshPending && d.usesPublishedReviewHistory() {
+		return []layout.Widget{view.Message(l.Text(i18n.TasksReviewRefreshing), view.Colors.SecondaryInk)}
+	}
+	if p.reviewControls.notice == i18n.TasksReviewRefreshFailed && d.mode != taskReviewIgnored {
+		rows = append(rows, view.Message(l.Text(i18n.TasksReviewRefreshFailed), view.Colors.ErrorInk))
+	}
 	switch {
 	case d.writing != nil:
 		return []layout.Widget{view.Message(l.Text(i18n.SettingsPending), view.Colors.SecondaryInk)}
 	case d.loading != nil:
-		return []layout.Widget{view.Message(l.Text(i18n.TasksChecksLoading), view.Colors.SecondaryInk)}
+		return append(rows, view.Message(l.Text(i18n.TasksChecksLoading), view.Colors.SecondaryInk))
 	case d.readErr != nil:
-		return []layout.Widget{view.Message(l.Text(i18n.TasksChecksReadFailed), view.Colors.ErrorInk)}
+		return append(rows, view.Message(l.Text(i18n.TasksChecksReadFailed), view.Colors.ErrorInk))
 	}
 	if d.writeErr != nil {
 		message := i18n.TasksReviewManageChanged
@@ -290,13 +318,16 @@ func (p *tasksPage) reviewManagementRows(view ui.View, d *taskReviewManagementSh
 	} else if d.saved {
 		rows = append(rows, view.Message(l.Text(i18n.TasksReviewManageSaved), view.Colors.Ink))
 	}
+	if refreshPending && d.mode == taskReviewRules {
+		rows = append(rows, view.Message(l.Text(i18n.TasksReviewRefreshing), view.Colors.SecondaryInk))
+	}
 	manager := p.checks.(taskReviewManager)
 	if _, canEdit := p.checks.(taskReviewRuleCommands); canEdit && d.mode == taskReviewRules && d.write == nil {
 		if p.reviewManagement.pendingRule != nil {
 			rows = append(rows, view.Message(l.Text(i18n.TasksReviewManageUnverified), view.Colors.WarningInk),
-				p.reviewManagementButton(view, &d.retryRule, i18n.TasksReviewRuleRetry, true, func() { p.resumeReviewRuleSave(d) }))
+				p.reviewManagementButton(view, &d.retryRule, i18n.TasksReviewRuleRetry, !refreshPending, func() { p.resumeReviewRuleSave(d) }))
 		} else {
-			rows = append(rows, p.reviewManagementButton(view, &d.newRule, i18n.TasksReviewRuleNew, d.current.timezone != "", func() {
+			rows = append(rows, p.reviewManagementButton(view, &d.newRule, i18n.TasksReviewRuleNew, d.current.timezone != "" && !refreshPending, func() {
 				p.openReviewRuleEditor(d, domain.ReviewRule{}, &d.newRule, false)
 			}))
 			if d.current.timezone == "" {
@@ -367,7 +398,7 @@ func (p *tasksPage) reviewManagementFooter(view ui.View, d *taskReviewManagement
 			buttons = append(buttons, p.reviewManagementButton(view, &d.panel.retry, i18n.HistoryRetry, true, func() { p.changeReviewManagementPage(nil) }))
 		case d.writeErr != nil && d.write != nil:
 			buttons = append(buttons, p.reviewManagementButton(view, &d.panel.retry, i18n.HistoryRetry, true, p.writeReviewManagement))
-		case d.loading == nil && d.writing == nil && (d.current.next != "" || len(d.cursors) > 0):
+		case d.loading == nil && d.writing == nil && !(d.usesPublishedReviewHistory() && p.reviewRefreshPending()) && (d.current.next != "" || len(d.cursors) > 0):
 			buttons = append(buttons,
 				p.reviewManagementButton(view, &d.previous, i18n.TasksPrevious, len(d.cursors) != 0, func() { p.changeReviewManagementPage(d.cursors[:len(d.cursors)-1]) }),
 				p.reviewManagementButton(view, &d.next, i18n.TasksNext, d.current.next != "", func() { p.changeReviewManagementPage(append(d.cursors, d.current.next)) }),
@@ -420,7 +451,7 @@ func (p *tasksPage) reviewRuleManagementRow(view ui.View, manager taskReviewMana
 			d.panel.focus = true
 			p.writeReviewManagement()
 		}
-		rows = append(rows, p.reviewManagementButton(view, portfolioButton(d.buttons, string(rule.ID)), toggle, rule.RowRevision > 0, start, rule.Name))
+		rows = append(rows, p.reviewManagementButton(view, portfolioButton(d.buttons, string(rule.ID)), toggle, rule.RowRevision > 0 && !p.reviewRefreshPending(), start, rule.Name))
 		if _, canEdit := manager.(taskReviewRuleCommands); canEdit {
 			if d.ruleEdits == nil {
 				d.ruleEdits = make(map[domain.ReviewRuleID]*widget.Clickable)
@@ -429,10 +460,10 @@ func (p *tasksPage) reviewRuleManagementRow(view ui.View, manager taskReviewMana
 			edit := portfolioButton(d.ruleEdits, rule.ID)
 			archive := portfolioButton(d.ruleArchives, rule.ID)
 			rows = append(rows,
-				p.reviewManagementButton(view, edit, i18n.TasksReviewRuleEdit, rule.RowRevision > 0, func() {
+				p.reviewManagementButton(view, edit, i18n.TasksReviewRuleEdit, rule.RowRevision > 0 && !p.reviewRefreshPending(), func() {
 					p.openReviewRuleEditor(d, rule, edit, false)
 				}, rule.Name),
-				p.reviewManagementButton(view, archive, i18n.TasksReviewRuleArchive, rule.RowRevision > 0, func() {
+				p.reviewManagementButton(view, archive, i18n.TasksReviewRuleArchive, rule.RowRevision > 0 && !p.reviewRefreshPending(), func() {
 					p.openReviewRuleEditor(d, rule, archive, true)
 				}, rule.Name),
 			)

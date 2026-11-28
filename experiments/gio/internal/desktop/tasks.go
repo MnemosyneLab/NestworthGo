@@ -212,7 +212,7 @@ func (p *tasksPage) leave() {
 }
 
 func (p *tasksPage) read() {
-	if p.tab == tasksInvestment && (p.reviewControls.refreshRequest != nil || p.reviewIgnoreWriting()) {
+	if p.tab == tasksInvestment && (p.reviewRefreshPending() || p.reviewIgnoreWriting()) {
 		return
 	}
 	p.leave()

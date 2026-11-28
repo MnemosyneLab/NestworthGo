@@ -377,7 +377,7 @@ func (p *tasksPage) layoutHoldingReconDraft(gtx layout.Context, view ui.View) la
 	rows := []layout.Widget{tradeTitle(view, title)}
 	ready := c.loading == nil && !c.readFailed && d.reading == nil
 	if d.check != nil {
-		rows = append(rows, c.holdingCheckFields(view, d, &origin, ready)...)
+		rows = append(rows, c.holdingCheckFields(view, d, &origin, gtx.Constraints.Min.Y, ready)...)
 	} else if d.product != nil && d.product.add != nil {
 		rows = append(rows, c.holdingProductAddFields(view, &origin, d, ready)...)
 	} else if d.product != nil {

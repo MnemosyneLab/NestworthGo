@@ -31,6 +31,7 @@ type taskReviewControls struct {
 	search             ui.SearchField
 	refresh            widget.Clickable
 	refreshRequest     <-chan historyResult[application.ReviewReconcileResult]
+	refreshQueued      bool
 	notice             i18n.MessageID
 }
 
@@ -167,22 +168,45 @@ func (p *tasksPage) layoutReviewFilters(gtx layout.Context, view ui.View) layout
 	})
 }
 
+func (p *tasksPage) reviewRefreshPending() bool {
+	c := &p.reviewControls
+	return c.refreshQueued || c.refreshRequest != nil
+}
+
+func (p *tasksPage) queueReviewRefresh() bool {
+	if _, supported := p.checks.(taskReviewRefresher); !supported {
+		return false
+	}
+	c := &p.reviewControls
+	c.refreshQueued, c.notice = true, i18n.TasksReviewRefreshing
+	p.startReviewRefresh()
+	return true
+}
+
+func (p *tasksPage) startReviewRefresh() {
+	c := &p.reviewControls
+	if !c.refreshQueued || c.refreshRequest != nil || p.request != nil || p.taskBadges.request != nil || p.reviewAck.request != nil || p.reviewIgnoreWriting() {
+		return
+	}
+	refresher := p.checks.(taskReviewRefresher)
+	c.refreshQueued = false
+	c.refreshRequest = runHistoryRead(&p.workers, p.invalidate, func() (application.ReviewReconcileResult, error) {
+		return refresher.ReconcileInvestmentReviewsV2(p.ctx)
+	})
+}
+
 func (p *tasksPage) reviewRefreshAction(view ui.View) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		c := &p.reviewControls
-		refresher, ok := p.checks.(taskReviewRefresher)
-		if !ok {
+		if _, ok := p.checks.(taskReviewRefresher); !ok {
 			return layout.Dimensions{}
 		}
-		busy := c.refreshRequest != nil || p.reviewAck.intent != nil || p.request != nil || p.taskBadges.request != nil || p.reviewIgnoreWriting()
+		busy := p.reviewRefreshPending() || p.reviewAck.intent != nil || p.request != nil || p.taskBadges.request != nil || p.reviewIgnoreWriting()
 		if busy {
 			gtx = gtx.Disabled()
 		}
 		if gtx.Enabled() && c.refresh.Clicked(gtx) {
-			c.notice = i18n.TasksReviewRefreshing
-			c.refreshRequest = runHistoryRead(&p.workers, p.invalidate, func() (application.ReviewReconcileResult, error) {
-				return refresher.ReconcileInvestmentReviewsV2(p.ctx)
-			})
+			p.queueReviewRefresh()
 			gtx.Execute(op.InvalidateCmd{})
 		}
 		return taskPagerButton(view, &c.refresh, i18n.TasksReviewRefresh, !busy)(gtx)
@@ -194,6 +218,9 @@ func (p *tasksPage) pollReviewRefresh(active bool) {
 	select {
 	case result := <-c.refreshRequest:
 		c.refreshRequest = nil
+		if c.refreshQueued {
+			break
+		}
 		if result.err != nil {
 			c.notice = i18n.TasksReviewRefreshFailed
 		} else {
@@ -206,14 +233,18 @@ func (p *tasksPage) pollReviewRefresh(active bool) {
 		}
 		if active && p.tab == tasksInvestment {
 			p.read()
+			p.rereadOpenReviewHistory(result.err == nil)
 		}
 	default:
+	}
+	if active {
+		p.startReviewRefresh()
 	}
 }
 
 func (p *tasksPage) updateReviewRefreshNotice() {
 	c := &p.reviewControls
-	if c.notice != i18n.TasksReviewRefreshing || c.refreshRequest != nil {
+	if c.notice != i18n.TasksReviewRefreshing || p.reviewRefreshPending() {
 		return
 	}
 	status := ""

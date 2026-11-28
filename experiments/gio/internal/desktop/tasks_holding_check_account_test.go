@@ -2,11 +2,13 @@ package desktop
 
 import (
 	"github.com/waltwang/nestworth-go/internal/testfixture"
+	"image"
 	"reflect"
 	"testing"
 
 	"gioui.org/io/key"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/internal/application"
 	"github.com/waltwang/nestworth-go/internal/domain"
 	"github.com/waltwang/nestworth-go/internal/wailsapi/reconciliation"
@@ -210,4 +212,45 @@ func TestConfirmHoldingAccountRejectsExistingException(t *testing.T) {
 	}
 	h.activate(t, "Cancel")
 	h.focused(&h.c.checkpointActions(ids.account.String(), "scope").checkAccount)
+}
+
+func TestConfirmHoldingAccountRevealsInitialCheckbox(t *testing.T) {
+	app, _, _, ids := openExistingBuyFixture(t)
+	seedTestLockedProductWithUnlock(t, app, ids.account, nil, "2026-11-22")
+	testfixture.SetClock(app, linkedContractClock)
+	api := reconciliation.NewService(app)
+	session := startTestHoldingReconciliation(t, api, ids.account)
+	if session.Counts.Pending != 4 {
+		t.Fatalf("expected four captured checkpoints, got %+v", session.Counts)
+	}
+
+	h := newLinkedProductHarness(t, app, api)
+	h.size = image.Pt(900, 600)
+	h.settle()
+	h.activate(t, "Confirm account")
+	d := h.c.draft
+	if d == nil || d.check == nil {
+		t.Fatal("whole-account draft did not open")
+	}
+	label := i18n.English.Text(i18n.HoldingReconScopeReviewed)
+	bounds := semanticBounds(t, &h.router, label, false)
+	offset := h.shell.stage.Position.Offset
+	if bounds.Max.Y+offset <= h.size.Y {
+		t.Fatalf("fixture did not start with the checkbox below the viewport: bounds=%v offset=%d", bounds, offset)
+	}
+	if offset <= 0 || bounds.Min.Y < h.shell.chrome.height || bounds.Max.Y > h.size.Y {
+		t.Fatalf("whole-account draft did not reveal its initial checkbox: bounds=%v offset=%d", bounds, offset)
+	}
+	h.focused(&d.check.scopeReviewed)
+	h.press(key.NameSpace)
+	h.settle()
+	if !d.check.scopeReviewed.Value {
+		t.Fatal("Space did not activate the revealed checkbox")
+	}
+	h.press(key.NameEscape)
+	h.settle()
+	h.focused(&h.c.checkpointActions(ids.account.String(), "scope").checkAccount)
+	if got, err := api.Get(t.Context(), session.ID); err != nil || !reflect.DeepEqual(got, session) {
+		t.Fatalf("revealing, toggling and dismissing changed the session: %+v / %v", got, err)
+	}
 }
