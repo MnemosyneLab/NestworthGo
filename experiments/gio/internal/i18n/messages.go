@@ -198,6 +198,7 @@ const (
 	HealthLoading
 	HealthFailed
 	HealthHealthy
+	HealthAwaitingUpdate
 	HealthCompleteThrough
 	HealthIncomplete
 	HealthIncompleteSince
@@ -211,6 +212,7 @@ const (
 	HealthExecutable
 	HealthPrerequisites
 	HealthReported
+	HealthCannotAutoRepair
 	HealthInstrumentHistory
 	HealthFXHistory
 	HealthManualPrice
@@ -231,6 +233,7 @@ const (
 	HealthSnapshotAffected
 	HealthSnapshotBlocked
 	HealthInspectSnapshot
+	HealthViewGap
 	HealthPreviewSnapshot
 	HealthSnapshotRepairTitle
 	HealthSnapshotRepairNote
@@ -259,6 +262,8 @@ const (
 	HealthEnterManual
 	HealthOpenSettings
 	HealthRepairAll
+	HealthRepairManualFirst
+	HealthRepairNoEligible
 	HealthRepairPlanning
 	HealthRepairPlanFailed
 	HealthRepairStartFailed
@@ -597,6 +602,7 @@ const (
 	OverviewTrendChange
 	OverviewTrendEstimate
 	HealthFocused
+	HealthFocusedRepairScope
 	HealthShowAll
 	HealthFocusedEmpty
 	OverviewKnownNet

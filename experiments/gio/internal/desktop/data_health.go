@@ -43,9 +43,11 @@ type dataHealthPage struct {
 	list                       widget.List
 	issueActions               map[string]*widget.Clickable
 	historyActions             map[string]*widget.Clickable
+	gapActions                 map[string]*widget.Clickable
 	openSettings               func(string, *widget.Clickable)
 	openAccount                func(domain.AccountID, string, *widget.Clickable)
-	openManual                 func(marketManualTarget, event.Tag)
+	openManual                 func(marketManualTarget, healthFindingFocus, event.Tag)
+	viewGap                    func(healthFindingFocus, event.Tag)
 	openInstrumentSource       func(domain.InstrumentID, string, event.Tag)
 	openAgentEvidence          func(marketQuoteHistoryTarget, event.Tag)
 	quoteHistory               func(layout.Context, ui.View, marketQuoteHistoryTarget, *widget.Clickable, bool) layout.Widget

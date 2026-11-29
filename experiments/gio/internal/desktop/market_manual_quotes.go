@@ -41,6 +41,7 @@ type marketManualReferences struct {
 
 type marketManualDraft struct {
 	target                  marketManualTarget
+	finding                 healthFindingFocus
 	source                  event.Tag
 	sheet                   analysisSheet
 	overlay                 ui.Overlay
@@ -71,6 +72,10 @@ func manualPriceAvailable(instrument domain.Instrument) bool {
 }
 
 func (p *marketDataPage) openManualQuote(target marketManualTarget, source event.Tag) {
+	p.openManualQuoteForFinding(target, healthFindingFocus{}, source)
+}
+
+func (p *marketDataPage) openManualQuoteForFinding(target marketManualTarget, finding healthFindingFocus, source event.Tag) {
 	m := &p.manual
 	if m.service == nil || m.draft != nil {
 		return
@@ -80,7 +85,7 @@ func (p *marketDataPage) openManualQuote(target marketManualTarget, source event
 		codes := domain.SupportedCurrencies()
 		base, quote = codes[0], codes[1]
 	}
-	m.draft = &marketManualDraft{target: target, source: source, sheet: newAnalysisSheet(),
+	m.draft = &marketManualDraft{target: target, finding: finding, source: source, sheet: newAnalysisSheet(),
 		amount: ui.NewTextField(true), base: base, quote: quote, date: target.date}
 	p.loadManualQuoteReferences()
 }

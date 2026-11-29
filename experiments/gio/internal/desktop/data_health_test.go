@@ -56,8 +56,9 @@ func TestDataHealthRecheckMatchesWails(t *testing.T) {
 	if _, err := testfixture.SetFXPreference(service, ctx, "JPY", "USD", "manual"); err != nil {
 		t.Fatal(err)
 	}
+	reader := &retryHealthRead{Service: service}
 	market := &marketDataPage{ctx: ctx, reader: service, invalidate: func() {}}
-	health := &dataHealthPage{ctx: ctx, reader: &retryHealthRead{Service: service, fail: true}, invalidate: func() {},
+	health := &dataHealthPage{ctx: ctx, reader: reader, invalidate: func() {},
 		repair: &dataHealthRepair{service: service}}
 	t.Cleanup(market.workers.Wait)
 	t.Cleanup(health.workers.Wait)
@@ -67,6 +68,10 @@ func TestDataHealthRecheckMatchesWails(t *testing.T) {
 	h.click("Data maintenance", false)
 	market.workers.Wait()
 	h.frame()
+	if market.healthScan.report == nil {
+		t.Fatal("Market data did not finish reading its health indicator")
+	}
+	reader.fail = true // Fail the health page's scan after the market header has read its own.
 	h.click("Issues & repair", false)
 	h.frame()
 	health.workers.Wait()
@@ -86,8 +91,12 @@ func TestDataHealthRecheckMatchesWails(t *testing.T) {
 	if health.report == nil || !reflect.DeepEqual(marketdata.HealthReportDTO(*health.report), want) {
 		t.Fatalf("Gio health report = %+v, Wails = %+v", health.report, want)
 	}
-	assertPageLabel(t, &h.router, "Prerequisites")
+	assertPageLabel(t, &h.router, "Manual prerequisites")
 	assertPageLabel(t, &h.router, "Missing initial manual FX rate")
+	assertPageLabel(t, &h.router, "No automatic repair is available. Complete the manual prerequisites below.")
+	if button := findPageLabel(&h.router, "Repair all"); button == nil || !button.Desc.Disabled {
+		t.Fatal("a manual-only health report offered automatic repair")
+	}
 	if _, err := service.AppendManualFXQuote(ctx, "USD", "JPY", "140.1234", now.Format(time.RFC3339)); err != nil {
 		t.Fatal(err)
 	}
@@ -145,4 +154,61 @@ func TestDataHealthOpensProviderSettingsAndRestoresFocus(t *testing.T) {
 	health.workers.Wait()
 	h.frame()
 	h.focused(health.issueActions[issue.ID])
+}
+
+func TestDataHealthExplainsReportedOnlyFindingsAndKeepsRepairGlobal(t *testing.T) {
+	issue := application.HealthIssue{
+		ID: "unsupported", Kind: application.HealthKindUnsupportedCoverage, Action: application.HealthActionNone,
+		Severity: application.HealthSeverityWarning, Label: "Synthetic instrument",
+		RangeStart: "2026-10-10", RangeEnd: "2026-10-12",
+	}
+	health := &dataHealthPage{
+		ctx: t.Context(), invalidate: func() {}, repair: &dataHealthRepair{},
+		reader: fixedDataHealthRead{IssueCount: 1, IncompleteSince: issue.RangeStart, Issues: []application.HealthIssue{issue}},
+	}
+	t.Cleanup(health.workers.Wait)
+	h := newShellHarnessWithPages(t, ledgerPages{marketData: &marketDataPage{}, dataHealth: health})
+	h.shell.prefs.saved.Language = settings.LanguageEnglish
+	h.shell.trail = newNavigationTrail(dataHealthRoute)
+	health.read()
+	health.workers.Wait()
+	h.frame()
+
+	assertPageLabel(t, &h.router, "Reported coverage")
+	assertPageLabel(t, &h.router, "Not auto-repairable")
+	assertPageLabel(t, &h.router, "None of the current findings can be repaired automatically.")
+	if button := findPageLabel(&h.router, "Repair all"); button == nil || !button.Desc.Disabled {
+		t.Fatal("reported-only coverage offered automatic repair")
+	}
+
+	focus := healthFindingFocus{id: issue.ID, label: issue.Label, from: issue.RangeStart, to: issue.RangeEnd}
+	health.enter(health.list.Position, focus)
+	health.workers.Wait()
+	h.frame()
+	assertPageLabel(t, &h.router, "Use “Show all Data health findings” to see all findings. Repair all covers the entire household.")
+	if findPageLabel(&h.router, "Repair all") != nil || health.focus != focus {
+		t.Fatal("focused coverage lost its selection or offered household repair")
+	}
+}
+
+func TestDataHealthShowsPendingCoverageWithoutClaimingHealthy(t *testing.T) {
+	health := &dataHealthPage{
+		ctx: t.Context(), invalidate: func() {},
+		reader: fixedDataHealthRead{Healthy: true, Issues: []application.HealthIssue{{
+			Kind: application.HealthKindValuationProvisional, Severity: application.HealthSeverityInfo, Action: application.HealthActionNone,
+		}}},
+	}
+	t.Cleanup(health.workers.Wait)
+	h := newShellHarnessWithPages(t, ledgerPages{marketData: &marketDataPage{}, dataHealth: health})
+	h.shell.prefs.saved.Language = settings.LanguageEnglish
+	h.shell.trail = newNavigationTrail(dataHealthRoute)
+	health.read()
+	health.workers.Wait()
+	h.frame()
+
+	assertPageLabel(t, &h.router, "Awaiting update")
+	assertPageLabel(t, &h.router, "Provisional valuation")
+	if findPageLabel(&h.router, "No outstanding gaps") != nil || findPageLabel(&h.router, "Repair all") != nil {
+		t.Fatal("pending coverage claimed a healthy state or offered repair")
+	}
 }

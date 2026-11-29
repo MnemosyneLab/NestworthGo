@@ -69,6 +69,10 @@ func (p *dataHealthPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 		}
 		rows = append(rows, ui.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.HealthFocused), strings.Join(fields, " · ")), view.Colors.Ink)))
 		if p.clearFocus != nil {
+			if p.repair != nil {
+				scope := fmt.Sprintf(l.Text(i18n.HealthFocusedRepairScope), l.Text(i18n.HealthShowAll))
+				rows = append(rows, ui.Rigid(view.Message(scope, view.Colors.SecondaryInk)))
+			}
 			if p.clear.Clicked(gtx) {
 				p.clearFocus(&p.clear)
 				gtx.Execute(op.InvalidateCmd{})
@@ -128,12 +132,17 @@ func (p *dataHealthPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 func healthSummary(view ui.View, report application.MarketDataHealthReport, recheck layout.Widget) layout.Widget {
 	l := view.Language
 	title := l.Text(i18n.HealthHealthy)
+	pending := report.Healthy && healthReportProvisional(&report)
 	var details []string
-	if report.Healthy {
+	switch {
+	case pending:
+		title = l.Text(i18n.HealthAwaitingUpdate)
+		details = append(details, l.Text(i18n.HealthProvisional))
+	case report.Healthy:
 		if day := report.CoverageThrough; day != "" {
 			details = append(details, fmt.Sprintf(l.Text(i18n.HealthCompleteThrough), wealthDay(view, day)))
 		}
-	} else {
+	default:
 		title = l.Text(i18n.HealthIncomplete)
 		if day := report.IncompleteSince; day != "" {
 			title = fmt.Sprintf(l.Text(i18n.HealthIncompleteSince), wealthDay(view, day))
@@ -155,7 +164,7 @@ func healthSummary(view ui.View, report application.MarketDataHealthReport, rech
 	return func(gtx layout.Context) layout.Dimensions {
 		colors := view.Colors
 		icon, fill, ink := lucide.TriangleAlert, ui.Mix(colors.Surface, colors.Warning, 0.18), colors.WarningInk
-		if report.Healthy {
+		if report.Healthy && !pending {
 			icon, fill, ink = lucide.CircleCheck, ui.Mix(colors.Surface, colors.Success, 0.16), colors.Success
 		}
 		return view.Card(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -222,6 +231,9 @@ func (p *dataHealthPage) issueRow(gtx layout.Context, view ui.View, row healthIs
 		name = account + " · " + name
 	}
 	var actions []layout.Widget
+	if action := p.gapAction(gtx, view, issue, name); action != nil {
+		actions = append(actions, action)
+	}
 	if action := p.issueAction(gtx, view, issue, name); action != nil {
 		actions = append(actions, action)
 	}
@@ -341,8 +353,11 @@ func healthReason(reason string) i18n.MessageID {
 func healthIssueAction(issue application.HealthIssue) i18n.MessageID {
 	switch issue.Action {
 	case application.HealthActionRepair:
-		if issue.Executable {
+		if issue.Executable && !issue.Collapsed {
 			return i18n.HealthRepairAvailable
+		}
+		if !issue.Collapsed && issue.Severity != application.HealthSeverityInfo {
+			return i18n.HealthCannotAutoRepair
 		}
 	case application.HealthActionInstrumentEditor:
 		return i18n.HealthCheckInstrument
@@ -351,6 +366,9 @@ func healthIssueAction(issue application.HealthIssue) i18n.MessageID {
 	case application.HealthActionNone:
 		if issue.Kind == application.HealthKindMissingAgentFX || issue.Kind == application.HealthKindMissingAgentPrice {
 			return i18n.HealthAgentNeeded
+		}
+		if issue.Severity != application.HealthSeverityInfo {
+			return i18n.HealthCannotAutoRepair
 		}
 	}
 	return i18n.NoMessage
@@ -404,7 +422,7 @@ func (p *dataHealthPage) issueAction(gtx layout.Context, view ui.View, issue app
 		button := p.issueButton(issue.ID)
 		ready := p.request == nil && p.err == nil && (p.repair == nil || !p.repair.inProgress())
 		if button.Clicked(gtx) && ready {
-			p.openManual(target, button)
+			p.openManual(target, healthIssueFocus(issue, name, p.focus), button)
 			gtx.Execute(op.InvalidateCmd{})
 		}
 		return returnMonthButton(view, button, i18n.MarketManualAdd, nil, ready)

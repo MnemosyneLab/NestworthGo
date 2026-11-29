@@ -131,6 +131,11 @@ func (d *marketManualDraft) layoutFields(gtx layout.Context, view ui.View, now t
 		dims := ui.Place(gtx, view, image.Pt(0, y), x, body)
 		y += dims.Size.Y + gtx.Dp(8)
 	}
+	if d.finding.active() {
+		place(func(gtx layout.Context, view ui.View) layout.Dimensions {
+			return layoutMarketFindingContext(gtx, view, d.finding)
+		})
+	}
 	label := i18n.MarketManualRate
 	currency := ""
 	if i := d.refs.instrument; i != nil {

@@ -82,6 +82,7 @@ type marketDataPage struct {
 	focus                               healthFindingFocus
 	reload                              widget.Clickable
 	health                              widget.Clickable
+	healthScan                          healthReportRead
 	openHealth                          func(*widget.Clickable)
 	list                                [2]widget.List
 	manual                              marketManualQuotes
@@ -115,6 +116,7 @@ type marketDataPage struct {
 }
 
 func (p *marketDataPage) enter(visit marketDataVisit) {
+	p.healthScan.invalidate()
 	p.tab, p.focus = visit.tab, visit.focus
 	p.search.Field.Editor.SingleLine = true
 	if p.search.Field.Text() != visit.search {
@@ -135,6 +137,11 @@ func (p *marketDataPage) visit() marketDataVisit {
 }
 
 func (p *marketDataPage) leave() {
+	p.retireRead()
+	p.healthScan.retire()
+}
+
+func (p *marketDataPage) retireRead() {
 	if p.cancel != nil {
 		p.cancel()
 	}
@@ -142,7 +149,7 @@ func (p *marketDataPage) leave() {
 }
 
 func (p *marketDataPage) read() {
-	p.leave()
+	p.retireRead()
 	ctx, cancel := context.WithCancel(p.ctx)
 	p.cancel, p.err = cancel, nil
 	tab, focus := p.tab, p.focus
@@ -174,9 +181,10 @@ func marketFindingFXPair(focus healthFindingFocus) marketFXPair {
 }
 
 func (p *marketDataPage) update() {
+	p.healthScan.update(p.ctx, &p.workers, p.invalidate)
 	select {
 	case result := <-p.request:
-		p.leave()
+		p.retireRead()
 		p.err = result.err
 		if p.err == nil {
 			p.current[p.tab] = &result.value

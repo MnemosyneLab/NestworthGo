@@ -76,6 +76,13 @@ func TestDataHealthManualFindingReturnsWithoutRescanUntilSave(t *testing.T) {
 		if draft := market.manual.draft; draft == nil || draft.target != tt.target || !draft.available() {
 			t.Fatalf("%s opened %+v, want %+v", tt.issue.ID, draft, tt.target)
 		}
+		finding := market.manual.draft.finding
+		if finding.id != tt.issue.ID || finding.kind != tt.issue.Kind {
+			t.Fatalf("manual form lost its finding: %+v", finding)
+		}
+		if tt.issue.ID == "price" {
+			assertPageLabel(t, &h.router, "Finding window · 2026-11-22 – 2026-11-24")
+		}
 		checkRetained := func() {
 			t.Helper()
 			if market.manual.draft != nil || health.focus != focus || h.shell.trail.current().id != visit || health.report != report || reader.scans.Load() != scans {
@@ -114,4 +121,62 @@ func TestDataHealthManualFindingReturnsWithoutRescanUntilSave(t *testing.T) {
 		t.Fatal("a saved FX quote did not recheck precisely once")
 	}
 	h.focused(health.issueActions[rate.ID])
+}
+
+func TestDataHealthViewGapKeepsPairDatesAndReturnsToTrigger(t *testing.T) {
+	service, _, _, _ := openPortfolioFixture(t, "partial")
+	issue := application.HealthIssue{
+		ID: "missing-sgd", Kind: application.HealthKindMissingManualFX, Action: application.HealthActionManualEntry,
+		CurrencyA: "AUD", CurrencyB: "SGD", Reason: "opening_anchor_missing",
+		RangeStart: "2026-10-10", RangeEnd: "2026-11-28",
+	}
+	reader := &countedHealthReport{data: application.MarketDataHealthReport{Issues: []application.HealthIssue{
+		issue,
+		{ID: "missing-usd", Kind: issue.Kind, Action: issue.Action, CurrencyA: "AUD", CurrencyB: "USD",
+			RangeStart: issue.RangeStart, RangeEnd: issue.RangeEnd},
+	}}}
+	market := &marketDataPage{ctx: t.Context(), reader: service, invalidate: func() {},
+		manual: marketManualQuotes{service: service}, quoteHistoryReader: service}
+	health := &dataHealthPage{ctx: t.Context(), reader: reader, invalidate: func() {}}
+	h := newShellHarnessWithPages(t, ledgerPages{marketData: market, dataHealth: health})
+	h.shell.prefs.saved.Language = settings.LanguageEnglish
+	h.size = image.Pt(900, 600)
+	t.Cleanup(market.workers.Wait)
+	t.Cleanup(health.workers.Wait)
+	settle := func() {
+		for range 3 {
+			h.frame()
+			market.workers.Wait()
+			health.workers.Wait()
+		}
+		h.frame()
+	}
+	parent := healthFindingFocus{from: "2026-10-12", to: "2026-10-15", label: "Synthetic date scope"}
+	h.shell.pendingNavigation = &navigationRequest{target: navigationTarget{route: dataHealthRoute, health: parent}}
+	settle()
+	assertPageLabel(t, &h.router, "View gap")
+	assertPageLabel(t, &h.router, "Add manual quote")
+	assertPageLabel(t, &h.router, "View quote history")
+	button := health.gapActions[issue.ID]
+	if button == nil {
+		t.Fatal("missing the first issue's gap action")
+	}
+	h.router.Source().Execute(key.FocusCmd{Tag: button})
+	h.frame()
+	h.press(key.NameReturn)
+	settle()
+
+	want := healthFindingFocus{id: issue.ID, kind: issue.Kind, action: issue.Action, reason: issue.Reason,
+		currencyA: "AUD", currencyB: "SGD", label: "AUD/SGD", from: parent.from, to: parent.to}
+	if h.shell.activeRoute() != marketDataRoute || market.tab != marketFX || market.focus != want || market.manual.draft != nil {
+		t.Fatalf("gap did not open the exact scoped FX view: active=%s focus=%+v", h.shell.activeRoute(), market.focus)
+	}
+	assertPageLabel(t, &h.router, "Finding window · 2026-10-12 – 2026-10-15")
+	assertPageLabel(t, &h.router, "Opening quote missing")
+	h.click("Back", false)
+	settle()
+	if h.shell.activeRoute() != dataHealthRoute || health.focus != parent || len(health.findings) != 2 {
+		t.Fatalf("back lost the original health scope: %+v", health.focus)
+	}
+	h.focused(button)
 }

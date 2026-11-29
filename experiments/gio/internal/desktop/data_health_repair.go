@@ -165,5 +165,14 @@ func (p *dataHealthPage) repairAction(gtx layout.Context, view ui.View) layout.D
 	if r.previewRead != nil {
 		label = i18n.HealthRepairPlanning
 	}
-	return returnMonthButton(view, &r.open, label, nil, active)(gtx)
+	button := returnMonthButton(view, &r.open, label, nil, active)
+	if p.request != nil || p.err != nil || p.report.ExecutableCount > 0 {
+		return button(gtx)
+	}
+	reason := i18n.HealthRepairNoEligible
+	if p.report.PrerequisiteCount > 0 {
+		reason = i18n.HealthRepairManualFirst
+	}
+	return (ui.Column{Gap: ui.Space4}).Layout(gtx, ui.Rigid(button),
+		ui.Rigid(view.Message(view.Language.Text(reason), view.Colors.SecondaryInk)))
 }
