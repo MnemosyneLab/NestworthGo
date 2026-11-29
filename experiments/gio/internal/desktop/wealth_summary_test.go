@@ -10,6 +10,7 @@ import (
 
 	"github.com/waltwang/nestworth-go/internal/application"
 	"github.com/waltwang/nestworth-go/internal/domain"
+	"github.com/waltwang/nestworth-go/internal/settings"
 )
 
 type wealthSummaryReader struct {
@@ -23,6 +24,83 @@ func (r wealthSummaryReader) HistoricalOverview(_ context.Context, _, to string)
 		result.Right = nil
 	}
 	return result, nil
+}
+
+func TestWealthSummaryDistinguishesUnknownChangeFromZero(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	zero, increase := "0", "41419.82576"
+	partialChange := &application.HistoricalOverviewTotalsChange{Liabilities: &zero}
+	completeChange := &application.HistoricalOverviewTotalsChange{NetWorth: &increase, Assets: &increase, Liabilities: &zero}
+	type comparisonCopy struct {
+		language                  settings.Language
+		mode, unknown, zero, note string
+	}
+	english := comparisonCopy{
+		settings.LanguageEnglish, "Compare dates", "Change B − A · Unknown", "Change B − A · A$0.00",
+		"Right minus left. Balance changes are not investment returns. Scope changes remain labeled.",
+	}
+	chinese := comparisonCopy{
+		settings.LanguageZhCN, "双期对比", "变化 B − A · 未知", "变化 B − A · A$0.00",
+		"右侧减左侧。余额差额不等于投资收益。统计范围变化会保留标记。",
+	}
+	for _, tc := range []struct {
+		name, currency           string
+		copy                     comparisonCopy
+		change                   *application.HistoricalOverviewTotalsChange
+		unknown, zero, increases int
+	}{
+		{name: "partial English", currency: "AUD", copy: english, change: partialChange, unknown: 2, zero: 1},
+		{name: "partial Chinese", currency: "AUD", copy: chinese, change: partialChange, unknown: 2, zero: 1},
+		{name: "all unknown", currency: "AUD", copy: english, unknown: 3},
+		{name: "complete", currency: "AUD", copy: english, change: completeChange, zero: 1, increases: 2},
+		{name: "different currency", currency: "USD", copy: english},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := wealthSummaryReader{
+				wealthHistoryTestReader: wealthHistoryTestReader{origin: &domain.HistoryOrigin{
+					StartedAt: now.AddDate(0, -2, 0), Timezone: "UTC",
+				}},
+				result: application.HistoricalOverviewResult{
+					Left:   application.HistoricalOverviewState{Date: "2026-10-31", Currency: "AUD"},
+					Right:  &application.HistoricalOverviewState{Date: "2026-11-28", Currency: tc.currency},
+					Change: tc.change,
+				},
+			}
+			h, page := openWealthHistoryTest(t, reader, func() time.Time { return now })
+			page.workers.Wait()
+			h.size = image.Pt(900, 600)
+			h.shell.prefs.saved.Language = tc.copy.language
+			h.frame()
+			for _, label := range []string{tc.copy.unknown, tc.copy.zero, tc.copy.note} {
+				if findPageLabel(&h.router, label) != nil {
+					t.Fatalf("single-date summary contains %q", label)
+				}
+			}
+			h.click(tc.copy.mode, false)
+			page.workers.Wait()
+			h.frame()
+
+			counts := make(map[string]int)
+			// AppendSemantics already includes descendants in its flat slice.
+			for _, node := range h.router.AppendSemantics(nil) {
+				counts[node.Desc.Label]++
+			}
+			expected := map[string]int{
+				tc.copy.unknown:               tc.unknown,
+				tc.copy.zero:                  tc.zero,
+				tc.copy.note:                  1,
+				"Change B − A · +A$41,419.83": tc.increases,
+			}
+			if tc.currency != "AUD" {
+				assertPageLabel(t, &h.router, "Base currency differs between A and B.")
+			}
+			for label, want := range expected {
+				if got := counts[label]; got != want {
+					t.Errorf("%q appears %d times, want %d", label, got, want)
+				}
+			}
+		})
+	}
 }
 
 func TestWealthSummaryFlagsUnpricedFiguresAndOpensMatchingEvidence(t *testing.T) {

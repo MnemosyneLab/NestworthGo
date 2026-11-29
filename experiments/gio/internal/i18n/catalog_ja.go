@@ -790,6 +790,8 @@ var japaneseCatalog = catalog{
 	WealthAccountBalance:        "残高",
 	WealthAccountComponents:     "口座の内訳を表示または非表示",
 	WealthAccountDelta:          "変化 B − A",
+	WealthAccountDeltaUnknown:   "不明",
+	WealthAccountDeltaNote:      "右 − 左。残高の増減は投資収益ではありません。対象範囲の変更は明示します。",
 	WealthAccountAbsent:         "この日付には存在しません",
 	WealthAccountExcluded:       "純資産の計算対象外",
 	WealthAccountLoading:        "口座の記録を読み込み中…",

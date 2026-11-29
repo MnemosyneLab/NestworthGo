@@ -791,6 +791,8 @@ var englishCatalog = catalog{
 	WealthAccountBalance:        "Balance",
 	WealthAccountComponents:     "Show or hide account components",
 	WealthAccountDelta:          "Change B − A",
+	WealthAccountDeltaUnknown:   "Unknown",
+	WealthAccountDeltaNote:      "Right minus left. Balance changes are not investment returns. Scope changes remain labeled.",
 	WealthAccountAbsent:         "Not present on this date",
 	WealthAccountExcluded:       "Excluded from net worth",
 	WealthAccountLoading:        "Loading account capture…",

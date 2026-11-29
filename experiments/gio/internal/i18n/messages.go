@@ -743,6 +743,8 @@ const (
 	WealthAccountBalance
 	WealthAccountComponents
 	WealthAccountDelta
+	WealthAccountDeltaUnknown
+	WealthAccountDeltaNote
 	WealthAccountAbsent
 	WealthAccountExcluded
 	WealthAccountLoading

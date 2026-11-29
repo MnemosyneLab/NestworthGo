@@ -14,9 +14,10 @@ import (
 
 func (p *wealthHistoryPage) wealthAccountSummary(view ui.View, result *application.HistoricalOverviewResult) []ui.ColumnChild {
 	l := view.Language
+	compared := result.Right != nil
 	headline := result.Left
 	var headlineDate string
-	if result.Right != nil {
+	if compared {
 		headline = *result.Right
 		headlineDate = wealthEndpointLabel(l, view, headline, 1)
 	}
@@ -34,7 +35,8 @@ func (p *wealthHistoryPage) wealthAccountSummary(view ui.View, result *applicati
 	if change == nil {
 		change = result.Change
 	}
-	if change != nil && result.Right != nil && headline.Currency == result.Left.Currency {
+	comparable := compared && headline.Currency == result.Left.Currency
+	if comparable && change != nil {
 		metrics[0].change, metrics[1].change, metrics[2].change = change.NetWorth, change.Assets, change.Liabilities
 	}
 	rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -46,11 +48,14 @@ func (p *wealthHistoryPage) wealthAccountSummary(view ui.View, result *applicati
 						ui.Rigid(view.Body(ui.TextCaptionStrong, l.Text(metric.label), view.Colors.SecondaryInk)),
 					}
 					main = append(main, wealthSummaryFigure(view, metric.label, headlineDate, metric.main, ui.TextMoneyLG)...)
-					if metric.change != nil {
-						value := wealthExactMoney(view, metric.change, headline.Currency, metric.label == i18n.Liabilities, true)
+					if comparable {
+						value := l.Text(i18n.WealthAccountDeltaUnknown)
+						if metric.change != nil {
+							value = wealthExactMoney(view, metric.change, headline.Currency, metric.label == i18n.Liabilities, true)
+						}
 						main = append(main, ui.Rigid(view.Body(ui.TextCaptionStrong, l.Text(i18n.WealthAccountDelta)+" · "+value, view.Colors.SecondaryInk)))
 					}
-					if result.Right != nil {
+					if compared {
 						main = append(main, ui.Rigid(view.Hairline))
 						main = append(main, wealthSummaryFigure(view, metric.label, baselineDate, metric.base, ui.TextLabel)...)
 					}
@@ -58,6 +63,9 @@ func (p *wealthHistoryPage) wealthAccountSummary(view ui.View, result *applicati
 				})
 			})
 	})}
+	if compared {
+		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.WealthAccountDeltaNote), view.Colors.SecondaryInk)))
+	}
 	rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
 		states := []application.HistoricalOverviewState{result.Left}
 		if result.Right != nil {

@@ -791,6 +791,8 @@ var traditionalChineseCatalog = catalog{
 	WealthAccountBalance:        "餘額",
 	WealthAccountComponents:     "顯示或隱藏帳戶組成",
 	WealthAccountDelta:          "變化 B − A",
+	WealthAccountDeltaUnknown:   "未知",
+	WealthAccountDeltaNote:      "右側減左側。餘額差額不等於投資收益。統計範圍變化會保留標記。",
 	WealthAccountAbsent:         "此日期沒有記錄",
 	WealthAccountExcluded:       "未計入淨資產",
 	WealthAccountLoading:        "正在讀取帳戶記錄…",
