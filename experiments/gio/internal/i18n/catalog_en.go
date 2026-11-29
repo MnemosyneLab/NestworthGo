@@ -764,7 +764,11 @@ var englishCatalog = catalog{
 	WealthCoverageComplete:      "Coverage verified",
 	WealthCoverageEstimated:     "Estimated coverage",
 	WealthCoveragePartial:       "Partial coverage",
+	WealthCoverageUnpriced:      "Unpriced items · %d",
+	WealthCoverageEvidence:      "View account evidence",
 	WealthAccountAvailableDates: "Available dates: %s · %s",
+	WealthCaptureReadOnly:       "Read only",
+	WealthCaptureRefreshHint:    "Refresh to include new records and quotes.",
 
 	WealthAccountTab:            "Account details",
 	WealthTrendTab:              "Time trend",

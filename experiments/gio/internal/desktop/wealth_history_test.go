@@ -38,8 +38,12 @@ func (r wealthHistoryTestReader) HistoricalOverviewSeries(ctx context.Context, f
 	return r.load(ctx, wealthDateRange{from, to})
 }
 
-func (r wealthHistoryTestReader) HistoricalOverview(context.Context, string, string) (application.HistoricalOverviewResult, error) {
-	return application.HistoricalOverviewResult{}, nil
+func (r wealthHistoryTestReader) HistoricalOverview(_ context.Context, from, to string) (application.HistoricalOverviewResult, error) {
+	result := application.HistoricalOverviewResult{Left: application.HistoricalOverviewState{Date: from}}
+	if to != "" {
+		result.Right = &application.HistoricalOverviewState{Date: to, Current: to == "current"}
+	}
+	return result, nil
 }
 
 func openWealthHistoryTest(t *testing.T, reader wealthHistoryReader, clock func() time.Time, historyService ...*application.Service) (*previewHarness, *wealthHistoryPage) {
@@ -435,6 +439,13 @@ func TestWealthHistoryMatchesWailsOnReadOnlySyntheticCopies(t *testing.T) {
 	if err != nil || page.lens != wealthAllocationLens || page.accounts.current == nil || !reflect.DeepEqual(allocation, *page.accounts.current) {
 		t.Fatalf("default allocation did not match the Wails endpoint: %v, %v", err, page.accounts.err)
 	}
+	h.size = image.Pt(900, 600)
+	h.frame()
+	if net := findPageLabel(&h.router, "Net worth"); net == nil || !net.Desc.Bounds.Overlaps(image.Rectangle{Max: h.size}) {
+		t.Fatalf("valuation summary is outside the initial viewport: %+v", net)
+	}
+	h.size = image.Pt(1160, 1100)
+	h.frame()
 	assertPageLabel(t, &h.router, "Valued assets only · Missing components 1")
 	h.click("Original currency", false)
 	if !page.allocation.currency {
@@ -443,11 +454,12 @@ func TestWealthHistoryMatchesWailsOnReadOnlySyntheticCopies(t *testing.T) {
 	h.size = image.Pt(900, 700)
 	h.shell.stage.Position.Offset = 325
 	h.frame()
+	category := h.revealed("AUD · A$50.00 · 100%", false)
 	before := h.shell.stage.Position.Offset
 	if before <= 0 {
 		t.Fatal("allocation fixture did not scroll")
 	}
-	h.click("AUD · A$50.00 · 100%", false)
+	h.clickAt(category.Min.Add(category.Max).Div(2))
 	h.frame()
 	assertPageLabel(t, &h.router, "Category: AUD")
 	h.focused(&page.allocation.clear)
@@ -521,11 +533,15 @@ func TestWealthHistoryMatchesWailsOnReadOnlySyntheticCopies(t *testing.T) {
 	page.workers.Wait()
 	h.frame()
 	h.click("Compare dates", false)
+	page.workers.Wait()
+	h.frame()
+	if page.accounts.visibleCapture() == nil || !reflect.DeepEqual(compare, *page.accounts.visibleCapture()) {
+		t.Fatalf("switching modes did not immediately show the Wails comparison: %v", page.accounts.err)
+	}
 	h.click("A baseline", true)
 	h.press(key.NameRightArrow)
 	h.press(key.NameLeftArrow)
 	h.press(key.NameReturn)
-	h.click("Capture accounts", false)
 	page.workers.Wait()
 	h.frame()
 	if page.accounts.current == nil || !reflect.DeepEqual(compare, *page.accounts.current) {
@@ -604,14 +620,12 @@ func TestWealthHistoryMatchesWailsOnReadOnlySyntheticCopies(t *testing.T) {
 	assertPageLabel(t, &h.router, "Missing exchange rate · AUD / USD · Manual quote")
 	assertPageLabel(t, &h.router, "1 USD = 1.2345 AUD · Manual quote · 2026-08-02 11:00")
 	h.click("Swap A and B", false)
-	h.click("Capture accounts", false)
 	page.workers.Wait()
 	h.frame()
 	assertPageLabel(t, &h.router, "A · 2026-08-02 · Coverage verified")
 	assertPageLabel(t, &h.router, "B · 2026-08-01 · Partial coverage")
 	h.click("Swap A and B", false)
 	h.click("Date vs. now", false)
-	h.click("Capture accounts", false)
 	page.workers.Wait()
 	h.frame()
 	current, err := wailsAnalytics.HistoricalOverview(ctx, "2026-08-01", "current")

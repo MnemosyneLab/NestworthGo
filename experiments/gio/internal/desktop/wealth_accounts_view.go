@@ -18,10 +18,13 @@ import (
 	"github.com/waltwang/nestworth-go/internal/domain"
 )
 
+const wealthCaptureDateWidth = 210
+
 func (p *wealthHistoryPage) layoutWealthTabs(gtx layout.Context, view ui.View) layout.Dimensions {
 	l := view.Language
+	comparing := p.accounts.draft.mode != wealthSingleDay
 	allocationLabel := i18n.WealthAllocationTab
-	if p.accounts.current != nil && p.accounts.current.Right != nil {
+	if comparing {
 		allocationLabel = i18n.WealthAllocationCompare
 	}
 	type tab struct {
@@ -34,7 +37,7 @@ func (p *wealthHistoryPage) layoutWealthTabs(gtx layout.Context, view ui.View) l
 		{&p.accountsTab, i18n.WealthAccountTab, p.lens == wealthAccountsLens},
 		{&p.trendTab, i18n.WealthTrendTab, p.lens == wealthTrendLens},
 	}
-	if p.accounts.current != nil && p.accounts.current.Right != nil {
+	if comparing {
 		tabs = append([]tab{{&p.changeTab, i18n.WealthChangeTab, p.lens == wealthChangeLens}}, tabs...)
 	}
 	return view.TabTrack(gtx, len(tabs), func(gtx layout.Context, index int) layout.Dimensions {
@@ -58,102 +61,58 @@ func (p *wealthHistoryPage) layoutWealthAccounts(gtx layout.Context, view ui.Vie
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
-	labels := [...]i18n.MessageID{i18n.WealthAccountSingle, i18n.WealthAccountCompareDate, i18n.WealthAccountCompareCurrent}
 	for index := range a.modes {
 		if a.modes[index].Clicked(gtx) {
-			a.draft.mode = wealthAccountMode(index)
+			dates := a.draft
+			dates.mode = wealthAccountMode(index)
+			p.selectAccountDates(dates, now)
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
 	if a.draft.mode == wealthCompareDate && a.swap.Clicked(gtx) {
-		a.draft.from, a.draft.to = a.draft.to, a.draft.from
+		dates := a.draft
+		dates.from, dates.to = dates.to, dates.from
+		p.selectAccountDates(dates, now)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	valid := p.validAccountDates(a.draft, now)
-	if a.reload.Clicked(gtx) && valid && (a.request == nil || a.draft != a.requested) {
+	if a.reload.Clicked(gtx) && valid && a.request == nil {
 		p.readAccounts(a.draft)
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	width, gap := gtx.Constraints.Max.X, gtx.Dp(ui.Space8)
+	width := gtx.Constraints.Max.X
 	last := p.origin.lastClosed(now).Format(time.DateOnly)
-	modes := view.TabTrack(gtx, len(labels), func(gtx layout.Context, index int) layout.Dimensions {
-		view.Focus.Watch(gtx, &a.modes[index])
-		return view.TabSegment(&a.modes[index], l.Text(labels[index]), a.draft.mode == wealthAccountMode(index))(gtx)
+	controls := ui.Place(gtx, view, image.Point{}, width, func(gtx layout.Context, view ui.View) layout.Dimensions {
+		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
+			padding := gtx.Dp(ui.Space20)
+			view.Origin = view.Origin.Add(image.Pt(padding, padding))
+			return p.layoutWealthCaptureControls(gtx, view, now, last)
+		})
 	})
-	offset := modes.Size.Y + gap
-	dates := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-		options := ui.DateOptions{Today: last, Min: p.origin.first, Max: last, Format: view.DateFormat, WeekStart: time.Monday}
-		if view.WeekStart == "sunday" {
-			options.WeekStart = time.Sunday
-		}
-		label := i18n.WealthAccountDateA
-		if a.draft.mode == wealthSingleDay {
-			label = i18n.WealthAccountDate
-		}
-		fields := []analysisFilterField{analysisDate(&a.earlier, label, options, a.draft.from, func(value string) {
-			a.draft.from = value
-			gtx.Execute(op.InvalidateCmd{})
-		})}
-		if a.draft.mode == wealthCompareDate {
-			fields = append(fields, analysisDate(&a.later, i18n.WealthAccountDateB, options, a.draft.to, func(value string) {
-				a.draft.to = value
-				gtx.Execute(op.InvalidateCmd{})
-			}))
-		} else if a.draft.mode == wealthCompareCurrent {
-			fields = append(fields, func(gtx layout.Context, view ui.View) layout.Dimensions {
-				return (ui.Column{Gap: ui.Space4}).Layout(gtx,
-					ui.Rigid(view.Body(ui.TextCaptionStrong, l.Text(i18n.WealthAccountDateB), view.Colors.SecondaryInk)),
-					ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return view.Badge(gtx, ui.BadgeNeutral, l.Text(i18n.WealthCapturedCurrent))
-					}))
-			})
-		}
-		return (ui.Grid{MinColumn: 200, MaxColumns: 2, Gap: 10}).Layout(gtx, view, len(fields),
-			func(gtx layout.Context, view ui.View, index int) layout.Dimensions { return fields[index](gtx, view) })
-	})
-	offset += dates.Size.Y + gap
-	valid = p.validAccountDates(a.draft, now)
-	shortcuts := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-		label := i18n.WealthAccountCapture
-		if p.lens == wealthAllocationLens {
-			label = i18n.WealthAllocationCapture
-		}
-		switch {
-		case a.request != nil:
-			label = i18n.WealthAccountLoading
-		case a.err != nil && a.draft == a.requested:
-			label = i18n.HistoryRetry
-		case a.current != nil && a.draft == a.captured:
-			label = i18n.WealthRefreshDate
-			if a.draft.mode != wealthSingleDay {
-				label = i18n.WealthRefreshComparison
-			}
-		}
-		var actions []layout.Widget
-		if a.draft.mode == wealthCompareDate {
-			actions = append(actions, returnMonthButton(view, &a.swap, i18n.WealthAccountSwap, nil, a.draft.from != a.draft.to))
-		}
-		actions = append(actions, returnMonthButton(view, &a.reload, label, nil, valid && (a.request == nil || a.draft != a.requested)))
-		return p.layoutWealthCaptureShortcuts(gtx, view, now, actions...)
-	})
-	offset += shortcuts.Size.Y + gap
+	offset := controls.Size.Y + gtx.Dp(ui.Space12)
 	body := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-		dates := fmt.Sprintf(l.Text(i18n.WealthAccountAvailableDates), healthDateRange(view, p.origin.first, last), p.origin.location)
-		rows := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextCaption, dates, view.Colors.SecondaryInk))}
+		rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutWealthTabs(gtx, view) })}
+		result := a.visibleCapture()
+		if !p.validAccountDates(a.draft, now) {
+			result = nil
+		}
 		if a.err != nil {
 			rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.WealthAccountFailed), view.Colors.ErrorInk)))
-			if a.current != nil {
+			if result != nil {
 				rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.WealthHistoryRetained), view.Colors.SecondaryInk)))
 			}
 		}
-		if result := a.current; result != nil {
-			rows = append(rows, wealthAccountSummary(view, *result)...)
+		if result != nil {
+			if captured, err := time.Parse(time.RFC3339Nano, result.CapturedAt); err == nil {
+				note := valuationReadTime(view, captured) + " · " + l.Text(i18n.WealthCaptureRefreshHint)
+				rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, note, view.Colors.SecondaryInk)))
+			}
+			rows = append(rows, p.wealthAccountSummary(view, result)...)
 			if result.Reconciliation != nil {
 				rows = append(rows, ui.Rigid(p.reconciliationSummary(view, result)))
 			}
 		}
-		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutWealthTabs(gtx, view) }))
-		if result := a.current; result != nil {
+		if result != nil {
 			switch p.lens {
 			case wealthAllocationLens:
 				rows = append(rows, p.allocationRows(gtx, view, *result)...)
@@ -183,6 +142,89 @@ func (p *wealthHistoryPage) layoutWealthAccounts(gtx layout.Context, view ui.Vie
 		return (ui.Column{Gap: 10, MinFill: 310}).Layout(gtx, rows...)
 	})
 	return layout.Dimensions{Size: image.Pt(width, offset+body.Size.Y)}
+}
+
+func (p *wealthHistoryPage) layoutWealthCaptureControls(gtx layout.Context, view ui.View, now time.Time, last string) layout.Dimensions {
+	a, l := &p.accounts, view.Language
+	width, gap := gtx.Constraints.Max.X, gtx.Dp(ui.Space8)
+	labels := [...]i18n.MessageID{i18n.WealthAccountSingle, i18n.WealthAccountCompareDate, i18n.WealthAccountCompareCurrent}
+	modes := view.TabTrack(gtx, len(labels), func(gtx layout.Context, index int) layout.Dimensions {
+		view.Focus.Watch(gtx, &a.modes[index])
+		return view.TabSegment(&a.modes[index], l.Text(labels[index]), a.draft.mode == wealthAccountMode(index))(gtx)
+	})
+	offset := modes.Size.Y + gap
+	dates := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
+		options := ui.DateOptions{Today: last, Min: p.origin.first, Max: last, Format: view.DateFormat, WeekStart: time.Monday}
+		if view.WeekStart == "sunday" {
+			options.WeekStart = time.Sunday
+		}
+		label := i18n.WealthAccountDateA
+		if a.draft.mode == wealthSingleDay {
+			label = i18n.WealthAccountDate
+		}
+		fields := []analysisFilterField{analysisDate(&a.earlier, label, options, a.draft.from, func(value string) {
+			dates := a.draft
+			dates.from = value
+			p.selectAccountDates(dates, now)
+			gtx.Execute(op.InvalidateCmd{})
+		})}
+		if a.draft.mode == wealthCompareDate {
+			fields = append(fields, analysisDate(&a.later, i18n.WealthAccountDateB, options, a.draft.to, func(value string) {
+				dates := a.draft
+				dates.to = value
+				p.selectAccountDates(dates, now)
+				gtx.Execute(op.InvalidateCmd{})
+			}))
+		} else if a.draft.mode == wealthCompareCurrent {
+			fields = append(fields, func(gtx layout.Context, view ui.View) layout.Dimensions {
+				return (ui.Column{Gap: ui.Space4}).Layout(gtx,
+					ui.Rigid(view.Body(ui.TextCaptionStrong, l.Text(i18n.WealthAccountDateB), view.Colors.SecondaryInk)),
+					ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return view.Badge(gtx, ui.BadgeNeutral, l.Text(i18n.WealthCapturedCurrent))
+					}))
+			})
+		}
+		const dateGap = ui.Space8
+		dateWidth := len(fields)*gtx.Dp(wealthCaptureDateWidth) + (len(fields)-1)*gtx.Dp(dateGap)
+		return ui.Place(gtx, view, image.Point{}, min(width, dateWidth), func(gtx layout.Context, view ui.View) layout.Dimensions {
+			return (ui.Grid{MinColumn: wealthCaptureDateWidth, MaxColumns: 2, Gap: dateGap}).Layout(gtx, view, len(fields),
+				func(gtx layout.Context, view ui.View, index int) layout.Dimensions { return fields[index](gtx, view) })
+		})
+	})
+	offset += dates.Size.Y + gap
+	shortcuts := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
+		label := i18n.WealthAccountCapture
+		if p.lens == wealthAllocationLens {
+			label = i18n.WealthAllocationCapture
+		}
+		switch {
+		case a.request != nil:
+			label = i18n.WealthAccountLoading
+		case a.err != nil:
+			label = i18n.HistoryRetry
+		case a.visibleCapture() != nil:
+			label = i18n.WealthRefreshDate
+			if a.draft.mode != wealthSingleDay {
+				label = i18n.WealthRefreshComparison
+			}
+		}
+		var actions []layout.Widget
+		if a.draft.mode == wealthCompareDate {
+			actions = append(actions, returnMonthButton(view, &a.swap, i18n.WealthAccountSwap, nil, a.draft.from != a.draft.to))
+		}
+		actions = append(actions, returnMonthButton(view, &a.reload, label, nil, p.validAccountDates(a.draft, now) && a.request == nil))
+		return p.layoutWealthCaptureShortcuts(gtx, view, now, actions...)
+	})
+	offset += shortcuts.Size.Y + gap
+	availability := fmt.Sprintf(l.Text(i18n.WealthAccountAvailableDates), healthDateRange(view, p.origin.first, last), p.origin.location)
+	availability += " · " + l.Text(i18n.WealthCaptureReadOnly)
+	if a.draft.mode != wealthSingleDay {
+		availability += " · " + l.Text(i18n.WealthAccountDelta)
+	}
+	note := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
+		return view.Body(ui.TextCaption, availability, view.Colors.SecondaryInk)(gtx)
+	})
+	return layout.Dimensions{Size: image.Pt(width, offset+note.Size.Y)}
 }
 
 func wealthEndpointLabel(l i18n.Language, view ui.View, endpoint application.HistoricalOverviewState, index int) string {

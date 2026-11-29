@@ -764,7 +764,11 @@ var traditionalChineseCatalog = catalog{
 	WealthCoverageComplete:      "估值涵蓋完整",
 	WealthCoverageEstimated:     "含估算估值",
 	WealthCoveragePartial:       "估值涵蓋不完整",
+	WealthCoverageUnpriced:      "%d 項未估值",
+	WealthCoverageEvidence:      "查看帳戶依據",
 	WealthAccountAvailableDates: "可選日期：%s · %s",
+	WealthCaptureReadOnly:       "唯讀",
+	WealthCaptureRefreshHint:    "重新整理後納入新增記錄與報價。",
 
 	WealthAccountTab:            "帳戶明細",
 	WealthTrendTab:              "時間走勢",

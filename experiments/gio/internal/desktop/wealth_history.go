@@ -98,6 +98,7 @@ type wealthHistoryPage struct {
 	detail                               *wealthDetail
 	returnDetail                         *wealthDetail
 	detailFocus                          event.Tag
+	coverageEvidence                     [2]widget.Clickable
 	openHistory                          func(history.Filters, event.Tag)
 	changeTab                            widget.Clickable
 	allocationTab, accountsTab, trendTab widget.Clickable
@@ -124,7 +125,7 @@ func (p *wealthHistoryPage) enter() {
 	case p.lens != wealthTrendLens:
 		if resume {
 			p.readAccounts(p.accounts.requested)
-		} else if p.accounts.current == nil && p.accounts.err == nil && p.validAccountDates(p.accounts.draft, p.clock()) {
+		} else if p.accounts.visibleCapture() == nil && p.accounts.err == nil && p.validAccountDates(p.accounts.draft, p.clock()) {
 			p.readAccounts(p.accounts.draft)
 		}
 	case resume || p.current == nil && p.err == nil && p.origin.permits(p.requested, p.clock()):

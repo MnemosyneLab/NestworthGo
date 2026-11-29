@@ -634,7 +634,11 @@ const (
 	WealthCoverageComplete
 	WealthCoverageEstimated
 	WealthCoveragePartial
+	WealthCoverageUnpriced
+	WealthCoverageEvidence
 	WealthAccountAvailableDates
+	WealthCaptureReadOnly
+	WealthCaptureRefreshHint
 	WealthHistoryMissing
 	WealthHistoryQuoteAge
 	WealthHistoryScopeChanged

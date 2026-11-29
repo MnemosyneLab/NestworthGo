@@ -764,7 +764,11 @@ var simplifiedChineseCatalog = catalog{
 	WealthCoverageComplete:      "覆盖已验证",
 	WealthCoverageEstimated:     "含估算估值",
 	WealthCoveragePartial:       "估值覆盖不完整",
+	WealthCoverageUnpriced:      "%d 项未估值",
+	WealthCoverageEvidence:      "查看账户依据",
 	WealthAccountAvailableDates: "可选日期：%s · %s",
+	WealthCaptureReadOnly:       "只读",
+	WealthCaptureRefreshHint:    "刷新后纳入新增记录和报价。",
 
 	WealthAccountTab:            "账户明细",
 	WealthTrendTab:              "时间走势",

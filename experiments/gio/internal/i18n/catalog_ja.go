@@ -763,7 +763,11 @@ var japaneseCatalog = catalog{
 	WealthCoverageComplete:      "評価済み",
 	WealthCoverageEstimated:     "推定評価",
 	WealthCoveragePartial:       "一部未評価",
+	WealthCoverageUnpriced:      "未評価の項目 · %d",
+	WealthCoverageEvidence:      "口座の根拠を表示",
 	WealthAccountAvailableDates: "利用可能な日付：%s・%s",
+	WealthCaptureReadOnly:       "読み取り専用",
+	WealthCaptureRefreshHint:    "再読み込みすると新しい記録と価格が反映されます。",
 
 	WealthAccountTab:            "口座の詳細",
 	WealthTrendTab:              "時系列の推移",

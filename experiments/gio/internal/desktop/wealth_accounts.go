@@ -24,6 +24,13 @@ type wealthAccountDates struct {
 	from, to string
 }
 
+func (d wealthAccountDates) captureKey() wealthAccountDates {
+	if d.mode != wealthCompareDate {
+		d.to = ""
+	}
+	return d
+}
+
 type wealthAccountCapture struct {
 	draft, requested, captured wealthAccountDates
 	request                    <-chan historyResult[application.HistoricalOverviewResult]
@@ -41,12 +48,41 @@ type wealthAccountCapture struct {
 	details                    map[string]*widget.Clickable
 }
 
+func (a *wealthAccountCapture) visibleCapture() *application.HistoricalOverviewResult {
+	if a.captured == a.draft.captureKey() {
+		return a.current
+	}
+	return nil
+}
+
 func (p *wealthHistoryPage) validAccountDates(dates wealthAccountDates, now time.Time) bool {
 	return p.origin.permits(wealthDateRange{dates.from, dates.from}, now) &&
 		(dates.mode != wealthCompareDate || p.origin.permits(wealthDateRange{dates.to, dates.to}, now))
 }
 
+func (p *wealthHistoryPage) selectAccountDates(dates wealthAccountDates, now time.Time) {
+	a := &p.accounts
+	previous := a.draft.captureKey()
+	a.draft = dates
+	if previous == dates.captureKey() {
+		return
+	}
+	if previous.mode != dates.mode && p.lens != wealthAccountsLens {
+		p.lens = wealthAllocationLens
+		if dates.mode != wealthSingleDay {
+			p.lens = wealthChangeLens
+		}
+	}
+	if p.validAccountDates(dates, now) {
+		p.readAccounts(dates)
+	} else {
+		p.leave()
+		a.err = nil
+	}
+}
+
 func (p *wealthHistoryPage) readAccounts(dates wealthAccountDates) {
+	dates = dates.captureKey()
 	p.leave()
 	ctx, cancel := context.WithCancel(p.ctx)
 	p.cancel, p.accounts.requested, p.accounts.err = cancel, dates, nil
@@ -67,14 +103,11 @@ func (p *wealthHistoryPage) updateAccounts() {
 	select {
 	case result := <-a.request:
 		p.leave()
+		if a.requested != a.draft.captureKey() {
+			return
+		}
 		a.err = result.err
 		if result.err == nil {
-			switch {
-			case p.lens == wealthAllocationLens && result.value.Right != nil && (a.current == nil || a.current.Right == nil):
-				p.lens = wealthChangeLens
-			case p.lens == wealthChangeLens && result.value.Right == nil:
-				p.lens = wealthAllocationLens
-			}
 			if a.captured != a.requested {
 				a.list.Position = layout.Position{}
 				a.category = wealthAllocationFilter{}
@@ -103,7 +136,7 @@ func (p *wealthHistoryPage) selectEndpointLens(lens wealthHistoryLens) {
 		}
 		p.accounts.draft = wealthAccountDates{from: chosen, to: p.draft.to}
 	}
-	if p.accounts.current == nil && p.accounts.request == nil && p.accounts.err == nil {
+	if p.accounts.visibleCapture() == nil && p.accounts.request == nil && p.accounts.err == nil && p.validAccountDates(p.accounts.draft, p.clock()) {
 		p.readAccounts(p.accounts.draft)
 	}
 }
