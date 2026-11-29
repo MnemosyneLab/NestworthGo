@@ -29,3 +29,21 @@ Mac mini，Apple Silicon，macOS 27.2（26B123），Go 1.27.4。Wails 和修复�
 关闭应用后只读核对 17 个合成副本的 schema 和表数据。两份保存副本分别只追加 1 条带原精度的 AUD/SGD 手工报价，UTC 引用时间 `2026-10-09T16:00:00.000Z` 对应当地 10 月 10 日 00:00。没有保存取消时输入的报价，也没有覆盖其他报价。只有既有应用启动配置、修订记录和衍生日快照按各样本更新。对保存后的两份数据库分别调用真实 Go 应用服务和 Wails facade，均得到 72 个缺口、0 项可自动修复、1 项前置条件。
 
 相关 Gio 桌面测试、Wails 配对分析回归、响应式守卫、i18n 和可访问性测试通过。测试覆盖健康读取失败与重试、自动修复预览、过期及取消、缺口日期范围和原按钮回焦、人工补录后重扫。原生测试使用了键盘 Escape、Return 及焦点读回。本轮未确认供应商批量执行、未保存来源切换，也未运行 VoiceOver 或性能对比。独立云端 UI 复验由协调者执行。
+
+## PR #308 布局和限定动作复验
+
+本次以同一缺 FX 种子重跑简中 `1280×800` 浅色和 `900×600` 深色。Wails 签名包来自 `ab51751381e46c9623c0cceb6ccff11303df4f5b`，修复前 Gio 来自 `5d61bfa592e1a9963219a24fdb6a211f2e228d8a`，新版 Gio 来自 `dcf7f9bf51ce89bef82db76dc7be7b77d55f4c01`。经签名与版本校验后，将新版原位更新到固定 Gio QA 路径。
+
+| 验收 | Mac 原生结果 | 原图 |
+| --- | --- | --- |
+| 1280 浅色健康页 | 页面标题为「数据健康」，侧栏入口仍为「数据维护」。97 个缺口和 2 个前置条件在同一摘要卡。「全部修复」位于卡内右侧，原因在卡内可读，「重新检查」独占一行，前置和覆盖分别成组，严重度保留。点击重新检查后仍为 97。 | [Wails](screenshots/pr308-wails-1280-light-health.jpg) · [修前 Gio](screenshots/pr308-before-gio-1280-light-health.jpg) · [修后 Gio](screenshots/pr308-gio-1280-light-health.jpg) |
+| 900 深色健康页 | 标题、摘要、按钮、禁用原因、首个前置条件及其动作在首屏完整可读。滚动可达覆盖发现、警告标签、日期和详情动作。 | [Wails](screenshots/pr308-wails-900-dark-health.jpg) · [修前 Gio](screenshots/pr308-before-gio-900-dark-health.jpg) · [修后 Gio](screenshots/pr308-gio-900-dark-health.jpg) · [滚动后](screenshots/pr308-gio-900-dark-health-coverage-scroll.jpg) |
+| 1280 浅色限定 FX | 「查看缺口」打开只含 AUD/SGD 的报价页。汇率子标签上方的卡展示 2026-10-10 至 2026-11-28、缺少期初报价、当前报价和历史缺口的区别以及三项动作。原有行内历史、来源和 Agent 证据入口仍可见。 | [Wails](screenshots/pr308-wails-1280-light-scope.jpg) · [修前 Gio](screenshots/pr308-before-gio-1280-light-scope.jpg) · [修后 Gio](screenshots/pr308-gio-1280-light-scope.jpg) |
+| 900 深色限定 FX | 三项动作、两端日期和整句历史提醒同屏。汇率行及原动作保持可达。 | [Wails](screenshots/pr308-wails-900-dark-scope.jpg) · [修前 Gio](screenshots/pr308-before-gio-900-dark-scope.jpg) · [修后 Gio](screenshots/pr308-gio-900-dark-scope.jpg) |
+| 直接补录和回焦 | 两种尺寸的「补充手工数据」均保留 AUD/SGD、缺口日期范围，并预填 10 月 10 日。深色窄窗输入测试值后按 Escape，仍为 97 个缺口并回焦卡内同一按钮。 | [Wails 窄窗](screenshots/pr308-wails-900-dark-scope-manual.jpg) · [Gio 常规](screenshots/pr308-gio-1280-light-scope-manual.jpg) · [Gio 窄窗](screenshots/pr308-gio-900-dark-scope-manual.jpg) · [取消回焦](screenshots/pr308-gio-900-dark-scope-cancel-focus.jpg) |
+| 历史和限定健康 | 卡内历史保留 AUD/SGD 方向和日期范围，Escape 恢复历史按钮。窄窗用 Tab 和 Return 操作历史及「在数据健康中处理」。限定健康只显示相应问题，返回恢复卡内健康按钮，再返回恢复原健康页的「查看缺口」。 | [Wails 历史](screenshots/pr308-wails-1280-light-scope-history.jpg) · [Gio 窄窗历史](screenshots/pr308-gio-900-dark-scope-history.jpg) · [Gio 限定健康](screenshots/pr308-gio-900-dark-focused-health.jpg) · [Gio 卡内回焦](screenshots/pr308-gio-1280-light-scope-return.jpg) |
+| 卡内实存 | 从卡内表单在另一隔离副本保存一次 AUD/SGD `0.900000000123`。回执保持精度和日期，焦点回到卡内补录按钮。健康计数降至 72，AUD/USD 保留。 | [回执](screenshots/pr308-gio-900-dark-scope-saved.jpg) · [剩余缺口](screenshots/pr308-gio-900-dark-health-after-save.jpg) |
+
+只读复核七份副本的 schema 和表变化。对照、取消和导航的六份副本没有新增汇率。实存副本只追加一条手工报价，UTC 引用时间为 `2026-10-09T16:00:00.000Z`。Go 应用扫描与 Wails facade 均读到 72 个缺口和 1 项前置条件。手工保存仍使用原写入路径。本轮没有向提供方发起请求。
+
+30 项相关 Gio 桌面测试及 i18n、可访问性测试通过。新增测试核对两种窗口的摘要和分组位置，以及卡内三个动作各自的日期、反向 FX 货币顺序和回焦。原窄窗实存回归在滚动露出补录按钮后继续验证实际点击、保存、重开和无关缺口。
