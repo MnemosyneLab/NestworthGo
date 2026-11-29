@@ -232,17 +232,9 @@ func (p *overviewPage) statusCluster(view ui.View) layout.Widget {
 
 // healthButton opens Data health and carries the number of open input gaps.
 func (p *overviewPage) healthButton(view ui.View) layout.Widget {
-	label := view.Language.Text(i18n.NavDataHealth)
-	title := label
+	title := view.Language.Text(i18n.NavDataHealth)
 	if report := p.healthScan.report; report != nil {
-		if report.IssueCount > 0 {
-			title = fmt.Sprintf(view.Language.Text(i18n.OverviewHealthIssues), report.IssueCount)
-		} else {
-			title += " · " + view.Language.Text(i18n.HealthHealthy)
-			if p.healthScan.provisional {
-				title += " · " + view.Language.Text(i18n.HealthProvisional)
-			}
-		}
+		title = healthReportIndicator(view.Language, report)
 	} else if p.healthScan.reader == nil && len(p.current.value.MissingInputs) > 0 {
 		title = fmt.Sprintf(view.Language.Text(i18n.OverviewHealthIssues), len(p.current.value.MissingInputs))
 	}

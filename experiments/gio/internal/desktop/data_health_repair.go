@@ -165,5 +165,20 @@ func (p *dataHealthPage) repairAction(gtx layout.Context, view ui.View) layout.D
 	if r.previewRead != nil {
 		label = i18n.HealthRepairPlanning
 	}
-	return returnMonthButton(view, &r.open, label, nil, active)(gtx)
+	if !active {
+		gtx = gtx.Disabled()
+	}
+	view.Focus.Watch(gtx, &r.open)
+	title := view.Language.Text(label)
+	return view.ButtonOf(&r.open, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: title, Name: title})(gtx)
+}
+
+func (p *dataHealthPage) repairUnavailableReason() i18n.MessageID {
+	if p.request != nil || p.err != nil || p.report == nil || p.report.ExecutableCount > 0 {
+		return i18n.NoMessage
+	}
+	if p.report.PrerequisiteCount > 0 {
+		return i18n.HealthRepairManualFirst
+	}
+	return i18n.HealthRepairNoEligible
 }

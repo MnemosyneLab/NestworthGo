@@ -37,6 +37,7 @@ var marketInstrumentTypes = map[domain.InstrumentType]i18n.MessageID{
 
 func (p *marketDataPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
 	if p.sync != nil && p.sync.update() {
+		p.healthScan.invalidate()
 		p.read()
 	}
 	l := view.Language
@@ -67,9 +68,15 @@ func (p *marketDataPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 						return description(gtx)
 					}
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return layout.E.Layout(gtx, returnMonthButton(view, &p.health, i18n.HealthOpen, nil, true))
+					return layout.E.Layout(gtx, p.healthIndicator(view))
 				})
 		}),
+	}
+	fxFinding := marketFindingFXPair(p.focus)
+	if fxFinding != (marketFXPair{}) {
+		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.layoutFXFindingCard(gtx, view, fxFinding)
+		}))
 	}
 	if p.latest.service != nil || p.sync != nil {
 		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.marketOperations(gtx, view) }))
@@ -84,13 +91,10 @@ func (p *marketDataPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 	if receipt := p.manual.latest; receipt.saved() && (receipt.fx.ID != "") == (p.tab == marketFX) {
 		rows = append(rows, ui.Rigid(manualQuoteNotice(view, receipt)))
 	}
-	if p.focus.from != "" {
-		window := historyDay(view, p.focus.from)
-		if p.focus.to != "" && p.focus.to != p.focus.from {
-			window += " – " + historyDay(view, p.focus.to)
-		}
-		label := fmt.Sprintf(l.Text(i18n.MarketFindingWindow), window)
-		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, label, view.Colors.SecondaryInk)))
+	if fxFinding == (marketFXPair{}) && (p.focus.from != "" || p.focus.kind != "") {
+		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layoutMarketFindingContext(gtx, view, p.focus)
+		}))
 	}
 	if p.tab == marketInstruments {
 		rows = append(rows, ui.Rigid(p.marketInstrumentControls(view)))
@@ -110,6 +114,23 @@ func (p *marketDataPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 		rows = append(rows, p.resultRows(view, *result)...)
 	}
 	return (ui.Column{Gap: 12, MinFill: 250}).Layout(gtx, rows...)
+}
+
+func (p *marketDataPage) healthIndicator(view ui.View) layout.Widget {
+	l, scan := view.Language, &p.healthScan
+	title := l.Text(i18n.HealthOpen)
+	if scan.request == nil && !scan.dirty {
+		switch {
+		case scan.err != nil:
+			title = l.Text(i18n.HealthFailed)
+		case scan.report != nil:
+			title = healthReportIndicator(l, scan.report)
+		}
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		view.Focus.Watch(gtx, &p.health)
+		return view.ButtonOf(&p.health, ui.ButtonSpec{Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: title})(gtx)
+	}
 }
 
 func (p *marketDataPage) marketInstrumentControls(view ui.View) layout.Widget {

@@ -97,7 +97,17 @@ func TestMarketInstrumentSourceLookupSaveRetryAndFindingReturn(t *testing.T) {
 		market.workers.Wait()
 		h.frame()
 	}
+	assertMarketScan := func(phase string, want int32) {
+		t.Helper()
+		// Market schedules the header scan on a frame and publishes it on a
+		// later one. Join the worker before reusing this counter for Health.
+		wait()
+		if got := healthReader.scans.Load(); got != want || market.healthScan.request != nil || market.healthScan.report == nil {
+			t.Fatalf("%s: scans = %d, want %d completed Market scans", phase, got, want)
+		}
+	}
 	wait()
+	assertMarketScan("entering Market", 1)
 	h.click("Edit quote source", false)
 	wait()
 	first := market.instrumentSource
@@ -148,6 +158,7 @@ func TestMarketInstrumentSourceLookupSaveRetryAndFindingReturn(t *testing.T) {
 	wait()
 	wait()
 	h.focused(draft.from)
+	assertMarketScan("saving on Market", 2)
 	if market.instrumentSource != nil || market.search.Field.Text() != "binding fund" {
 		t.Fatal("save lost the market selection")
 	}
@@ -172,31 +183,54 @@ func TestMarketInstrumentSourceLookupSaveRetryAndFindingReturn(t *testing.T) {
 		t.Fatalf("binding edit changed quote history or ran a refresh: %+v, %v", quotes, err)
 	}
 
-	focus := healthFindingFocus{id: finding.ID, instrument: finding.InstrumentID, label: finding.Label}
+	focus := healthFindingFocus{id: finding.ID, instrument: finding.InstrumentID, label: finding.Label,
+		from: "2026-01-01", to: "2026-01-31"}
 	h.shell.pendingNavigation = &navigationRequest{target: navigationTarget{route: dataHealthRoute, health: focus}}
 	h.frame()
 	health.workers.Wait()
 	h.frame()
+	assertHealthVisit := func(phase string, scans, writes int32) {
+		t.Helper()
+		if h.shell.activeRoute() != dataHealthRoute || health.focus != focus {
+			t.Fatalf("%s: route = %s, scope = %+v, want Data health and %+v", phase, h.shell.activeRoute(), health.focus, focus)
+		}
+		if got := healthReader.scans.Load(); got != scans || health.request != nil || market.healthScan.request != nil {
+			t.Fatalf("%s: scans = %d, want %d with no pending Health or hidden Market scan", phase, got, scans)
+		}
+		if got := writer.calls.Load(); got != writes {
+			t.Fatalf("%s: writes = %d, want %d", phase, got, writes)
+		}
+	}
+	assertHealthVisit("entering Data health", 3, 2)
+
 	h.click("Edit quote source", false)
 	wait()
 	draft = market.instrumentSource
+	if draft == nil {
+		t.Fatal("the finding did not open its quote source drawer")
+	}
+	assertHealthVisit("opening the drawer over Data health", 3, 2)
+	h.focused(&draft.sheet.close)
 	h.press(key.NameEscape)
 	h.frame()
-	h.focused(draft.from)
-	if health.focus != focus || healthReader.scans.Load() != 1 || writer.calls.Load() != 2 {
-		t.Fatal("dismissal changed, rechecked or wrote the finding")
+	if market.instrumentSource != nil {
+		t.Fatal("one Escape did not close the focused quote source drawer")
 	}
+	h.focused(draft.from)
+	assertHealthVisit("cancelling the drawer over Data health", 3, 2)
+
 	h.press(key.NameReturn)
 	wait()
+	assertHealthVisit("reopening the drawer over Data health", 3, 2)
 	h.click("Agent quote", false)
 	h.frame()
 	h.click("Save quote source", false)
 	wait()
 	health.workers.Wait()
 	h.frame()
+	assertHealthVisit("saving from Data health", 4, 3)
 	rows, err = api.ListInstruments(ctx, true)
-	if err != nil || rows[0].QuoteSource != "agent" || marketBindingText(rows[0].ProviderSymbol) != "DEMO" ||
-		healthReader.scans.Load() != 2 || health.focus != focus {
+	if err != nil || len(rows) != 1 || rows[0].QuoteSource != "agent" || marketBindingText(rows[0].ProviderSymbol) != "DEMO" {
 		t.Fatalf("finding save did not retain scope or the existing binding: %+v, %v", rows, err)
 	}
 }

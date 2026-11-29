@@ -255,13 +255,17 @@ func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {
 		openHealth := func(scope healthFindingFocus, focus event.Tag) {
 			s.pendingNavigation = &navigationRequest{target: navigationTarget{route: dataHealthRoute, health: scope}, focus: focus}
 		}
-		if s.marketData != nil {
-			s.marketData.openHealth = func(focus *widget.Clickable) { openHealth(healthFindingFocus{}, focus) }
+		if market := s.marketData; market != nil {
+			market.healthScan.reader = s.dataHealth.reader
+			market.openHealth = func(focus *widget.Clickable) { openHealth(market.focus, focus) }
 			if s.historyPage != nil {
 				s.historyPage.openSnapshotHealth = func(focus event.Tag) { openHealth(healthFindingFocus{}, focus) }
 			}
+			s.dataHealth.viewGap = func(scope healthFindingFocus, focus event.Tag) {
+				s.pendingNavigation = &navigationRequest{target: navigationTarget{route: marketDataRoute, health: scope}, focus: focus}
+			}
 			if s.marketData.manual.service != nil {
-				s.dataHealth.openManual = s.marketData.openManualQuote
+				s.dataHealth.openManual = s.marketData.openManualQuoteForFinding
 			}
 			if s.marketData.instrumentSources != nil {
 				s.dataHealth.openInstrumentSource = s.marketData.openInstrumentSource
@@ -1156,6 +1160,9 @@ func (s *shell) refreshLedgerReads() {
 }
 
 func (s *shell) invalidateLedgerReads() {
+	if s.marketData != nil {
+		s.marketData.healthScan.invalidate()
+	}
 	if s.overviewPage != nil {
 		s.overviewPage.refresh()
 	}
@@ -1377,7 +1384,11 @@ func (s *shell) page(gtx layout.Context, view ui.View) layout.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			headerView := view
 			headerView.Focus = &focus
-			return s.pageHeader(gtx, headerView, route.label)
+			title := route.label
+			if route.id == dataHealthRoute {
+				title = i18n.NavDataHealth
+			}
+			return s.pageHeader(gtx, headerView, title)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if !s.hasMaintenanceTabs() {

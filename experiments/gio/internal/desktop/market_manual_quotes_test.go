@@ -158,7 +158,18 @@ func TestMarketDataManualQuotesRefreshValuationAndPreserveUnrelatedGaps(t *testi
 	h.frame()
 	health.workers.Wait()
 	h.frame()
-	h.click("Add manual quote", false)
+	// The scoped group can extend below this test's 480px viewport.
+	// Scroll the page to reveal the row before exercising its real click.
+	bounds := semanticBounds(t, &h.router, "Add manual quote", false)
+	if bounds.Max.Y > h.size.Y {
+		h.shell.stage.Position.Offset += bounds.Max.Y - h.size.Y + 12
+		h.frame()
+	}
+	bounds = semanticBounds(t, &h.router, "Add manual quote", false)
+	if !bounds.In(image.Rectangle{Max: h.size}) {
+		t.Fatalf("manual-entry button not reachable after scrolling: %v", bounds)
+	}
+	h.clickAt(bounds.Min.Add(bounds.Max).Div(2))
 	marketFrame()
 	d = p.manual.draft
 	if d == nil || d.base != "JPY" || d.quote != "USD" || d.date != "2026-11-22" {

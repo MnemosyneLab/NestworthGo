@@ -55,7 +55,11 @@ func (p *dataHealthPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 		p.read()
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	rows := []ui.ColumnChild{ui.Rigid(view.Message(l.Text(i18n.HealthDescription), view.Colors.SecondaryInk))}
+	rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return (ui.Column{Gap: ui.Space16}).Layout(gtx,
+			ui.Rigid(view.Body(ui.TextBody, l.Text(i18n.HealthDescription), view.Colors.SecondaryInk)),
+			ui.Rigid(view.Hairline))
+	})}
 	if p.manualSaved.saved() {
 		rows = append(rows, ui.Rigid(manualQuoteNotice(view, p.manualSaved)))
 	}
@@ -69,6 +73,10 @@ func (p *dataHealthPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 		}
 		rows = append(rows, ui.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.HealthFocused), strings.Join(fields, " · ")), view.Colors.Ink)))
 		if p.clearFocus != nil {
+			if p.repair != nil {
+				scope := fmt.Sprintf(l.Text(i18n.HealthFocusedRepairScope), l.Text(i18n.HealthShowAll))
+				rows = append(rows, ui.Rigid(view.Message(scope, view.Colors.SecondaryInk)))
+			}
 			if p.clear.Clicked(gtx) {
 				p.clearFocus(&p.clear)
 				gtx.Execute(op.InvalidateCmd{})
@@ -76,21 +84,27 @@ func (p *dataHealthPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 			rows = append(rows, ui.Rigid(returnMonthButton(view, &p.clear, i18n.HealthShowAll, nil, true)))
 		}
 	}
+	if report := p.report; report != nil && !p.focus.active() {
+		var repair layout.Widget
+		reason := i18n.NoMessage
+		if p.repair != nil && !report.Healthy {
+			repair = func(gtx layout.Context) layout.Dimensions { return p.repairAction(gtx, view) }
+			reason = p.repairUnavailableReason()
+		}
+		rows = append(rows, ui.Rigid(healthSummary(view, *report, repair, reason)))
+	}
 	recheck := i18n.HealthRecheck
-	switch {
-	case p.err != nil:
+	if p.err != nil {
 		recheck = i18n.HistoryRetry
 	}
-	recheckButton := returnMonthButton(view, &p.recheck, recheck, nil, p.request == nil)
-	inSummary := p.report != nil && !p.focus.active()
-	if report := p.report; inSummary {
-		rows = append(rows, ui.Rigid(healthSummary(view, *report, recheckButton)))
-		if p.repair != nil && !report.Healthy {
-			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.repairAction(gtx, view)
-			}))
+	rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+		if p.request != nil {
+			gtx = gtx.Disabled()
 		}
-	}
+		view.Focus.Watch(gtx, &p.recheck)
+		label := l.Text(recheck)
+		return view.ButtonOf(&p.recheck, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Title: label, Name: label})(gtx)
+	}))
 	if repair := p.repair; repair != nil && (repair.job.JobID != "" || repair.problem != i18n.NoMessage || repair.startRead != nil) {
 		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.repairProgress(gtx, view)
@@ -102,22 +116,20 @@ func (p *dataHealthPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 	case p.err != nil:
 		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.HealthFailed), view.Colors.ErrorInk)))
 	}
-	if !inSummary {
-		rows = append(rows, ui.Rigid(recheckButton))
-	}
 	if p.report != nil {
 		issues := p.findings
 		if len(issues) != 0 {
 			rows = append(rows, ui.Fill(func(gtx layout.Context) layout.Dimensions {
-				return analysisResultList(gtx, view, &p.list, l.Text(i18n.HealthFindings), len(issues), func(gtx layout.Context, index int) layout.Dimensions {
-					return p.issueRow(gtx, view, issues[index])
+				return pageListGap(gtx, view, &p.list, l.Text(i18n.HealthFindings), len(issues), 0, func(gtx layout.Context, index int) layout.Dimensions {
+					lastInGroup := index+1 == len(issues) || issues[index+1].startGroup || issues[index+1].startSection
+					return p.issueRow(gtx, view, issues[index], lastInGroup, index == 0)
 				})
 			}))
 		} else if p.focus.active() && p.request == nil && p.err == nil {
 			rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.HealthFocusedEmpty), view.Colors.SecondaryInk)))
 		}
 	}
-	dims := (ui.Column{Gap: 12, MinFill: 250}).Layout(gtx, rows...)
+	dims := (ui.Column{Gap: ui.Space16, MinFill: 250}).Layout(gtx, rows...)
 	if p.snapshots.restore != nil && p.request == nil && gtx.Enabled() {
 		p.snapshots.restore = nil
 		gtx.Execute(key.FocusCmd{Tag: &p.recheck})
@@ -125,15 +137,20 @@ func (p *dataHealthPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 	return dims
 }
 
-func healthSummary(view ui.View, report application.MarketDataHealthReport, recheck layout.Widget) layout.Widget {
+func healthSummary(view ui.View, report application.MarketDataHealthReport, repair layout.Widget, reason i18n.MessageID) layout.Widget {
 	l := view.Language
 	title := l.Text(i18n.HealthHealthy)
+	pending := report.Healthy && healthReportProvisional(&report)
 	var details []string
-	if report.Healthy {
+	switch {
+	case pending:
+		title = l.Text(i18n.HealthAwaitingUpdate)
+		details = append(details, l.Text(i18n.HealthProvisional))
+	case report.Healthy:
 		if day := report.CoverageThrough; day != "" {
 			details = append(details, fmt.Sprintf(l.Text(i18n.HealthCompleteThrough), wealthDay(view, day)))
 		}
-	} else {
+	default:
 		title = l.Text(i18n.HealthIncomplete)
 		if day := report.IncompleteSince; day != "" {
 			title = fmt.Sprintf(l.Text(i18n.HealthIncompleteSince), wealthDay(view, day))
@@ -155,64 +172,101 @@ func healthSummary(view ui.View, report application.MarketDataHealthReport, rech
 	return func(gtx layout.Context) layout.Dimensions {
 		colors := view.Colors
 		icon, fill, ink := lucide.TriangleAlert, ui.Mix(colors.Surface, colors.Warning, 0.18), colors.WarningInk
-		if report.Healthy {
+		if report.Healthy && !pending {
 			icon, fill, ink = lucide.CircleCheck, ui.Mix(colors.Surface, colors.Success, 0.16), colors.Success
 		}
-		return view.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				tile := func(gtx layout.Context) layout.Dimensions { return view.IconTile(gtx, icon, 36, fill, ink) }
-				text := func(gtx layout.Context) layout.Dimensions {
-					items := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextHeading, title, colors.Ink))}
-					if len(details) != 0 {
-						items = append(items, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return (ui.Wrap{Gap: ui.Space6, Middle: true}).Layout(gtx, len(details), func(gtx layout.Context, i int) layout.Dimensions {
-								return view.Badge(gtx, ui.BadgeNeutral, details[i])
-							})
-						}))
-					}
-					return (ui.Column{Gap: ui.Space8}).Layout(gtx, items...)
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
+			tile := func(gtx layout.Context) layout.Dimensions { return view.IconTile(gtx, icon, 36, fill, ink) }
+			text := func(gtx layout.Context) layout.Dimensions {
+				items := []ui.ColumnChild{ui.Rigid(view.Body(ui.TextHeading, title, colors.Ink))}
+				if len(details) != 0 {
+					items = append(items, ui.Rigid(view.Body(ui.TextBody, strings.Join(details, " · "), colors.SecondaryInk)))
 				}
-				if ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 640) {
-					return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space12)}.Layout(gtx,
-						layout.Rigid(tile), layout.Flexed(1, text), layout.Rigid(recheck))
+				return (ui.Column{Gap: ui.Space8}).Layout(gtx, items...)
+			}
+			summary := func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Start, Gap: gtx.Dp(ui.Space12)}.Layout(gtx,
+					layout.Rigid(tile), layout.Flexed(1, text))
+			}
+			header := func(gtx layout.Context) layout.Dimensions {
+				switch {
+				case repair == nil:
+					return summary(gtx)
+				case ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 480):
+					return layout.Flex{Alignment: layout.Start, Gap: gtx.Dp(ui.Space16)}.Layout(gtx,
+						layout.Flexed(1, summary), layout.Rigid(repair))
+				default:
+					return (ui.Column{Gap: ui.Space12}).Layout(gtx, ui.Rigid(summary), ui.Rigid(repair))
 				}
-				return (ui.Column{Gap: ui.Space12}).Layout(gtx,
-					ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Alignment: layout.Start, Gap: gtx.Dp(ui.Space12)}.Layout(gtx, layout.Rigid(tile), layout.Flexed(1, text))
-					}), ui.Rigid(recheck))
-			})
+			}
+			rows := []ui.ColumnChild{ui.Rigid(header)}
+			if reason != i18n.NoMessage {
+				rows = append(rows, ui.Rigid(view.Body(ui.TextBody, l.Text(reason), colors.SecondaryInk)))
+			}
+			return (ui.Column{Gap: ui.Space12}).Layout(gtx, rows...)
 		})
 	}
 }
 
-func (p *dataHealthPage) issueRow(gtx layout.Context, view ui.View, row healthIssueRow) layout.Dimensions {
-	l, issue := view.Language, row.issue
-	var rows []ui.ColumnChild
-	kind := healthKinds[issue.Kind]
+func (p *dataHealthPage) issueRow(gtx layout.Context, view ui.View, row healthIssueRow, lastInGroup, firstInList bool) layout.Dimensions {
+	l := view.Language
+	kind := healthKinds[row.issue.Kind]
 	if kind == i18n.NoMessage {
 		kind = i18n.HealthFinding
 	}
+	group := func(gtx layout.Context) layout.Dimensions {
+		return view.RowCard(gtx, row.startGroup, lastInGroup, func(gtx layout.Context) layout.Dimensions {
+			top, bottom := ui.Space4, ui.Space4
+			if row.startGroup {
+				top = ui.Space16
+			}
+			if lastInGroup {
+				bottom = ui.Space16
+			}
+			return layout.Inset{Top: top, Bottom: bottom, Left: ui.Space16, Right: ui.Space16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				finding := ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return p.issueCard(gtx, view, row, l.Text(kind))
+				})
+				if !row.startGroup {
+					return (ui.Column{}).Layout(gtx, finding)
+				}
+				header := func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
+						layout.Flexed(1, view.Body(ui.TextHeading, l.Text(kind), view.Colors.Ink)),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return view.Badge(gtx, ui.BadgeNeutral, strconv.Itoa(row.groupCount))
+						}))
+				}
+				return (ui.Column{Gap: ui.Space12}).Layout(gtx, ui.Rigid(header), finding)
+			})
+		})
+	}
+	var rows []ui.ColumnChild
 	if row.startSection {
+		top := ui.Space16
+		if firstInList {
+			top = ui.Space4
+		}
 		heading := view.Body(ui.TextHeading, l.Text(healthSections[row.section]), view.Colors.Ink)
 		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: ui.Space4, Bottom: ui.Space4}.Layout(gtx, heading)
+			return layout.Inset{Top: top}.Layout(gtx, heading)
 		}))
+	} else if row.startGroup {
+		unpadded := group
+		group = func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: ui.Space12}.Layout(gtx, unpadded)
+		}
 	}
-	if row.startGroup {
-		title := view.Body(ui.TextLabel, l.Text(kind), view.Colors.Ink)
-		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: ui.Space4, Bottom: ui.Space4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
-					layout.Rigid(title),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return view.Badge(gtx, ui.BadgeNeutral, strconv.Itoa(row.groupCount))
-					}))
-			})
-		}))
-	}
+	rows = append(rows, ui.Rigid(group))
+	return (ui.Column{Gap: ui.Space12}).Layout(gtx, rows...)
+}
+
+func (p *dataHealthPage) issueCard(gtx layout.Context, view ui.View, row healthIssueRow, kind string) layout.Dimensions {
+	l, issue := view.Language, row.issue
 	name := healthIssueName(issue)
 	if name == "" {
-		name = l.Text(kind)
+		name = kind
 	}
 	if isSnapshotFinding(issue) && issue.AccountID != "" {
 		account := p.accountNames[issue.AccountID]
@@ -222,6 +276,9 @@ func (p *dataHealthPage) issueRow(gtx layout.Context, view ui.View, row healthIs
 		name = account + " · " + name
 	}
 	var actions []layout.Widget
+	if action := p.gapAction(gtx, view, issue, name); action != nil {
+		actions = append(actions, action)
+	}
 	if action := p.issueAction(gtx, view, issue, name); action != nil {
 		actions = append(actions, action)
 	}
@@ -234,55 +291,56 @@ func (p *dataHealthPage) issueRow(gtx layout.Context, view ui.View, row healthIs
 		}
 	}
 	actions = append(actions, p.snapshotActions(gtx, view, row, name)...)
-	rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-		colors := view.Colors
-		title := func(gtx layout.Context) layout.Dimensions {
-			tone := ui.BadgeNeutral
-			switch issue.Severity {
-			case application.HealthSeverityBlocking:
-				tone = ui.BadgeDestructive
-			case application.HealthSeverityWarning:
-				tone = ui.BadgeWarning
+	colors := view.Colors
+	tone := ui.BadgeNeutral
+	switch issue.Severity {
+	case application.HealthSeverityBlocking:
+		tone = ui.BadgeDestructive
+	case application.HealthSeverityWarning:
+		tone = ui.BadgeWarning
+	}
+	severity := healthSeverities[issue.Severity]
+	return view.Surface(gtx, ui.SurfaceSpec{Fill: ui.Mix(colors.Surface, colors.HoverSurface, 0.55)}, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Top: ui.Space12, Bottom: ui.Space12, Left: ui.Space16, Right: ui.Space16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			title := func(gtx layout.Context) layout.Dimensions {
+				return (ui.Wrap{Gap: ui.Space8, Middle: true}).Layout(gtx, 1+boolInt(severity != i18n.NoMessage), func(gtx layout.Context, i int) layout.Dimensions {
+					if i == 0 {
+						return view.Body(ui.TextLabel, name, colors.Ink)(gtx)
+					}
+					return view.Badge(gtx, tone, l.Text(severity))
+				})
 			}
-			severity := healthSeverities[issue.Severity]
-			return (ui.Wrap{Gap: ui.Space8, Middle: true}).Layout(gtx, 1+boolInt(severity != i18n.NoMessage), func(gtx layout.Context, i int) layout.Dimensions {
-				if i == 0 {
-					return view.Body(ui.TextLabel, name, colors.Ink)(gtx)
-				}
-				return view.Badge(gtx, tone, l.Text(severity))
-			})
-		}
-		details := []ui.ColumnChild{ui.Rigid(title)}
-		if evidence := healthIssueEvidenceText(view, issue, false); evidence != "" {
-			details = append(details, ui.Rigid(view.Message(evidence, colors.SecondaryInk)))
-		}
-		if row.combined {
-			details = append(details, ui.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.HealthSnapshotAffected), issue.RangeCount), colors.SecondaryInk)))
-		}
-		if isSnapshotFinding(issue) && issue.Collapsed {
-			details = append(details, ui.Rigid(view.Message(l.Text(i18n.HealthSnapshotBlocked), colors.WarningInk)))
-		}
-		if message := healthIssueAction(issue); message != i18n.NoMessage {
-			details = append(details, ui.Rigid(view.Message(l.Text(message), colors.SecondaryInk)))
-		}
-		info := func(gtx layout.Context) layout.Dimensions { return (ui.Column{Gap: ui.Space4}).Layout(gtx, details...) }
-		if len(actions) == 0 {
-			return info(gtx)
-		}
-		buttons := func(gtx layout.Context) layout.Dimensions {
-			return (ui.Wrap{Gap: ui.Space6}).Layout(gtx, len(actions), func(gtx layout.Context, i int) layout.Dimensions { return actions[i](gtx) })
-		}
-		if ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 720) {
-			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space16)}.Layout(gtx,
-				layout.Flexed(1, info),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(340))
-					return layout.E.Layout(gtx, buttons)
-				}))
-		}
-		return (ui.Column{Gap: ui.Space8}).Layout(gtx, ui.Rigid(info), ui.Rigid(buttons))
-	}))
-	return (ui.Column{Gap: 7}).Layout(gtx, rows...)
+			details := []ui.ColumnChild{ui.Rigid(title)}
+			if evidence := healthIssueEvidenceText(view, issue, false); evidence != "" {
+				details = append(details, ui.Rigid(view.Message(evidence, colors.SecondaryInk)))
+			}
+			if row.combined {
+				details = append(details, ui.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.HealthSnapshotAffected), issue.RangeCount), colors.SecondaryInk)))
+			}
+			if isSnapshotFinding(issue) && issue.Collapsed {
+				details = append(details, ui.Rigid(view.Message(l.Text(i18n.HealthSnapshotBlocked), colors.WarningInk)))
+			}
+			if message := healthIssueAction(issue); message != i18n.NoMessage {
+				details = append(details, ui.Rigid(view.Message(l.Text(message), colors.SecondaryInk)))
+			}
+			info := func(gtx layout.Context) layout.Dimensions { return (ui.Column{Gap: ui.Space4}).Layout(gtx, details...) }
+			if len(actions) == 0 {
+				return info(gtx)
+			}
+			buttons := func(gtx layout.Context) layout.Dimensions {
+				return (ui.Wrap{Gap: ui.Space6}).Layout(gtx, len(actions), func(gtx layout.Context, i int) layout.Dimensions { return actions[i](gtx) })
+			}
+			if ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 680) {
+				return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space16)}.Layout(gtx,
+					layout.Flexed(1, info),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(340))
+						return layout.E.Layout(gtx, buttons)
+					}))
+			}
+			return (ui.Column{Gap: ui.Space8}).Layout(gtx, ui.Rigid(info), ui.Rigid(buttons))
+		})
+	})
 }
 
 func healthIssueEvidence(view ui.View, issue application.HealthIssue) string {
@@ -341,8 +399,11 @@ func healthReason(reason string) i18n.MessageID {
 func healthIssueAction(issue application.HealthIssue) i18n.MessageID {
 	switch issue.Action {
 	case application.HealthActionRepair:
-		if issue.Executable {
+		if issue.Executable && !issue.Collapsed {
 			return i18n.HealthRepairAvailable
+		}
+		if !issue.Collapsed && issue.Severity != application.HealthSeverityInfo {
+			return i18n.HealthCannotAutoRepair
 		}
 	case application.HealthActionInstrumentEditor:
 		return i18n.HealthCheckInstrument
@@ -351,6 +412,9 @@ func healthIssueAction(issue application.HealthIssue) i18n.MessageID {
 	case application.HealthActionNone:
 		if issue.Kind == application.HealthKindMissingAgentFX || issue.Kind == application.HealthKindMissingAgentPrice {
 			return i18n.HealthAgentNeeded
+		}
+		if issue.Severity != application.HealthSeverityInfo {
+			return i18n.HealthCannotAutoRepair
 		}
 	}
 	return i18n.NoMessage
@@ -404,7 +468,7 @@ func (p *dataHealthPage) issueAction(gtx layout.Context, view ui.View, issue app
 		button := p.issueButton(issue.ID)
 		ready := p.request == nil && p.err == nil && (p.repair == nil || !p.repair.inProgress())
 		if button.Clicked(gtx) && ready {
-			p.openManual(target, button)
+			p.openManual(target, healthIssueFocus(issue, name, p.focus), button)
 			gtx.Execute(op.InvalidateCmd{})
 		}
 		return returnMonthButton(view, button, i18n.MarketManualAdd, nil, ready)

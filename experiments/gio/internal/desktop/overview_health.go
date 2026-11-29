@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -14,64 +15,95 @@ import (
 	"github.com/waltwang/nestworth-go/internal/application"
 )
 
-type overviewHealthScan struct {
-	reader      dataHealthReader
-	request     <-chan historyResult[application.MarketDataHealthReport]
-	cancel      context.CancelFunc
-	report      *application.MarketDataHealthReport
-	err         error
-	dirty       bool
-	provisional bool
-	findings    []application.HealthIssue
-	links       map[string]*widget.Clickable
-	retry       widget.Clickable
+type healthReportRead struct {
+	reader  dataHealthReader
+	request <-chan historyResult[application.MarketDataHealthReport]
+	cancel  context.CancelFunc
+	report  *application.MarketDataHealthReport
+	err     error
+	dirty   bool
 }
 
-func (s *overviewHealthScan) retire() {
+func (s *healthReportRead) retire() {
 	if s.cancel != nil {
 		s.cancel()
 	}
 	s.cancel, s.request = nil, nil
 }
 
-func (s *overviewHealthScan) invalidate() {
+func (s *healthReportRead) invalidate() {
 	s.retire()
 	s.dirty = true
 }
 
-func (p *overviewPage) updateOverviewHealth() {
-	scan := &p.healthScan
-	if scan.reader == nil || p.openHealth == nil || p.current == nil || p.current.value.AccountCount == 0 {
-		return
+func (s *healthReportRead) update(ctx context.Context, workers *sync.WaitGroup, redraw func()) (loaded bool) {
+	if s.reader == nil {
+		return false
 	}
 	select {
-	case result := <-scan.request:
-		scan.retire()
-		scan.err = result.err
+	case result := <-s.request:
+		s.retire()
+		s.err = result.err
 		if result.err == nil {
-			scan.report = &result.value
-			scan.findings = overviewHealthFindings(result.value.Issues)
-			scan.provisional = slices.ContainsFunc(result.value.Issues, func(issue application.HealthIssue) bool {
-				return issue.Kind == application.HealthKindValuationProvisional
-			})
-			links := make(map[string]*widget.Clickable, len(scan.findings))
-			for _, issue := range scan.findings {
-				if link := scan.links[issue.ID]; link != nil {
-					links[issue.ID] = link
-				}
-			}
-			scan.links = links
+			s.report, loaded = &result.value, true
 		}
 	default:
 	}
-	if scan.request != nil || p.ctx.Err() != nil || !scan.dirty && (scan.report != nil || scan.err != nil) {
+	if s.request == nil && ctx.Err() == nil && (s.dirty || s.report == nil && s.err == nil) {
+		readCtx, cancel := context.WithCancel(ctx)
+		s.cancel, s.dirty, s.err = cancel, false, nil
+		s.request = runHistoryRead(workers, redraw, func() (application.MarketDataHealthReport, error) {
+			return s.reader.ScanMarketDataHealth(readCtx)
+		})
+	}
+	return loaded
+}
+
+func healthReportProvisional(report *application.MarketDataHealthReport) bool {
+	return report != nil && slices.ContainsFunc(report.Issues, func(issue application.HealthIssue) bool {
+		if issue.Collapsed {
+			return false
+		}
+		if issue.Kind == application.HealthKindValuationProvisional || issue.Code == "valuation_coverage_pending" || issue.Reason == "valuation_coverage_pending" {
+			return true
+		}
+		return issue.Severity == application.HealthSeverityInfo &&
+			(issue.Kind == application.HealthKindHistoryPending || issue.Code == "daily_reference_pending" || issue.Reason == "daily_reference_pending")
+	})
+}
+
+func healthReportIndicator(l i18n.Language, report *application.MarketDataHealthReport) string {
+	if report.IssueCount > 0 {
+		return fmt.Sprintf(l.Text(i18n.OverviewHealthIssues), report.IssueCount)
+	}
+	state := i18n.HealthHealthy
+	if healthReportProvisional(report) {
+		state = i18n.HealthAwaitingUpdate
+	}
+	return l.Text(i18n.NavDataHealth) + " · " + l.Text(state)
+}
+
+type overviewHealthScan struct {
+	healthReportRead
+	findings []application.HealthIssue
+	links    map[string]*widget.Clickable
+	retry    widget.Clickable
+}
+
+func (p *overviewPage) updateOverviewHealth() {
+	scan := &p.healthScan
+	if p.openHealth == nil || p.current == nil || p.current.value.AccountCount == 0 ||
+		!scan.update(p.ctx, &p.workers, p.invalidate) {
 		return
 	}
-	ctx, cancel := context.WithCancel(p.ctx)
-	scan.cancel, scan.dirty, scan.err = cancel, false, nil
-	scan.request = runHistoryRead(&p.workers, p.invalidate, func() (application.MarketDataHealthReport, error) {
-		return scan.reader.ScanMarketDataHealth(ctx)
-	})
+	scan.findings = overviewHealthFindings(scan.report.Issues)
+	links := make(map[string]*widget.Clickable, len(scan.findings))
+	for _, issue := range scan.findings {
+		if link := scan.links[issue.ID]; link != nil {
+			links[issue.ID] = link
+		}
+	}
+	scan.links = links
 }
 
 func overviewHealthFindings(issues []application.HealthIssue) []application.HealthIssue {
