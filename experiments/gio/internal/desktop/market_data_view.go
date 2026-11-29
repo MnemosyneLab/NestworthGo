@@ -72,6 +72,12 @@ func (p *marketDataPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 				})
 		}),
 	}
+	fxFinding := marketFindingFXPair(p.focus)
+	if fxFinding != (marketFXPair{}) {
+		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.layoutFXFindingCard(gtx, view, fxFinding)
+		}))
+	}
 	if p.latest.service != nil || p.sync != nil {
 		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.marketOperations(gtx, view) }))
 	} else if p.err != nil {
@@ -85,7 +91,7 @@ func (p *marketDataPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 	if receipt := p.manual.latest; receipt.saved() && (receipt.fx.ID != "") == (p.tab == marketFX) {
 		rows = append(rows, ui.Rigid(manualQuoteNotice(view, receipt)))
 	}
-	if p.focus.from != "" || p.focus.kind != "" {
+	if fxFinding == (marketFXPair{}) && (p.focus.from != "" || p.focus.kind != "") {
 		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layoutMarketFindingContext(gtx, view, p.focus)
 		}))

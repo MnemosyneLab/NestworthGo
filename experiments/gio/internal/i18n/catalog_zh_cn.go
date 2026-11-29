@@ -54,6 +54,9 @@ var simplifiedChineseCatalog = catalog{
 	MarketOpenInstrumentDetails: "打开%s详情",
 	MarketEditInstrument:        "编辑%s",
 	MarketFindingWindow:         "问题日期范围 · %s",
+	MarketFindingHistoryNote:    "当前报价不会补齐历史缺口。待发布的数据需要发布后才能获取。",
+	MarketFindingAddManual:      "补充手工数据",
+	MarketFindingViewHistory:    "查看历史",
 	MarketRefreshScope:          "刷新缺失或过时的提供方价格与汇率",
 
 	InstrumentBindingOpen:           "编辑报价来源",

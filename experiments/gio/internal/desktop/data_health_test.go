@@ -3,7 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
-	"github.com/waltwang/nestworth-go/internal/testfixture"
+	"image"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -13,6 +13,7 @@ import (
 	"github.com/waltwang/nestworth-go/internal/domain"
 	"github.com/waltwang/nestworth-go/internal/infrastructure/sqlite"
 	"github.com/waltwang/nestworth-go/internal/settings"
+	"github.com/waltwang/nestworth-go/internal/testfixture"
 	"github.com/waltwang/nestworth-go/internal/wailsapi/marketdata"
 )
 
@@ -210,5 +211,67 @@ func TestDataHealthShowsPendingCoverageWithoutClaimingHealthy(t *testing.T) {
 	assertPageLabel(t, &h.router, "Provisional valuation")
 	if findPageLabel(&h.router, "No outstanding gaps") != nil || findPageLabel(&h.router, "Repair all") != nil {
 		t.Fatal("pending coverage claimed a healthy state or offered repair")
+	}
+}
+
+func TestDataHealthSummaryAndGroupLayoutAcrossWindows(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		size       image.Point
+		appearance settings.Appearance
+	}{
+		{name: "wide light", size: image.Pt(1280, 800), appearance: settings.AppearanceLight},
+		{name: "narrow dark", size: image.Pt(900, 600), appearance: settings.AppearanceDark},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			issue := application.HealthIssue{
+				ID: "opening-fx", Kind: application.HealthKindMissingManualFX, Action: application.HealthActionManualEntry,
+				Severity: application.HealthSeverityBlocking, CurrencyA: "AUD", CurrencyB: "SGD",
+				RangeStart: "2026-10-10", RangeEnd: "2026-11-28",
+			}
+			health := &dataHealthPage{
+				ctx: t.Context(), invalidate: func() {}, repair: &dataHealthRepair{},
+				reader: fixedDataHealthRead{IssueCount: 1, PrerequisiteCount: 1, IncompleteSince: issue.RangeStart,
+					Issues: []application.HealthIssue{issue}},
+			}
+			t.Cleanup(health.workers.Wait)
+			h := newShellHarnessWithPages(t, ledgerPages{marketData: &marketDataPage{}, dataHealth: health})
+			h.shell.prefs.saved.Language = settings.LanguageEnglish
+			h.shell.prefs.saved.Appearance = tc.appearance
+			h.shell.trail = newNavigationTrail(dataHealthRoute)
+			h.size = tc.size
+			health.read()
+			health.workers.Wait()
+			h.frame()
+
+			title := assertPageLabel(t, &h.router, "Data health")
+			incomplete := assertPageLabel(t, &h.router, "Data incomplete since 2026-10-10")
+			repair := semanticBounds(t, &h.router, "Repair all", false)
+			reason := assertPageLabel(t, &h.router, "No automatic repair is available. Complete the manual prerequisites below.")
+			recheck := semanticBounds(t, &h.router, "Recheck", false)
+			section := assertPageLabel(t, &h.router, "Manual prerequisites")
+			group := assertPageLabel(t, &h.router, "Missing initial manual FX rate")
+			pair := assertPageLabel(t, &h.router, "AUD/SGD")
+			assertPageLabel(t, &h.router, "Blocking")
+			// Body text can report the stage's unconstrained height in its
+			// semantic bounds. Its origin and the actual button bounds track layout.
+			if title.Min.Y >= h.shell.chrome.height || repair.Min.X <= incomplete.Min.X || incomplete.Min.Y >= repair.Max.Y ||
+				reason.Min.Y < repair.Max.Y || recheck.Min.Y <= reason.Min.Y || section.Min.Y < recheck.Max.Y ||
+				group.Min.Y <= section.Min.Y || pair.Min.Y <= group.Min.Y || pair.Min.X <= section.Min.X {
+				t.Fatalf("health heading, summary, actions or groups lost their layout: title=%v summary=%v repair=%v reason=%v recheck=%v section=%v group=%v pair=%v",
+					title, incomplete, repair, reason, recheck, section, group, pair)
+			}
+			viewport := image.Rectangle{Max: tc.size}
+			for _, bounds := range []image.Rectangle{title, incomplete, reason, section, group, pair} {
+				if !bounds.Min.In(viewport) {
+					t.Fatalf("health information starts outside the initial %v view: %v", tc.size, bounds)
+				}
+			}
+			for _, bounds := range []image.Rectangle{repair, recheck} {
+				if bounds.Empty() || !bounds.In(viewport) {
+					t.Fatalf("health action is outside the initial %v view: %v", tc.size, bounds)
+				}
+			}
+		})
 	}
 }

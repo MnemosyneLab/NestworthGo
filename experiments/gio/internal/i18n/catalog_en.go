@@ -54,6 +54,9 @@ var englishCatalog = catalog{
 	MarketOpenInstrumentDetails: "Open %s details",
 	MarketEditInstrument:        "Edit %s",
 	MarketFindingWindow:         "Finding window · %s",
+	MarketFindingHistoryNote:    "A current quote does not fill historical gaps. Data awaiting publication can only be fetched once available.",
+	MarketFindingAddManual:      "Add manual data",
+	MarketFindingViewHistory:    "View history",
 	MarketRefreshScope:          "Refresh missing or stale provider prices and FX rates",
 
 	InstrumentBindingOpen:           "Edit quote source",

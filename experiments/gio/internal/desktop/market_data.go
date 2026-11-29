@@ -113,6 +113,8 @@ type marketDataPage struct {
 	closedDateWriter                    marketClosedDateWriter
 	agentEvidence                       *marketAgentEvidence
 	agentActions                        map[string]*widget.Clickable
+
+	findingManual, findingHistory, findingHealth widget.Clickable
 }
 
 func (p *marketDataPage) enter(visit marketDataVisit) {

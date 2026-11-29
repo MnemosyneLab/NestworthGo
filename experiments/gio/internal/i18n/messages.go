@@ -100,6 +100,9 @@ const (
 	MarketOpenInstrumentDetails
 	MarketEditInstrument
 	MarketFindingWindow
+	MarketFindingHistoryNote
+	MarketFindingAddManual
+	MarketFindingViewHistory
 	MarketNoSource
 	MarketDelayed
 	MarketStocks

@@ -26,11 +26,15 @@ var marketHistorySourceLabels = [...]i18n.MessageID{
 }
 
 func (p *marketDataPage) quoteHistoryAction(gtx layout.Context, view ui.View, target marketQuoteHistoryTarget, button *widget.Clickable, enabled bool) layout.Widget {
+	return p.quoteHistoryButton(gtx, view, target, button, i18n.QuoteHistoryOpen, enabled)
+}
+
+func (p *marketDataPage) quoteHistoryButton(gtx layout.Context, view ui.View, target marketQuoteHistoryTarget, button *widget.Clickable, label i18n.MessageID, enabled bool) layout.Widget {
 	if enabled && button.Clicked(gtx) {
 		p.openQuoteHistory(marketQuoteHistoryVisit{target: target, source: button, window: marketQuoteFindingWindow(target.finding)})
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	return returnMonthButton(view, button, i18n.QuoteHistoryOpen, nil, enabled)
+	return returnMonthButton(view, button, label, nil, enabled)
 }
 
 func (p *marketDataPage) marketHistoryAction(gtx layout.Context, view ui.View, key string, target marketQuoteHistoryTarget) []layout.Widget {

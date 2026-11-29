@@ -54,6 +54,9 @@ var japaneseCatalog = catalog{
 	MarketOpenInstrumentDetails: "%sの詳細を開く",
 	MarketEditInstrument:        "%sを編集",
 	MarketFindingWindow:         "問題の対象期間 · %s",
+	MarketFindingHistoryNote:    "現在の相場では過去のデータ不足を補えません。公開待ちのデータは、公開後にのみ取得できます。",
+	MarketFindingAddManual:      "手入力データを追加",
+	MarketFindingViewHistory:    "履歴を表示",
 	MarketRefreshScope:          "未取得または古いプロバイダーの価格と為替レートを更新",
 
 	InstrumentBindingOpen:           "相場の取得元を編集",

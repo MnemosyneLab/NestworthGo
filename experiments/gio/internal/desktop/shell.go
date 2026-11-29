@@ -1384,7 +1384,11 @@ func (s *shell) page(gtx layout.Context, view ui.View) layout.Dimensions {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			headerView := view
 			headerView.Focus = &focus
-			return s.pageHeader(gtx, headerView, route.label)
+			title := route.label
+			if route.id == dataHealthRoute {
+				title = i18n.NavDataHealth
+			}
+			return s.pageHeader(gtx, headerView, title)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if !s.hasMaintenanceTabs() {
