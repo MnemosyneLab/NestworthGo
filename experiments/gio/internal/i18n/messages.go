@@ -634,7 +634,11 @@ const (
 	WealthCoverageComplete
 	WealthCoverageEstimated
 	WealthCoveragePartial
+	WealthCoverageUnpriced
+	WealthCoverageEvidence
 	WealthAccountAvailableDates
+	WealthCaptureReadOnly
+	WealthCaptureRefreshHint
 	WealthHistoryMissing
 	WealthHistoryQuoteAge
 	WealthHistoryScopeChanged
@@ -739,6 +743,8 @@ const (
 	WealthAccountBalance
 	WealthAccountComponents
 	WealthAccountDelta
+	WealthAccountDeltaUnknown
+	WealthAccountDeltaNote
 	WealthAccountAbsent
 	WealthAccountExcluded
 	WealthAccountLoading

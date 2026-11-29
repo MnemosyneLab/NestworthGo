@@ -49,12 +49,9 @@ func (p *wealthHistoryPage) layoutWealthCaptureShortcuts(gtx layout.Context, vie
 		}
 		shortcut, button := shortcuts[i], &a.shortcuts[i]
 		dates := shortcut.dates
-		enabled := p.validAccountDates(dates, now) &&
-			(a.request == nil || a.requested != dates) &&
-			(a.draft != dates || a.captured != dates || a.err != nil)
+		enabled := p.validAccountDates(dates, now) && dates.captureKey() != a.draft.captureKey()
 		if enabled && button.Clicked(gtx) {
-			a.draft = dates
-			p.readAccounts(dates)
+			p.selectAccountDates(dates, now)
 			gtx.Execute(op.InvalidateCmd{})
 		}
 		if shortcut.icon != nil {

@@ -117,7 +117,7 @@ func TestWealthCaptureShortcutsMatchWailsAndKeepLedgerContext(t *testing.T) {
 	}
 	settle()
 	assertCapture("2026-10-31", "")
-	date := assertPageLabel(t, &h.router, "Available dates: 2026-10-20 – 2026-11-05 · Asia/Singapore")
+	date := assertPageLabel(t, &h.router, "Available dates: 2026-10-20 – 2026-11-05 · Asia/Singapore · Read only")
 	total := assertPageLabel(t, &h.router, "US$103.33")
 	coverage := assertPageLabel(t, &h.router, "2026-10-31 · Coverage verified")
 	if date.Min.Y >= total.Min.Y || total.Min.Y >= coverage.Min.Y {
@@ -134,6 +134,9 @@ func TestWealthCaptureShortcutsMatchWailsAndKeepLedgerContext(t *testing.T) {
 	click("Last month end")
 	assertCapture("2026-10-31", "")
 	click("Compare dates")
+	assertCapture("2026-10-31", "2026-11-05")
+	click("Previous day")
+	assertCapture("2026-10-30", "2026-11-05")
 	click("Last month end → last closed day")
 	assertCapture("2026-10-31", "2026-11-05")
 	click("Baseline → captured current")

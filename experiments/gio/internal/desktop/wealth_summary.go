@@ -1,9 +1,10 @@
 package desktop
 
 import (
-	"time"
+	"fmt"
 
 	"gioui.org/layout"
+	"gioui.org/op"
 
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
@@ -11,11 +12,12 @@ import (
 	"github.com/waltwang/nestworth-go/internal/domain"
 )
 
-func wealthAccountSummary(view ui.View, result application.HistoricalOverviewResult) []ui.ColumnChild {
+func (p *wealthHistoryPage) wealthAccountSummary(view ui.View, result *application.HistoricalOverviewResult) []ui.ColumnChild {
 	l := view.Language
+	compared := result.Right != nil
 	headline := result.Left
 	var headlineDate string
-	if result.Right != nil {
+	if compared {
 		headline = *result.Right
 		headlineDate = wealthEndpointLabel(l, view, headline, 1)
 	}
@@ -33,7 +35,8 @@ func wealthAccountSummary(view ui.View, result application.HistoricalOverviewRes
 	if change == nil {
 		change = result.Change
 	}
-	if change != nil && result.Right != nil && headline.Currency == result.Left.Currency {
+	comparable := compared && headline.Currency == result.Left.Currency
+	if comparable && change != nil {
 		metrics[0].change, metrics[1].change, metrics[2].change = change.NetWorth, change.Assets, change.Liabilities
 	}
 	rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -45,11 +48,14 @@ func wealthAccountSummary(view ui.View, result application.HistoricalOverviewRes
 						ui.Rigid(view.Body(ui.TextCaptionStrong, l.Text(metric.label), view.Colors.SecondaryInk)),
 					}
 					main = append(main, wealthSummaryFigure(view, metric.label, headlineDate, metric.main, ui.TextMoneyLG)...)
-					if metric.change != nil {
-						value := wealthExactMoney(view, metric.change, headline.Currency, metric.label == i18n.Liabilities, true)
+					if comparable {
+						value := l.Text(i18n.WealthAccountDeltaUnknown)
+						if metric.change != nil {
+							value = wealthExactMoney(view, metric.change, headline.Currency, metric.label == i18n.Liabilities, true)
+						}
 						main = append(main, ui.Rigid(view.Body(ui.TextCaptionStrong, l.Text(i18n.WealthAccountDelta)+" · "+value, view.Colors.SecondaryInk)))
 					}
-					if result.Right != nil {
+					if compared {
 						main = append(main, ui.Rigid(view.Hairline))
 						main = append(main, wealthSummaryFigure(view, metric.label, baselineDate, metric.base, ui.TextLabel)...)
 					}
@@ -57,6 +63,9 @@ func wealthAccountSummary(view ui.View, result application.HistoricalOverviewRes
 				})
 			})
 	})}
+	if compared {
+		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, l.Text(i18n.WealthAccountDeltaNote), view.Colors.SecondaryInk)))
+	}
 	rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
 		states := []application.HistoricalOverviewState{result.Left}
 		if result.Right != nil {
@@ -65,8 +74,23 @@ func wealthAccountSummary(view ui.View, result application.HistoricalOverviewRes
 		statuses := make([]layout.Widget, 0, len(states)+1)
 		for i, state := range states {
 			status, tone := wealthEndpointCoverage(state)
-			label := wealthSummaryDate(view, state, i, result.Right != nil) + " · " + l.Text(status)
-			statuses = append(statuses, func(gtx layout.Context) layout.Dimensions { return view.Badge(gtx, tone, label) })
+			date := wealthSummaryDate(view, state, i, result.Right != nil)
+			label := date + " · " + l.Text(status)
+			badge := func(gtx layout.Context) layout.Dimensions { return view.Badge(gtx, tone, label) }
+			var row *application.HistoricalOverviewRow
+			if status == i18n.WealthCoveragePartial {
+				row = wealthIncompleteAccount(result.Rows, i)
+			}
+			if row == nil {
+				statuses = append(statuses, badge)
+				continue
+			}
+			pair := [...]layout.Widget{badge, p.wealthCoverageEvidence(view, result, row, i, date)}
+			statuses = append(statuses, func(gtx layout.Context) layout.Dimensions {
+				return (ui.Wrap{Gap: ui.Space6, Middle: true}).Layout(gtx, len(pair), func(gtx layout.Context, j int) layout.Dimensions {
+					return pair[j](gtx)
+				})
+			})
 		}
 		if result.Right != nil && result.Left.Currency != result.Right.Currency {
 			statuses = append(statuses, view.Body(ui.TextCaption, l.Text(i18n.WealthAllocationCurrencyChanged), view.Colors.SecondaryInk))
@@ -75,9 +99,6 @@ func wealthAccountSummary(view ui.View, result application.HistoricalOverviewRes
 			return statuses[i](gtx)
 		})
 	}))
-	if captured, err := time.Parse(time.RFC3339Nano, result.CapturedAt); err == nil {
-		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, valuationReadTime(view, captured), view.Colors.SecondaryInk)))
-	}
 	return rows
 }
 
@@ -96,7 +117,45 @@ func wealthSummaryFigure(view ui.View, label i18n.MessageID, date string, value 
 	if date != "" {
 		rows = append(rows, ui.Rigid(view.Body(ui.TextCaption, date, view.Colors.SecondaryInk)))
 	}
-	return append(rows, ui.Rigid(view.Body(style, display, view.Colors.Ink)))
+	rows = append(rows, ui.Rigid(view.Body(style, display, view.Colors.Ink)))
+	if count := value.Quality.UnpricedCount; count > 0 {
+		missing := fmt.Sprintf(view.Language.Text(i18n.WealthCoverageUnpriced), count)
+		rows = append(rows, ui.Rigid(view.Body(ui.TextCaptionStrong, missing, view.Colors.WarningInk)))
+	}
+	return rows
+}
+
+func wealthIncompleteAccount(rows []application.HistoricalOverviewRow, side int) *application.HistoricalOverviewRow {
+	for i := range rows {
+		row := &rows[i]
+		if row.Kind != "account" {
+			continue
+		}
+		cell := row.Left
+		if side == 1 {
+			cell = row.Right
+		}
+		if cell != nil && cell.Included && !cell.Complete {
+			return row
+		}
+	}
+	return nil
+}
+
+func (p *wealthHistoryPage) wealthCoverageEvidence(view ui.View, result *application.HistoricalOverviewResult, row *application.HistoricalOverviewRow, side int, date string) layout.Widget {
+	button := &p.coverageEvidence[side]
+	return func(gtx layout.Context) layout.Dimensions {
+		p.watchWealthDetailFocus(gtx, view, button)
+		if button.Clicked(gtx) {
+			p.openWealthDetail(result, row, button)
+			p.detail.modal = true
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		return view.ButtonOf(button, ui.ButtonSpec{
+			Title: view.Language.Text(i18n.WealthCoverageEvidence), Description: date,
+			Variant: ui.ButtonOutline, Size: ui.ButtonSmall,
+		})(gtx)
+	}
 }
 
 func wealthSummaryDate(view ui.View, state application.HistoricalOverviewState, side int, compared bool) string {
