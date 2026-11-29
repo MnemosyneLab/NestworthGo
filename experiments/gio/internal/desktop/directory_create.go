@@ -127,7 +127,7 @@ func (p *directoryList) createEditor(gtx layout.Context, view ui.View) layout.Di
 		if p.busy {
 			label = i18n.DirectorySaving
 		}
-		return view.PrimaryButton(&p.save, l.Text(label))(gtx)
+		return view.ButtonOf(&p.save, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: l.Text(label), Fill: true})(gtx)
 	}))
 	dims := layout.Flex{Axis: layout.Vertical, Gap: gap}.Layout(gtx, fields...)
 	if submit {

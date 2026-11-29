@@ -214,7 +214,7 @@ func (p *directoryList) layoutIconPicker(gtx layout.Context, view ui.View, field
 	})
 }
 
-func (p *directoryList) editEscape(gtx layout.Context) bool {
+func (p *directoryList) editEscape(gtx layout.Context, archive *widget.Clickable) bool {
 	dismiss := false
 	for {
 		e, ok := gtx.Event(
@@ -223,6 +223,7 @@ func (p *directoryList) editEscape(gtx layout.Context) bool {
 			key.Filter{Focus: &p.iconPicker.Trigger, Name: key.NameEscape},
 			key.Filter{Focus: &p.save, Name: key.NameEscape},
 			key.Filter{Focus: &p.cancel, Name: key.NameEscape},
+			key.Filter{Focus: archive, Name: key.NameEscape},
 		)
 		if !ok {
 			return dismiss

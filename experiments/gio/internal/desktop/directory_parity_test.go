@@ -113,8 +113,13 @@ func TestDirectoryParityAcrossEntityKinds(t *testing.T) {
 				t.Fatal("Add did not open the create sheet")
 			}
 			h.focused(&p.draft.Editor)
-			if field := semanticBounds(t, &h.router, tc.name, true); field.Min.X <= h.size.X/2 {
+			field := semanticBounds(t, &h.router, tc.name, true)
+			if field.Min.X <= h.size.X/2 {
 				t.Fatalf("the create form was not in the side sheet: %+v", field)
+			}
+			add := semanticBounds(t, &h.router, "Add", false)
+			if add.Min.X != field.Min.X || add.Max.X != field.Max.X || add.Min.Y <= field.Max.Y {
+				t.Fatalf("the create action did not span the form below its fields: name %+v, Add %+v", field, add)
 			}
 			replaceDirectoryName(h, p, "Unsubmitted synthetic entry")
 			h.press(key.NameEscape)
@@ -179,12 +184,16 @@ func TestDirectoryParityAcrossEntityKinds(t *testing.T) {
 			if p.editMode != directoryEdit {
 				t.Fatal("Edit did not open the selected row")
 			}
-			field := semanticBounds(t, &h.router, tc.name, true)
+			field = semanticBounds(t, &h.router, tc.name, true)
 			if field.Min.X >= h.size.X/2 || field.Min.Y < row.Min.Y-24 || field.Min.Y > row.Min.Y+36 ||
 				findPageLabel(&h.router, target.name) != nil {
 				t.Fatalf("the editor did not replace its row: row %+v, editor %+v", row, field)
 			}
 			replaceDirectoryName(h, p, "Unsubmitted synthetic rename")
+			archive := &p.buttons[target.id].archive
+			h.router.Source().Execute(key.FocusCmd{Tag: archive})
+			h.frame()
+			h.focused(archive)
 			h.press(key.NameEscape)
 			settle()
 			h.focused(edit)

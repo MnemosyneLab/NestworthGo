@@ -446,7 +446,7 @@ func (p *directoryList) row(gtx layout.Context, view ui.View, item directoryRow,
 		gtx = gtx.Disabled()
 	}
 	editing := p.editMode == directoryEdit && p.editID == item.ID
-	if editing && gtx.Enabled() && view.Overlay.Trigger == nil && (p.cancel.Clicked(gtx) || p.editEscape(gtx)) {
+	if editing && gtx.Enabled() && view.Overlay.Trigger == nil && (p.cancel.Clicked(gtx) || p.editEscape(gtx, &buttons.archive)) {
 		p.endEditor()
 		restore = p.focusRow
 		p.focusRow = directoryFocus{}
