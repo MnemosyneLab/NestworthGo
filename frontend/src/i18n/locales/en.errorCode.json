@@ -1,6 +1,7 @@
 {
   "validationMaxLength": "Use {{limit}} characters or fewer.",
   "already_undone": "This change has already been undone.",
+  "archived_trade_correction_scope": "This holding is closed and archived. Keep the original trade’s side, account, holding, instrument, currency, and quantity.",
   "backup_business_invariant_failed": "This backup does not satisfy Nestworth's data rules.",
   "backup_checksum_failed": "This backup file failed its integrity check.",
   "backup_integrity_failed": "This backup could not be verified.",
@@ -41,6 +42,7 @@
   "provider_rate_limit": "The market data provider's rate limit was reached.",
   "provider_unavailable": "The market data provider is currently unavailable.",
   "receipt_pending": "Receipt is due and still unconfirmed.",
+  "reconciliation_linked_activity": "This change belongs to account reconciliation. Record a follow-up correction from reconciliation.",
   "revision_conflict": "This record was changed. Reload and try again.",
   "stale_preview": "This preview is out of date. Request a new preview before recording.",
   "transfer_mismatch": "The transfer amounts do not match.",

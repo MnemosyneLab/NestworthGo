@@ -293,7 +293,6 @@ const (
 	HealthRepairHistoryRequired
 	HealthRepairLatestCount
 	NavSettings
-	NavComponentPreview
 	GroupActivity
 	GroupInsights
 	GroupManage
@@ -1817,6 +1816,11 @@ const (
 	PortfolioCatalogReadMetal
 	PortfolioCatalogMetalPreview
 	PortfolioCatalogMetalUnavailable
+	PortfolioMetalConversion
+	PortfolioMetalOriginal
+	PortfolioMetalRate
+	PortfolioMetalRawTime
+	PortfolioMetalFXTime
 	PortfolioCatalogPricePerTroyOunce
 	PortfolioCatalogNameRequired
 	PortfolioCatalogShortNameInvalid

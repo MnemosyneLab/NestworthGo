@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,10 +43,11 @@ function DetailContent({ data, total, accountNames, instrumentNames, onOpenHisto
   return <div className="flex flex-col gap-5 overflow-y-auto"><div><p className="text-sm text-muted-foreground">{t("insights.total")}</p><p className="mt-1 text-2xl font-semibold">{amountText(total)}</p></div>{data.valuationForced && <Badge variant="warning">{t("insights.valuationForced")}</Badge>}{data.status === "partial" && <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning-foreground">{analysisReason(t, data.missingReason) ?? t("insights.partial")}</p>}{data.children && data.children.length > 0 && <div className="flex flex-col gap-2"><h3 className="text-sm font-medium">{t("insights.categoryChildren")}</h3><ul className="flex flex-col gap-1 text-sm">{data.children.map((child) => <li key={child.key} className="flex justify-between gap-3"><span className="truncate">{childLabel(child)}</span><span className="shrink-0">{amountText(child.amount)}</span></li>)}</ul></div>}<div className="flex flex-col gap-2"><h3 className="text-sm font-medium">{t("insights.records")}</h3>{data.activityRefs && data.activityRefs.length > 0 ? <ul className="flex flex-col gap-2 text-sm">{data.activityRefs.map((ref) => <li key={`${ref.date}-${ref.activityId ?? ref.accountId ?? ref.instrumentId ?? ref.amount?.amount ?? "record"}`} className="rounded-md border border-border px-3 py-2"><div className="flex justify-between gap-3"><span>{ref.date}</span><span>{amountText(ref.amount)}</span></div>{onOpenHistory && <Button type="button" variant="link" size="sm" className="mt-1 h-auto px-0" onClick={() => onOpenHistory({ from: ref.date, to: ref.date, accountId: ref.accountId || undefined, instrumentId: ref.instrumentId || undefined }, ref.activityId || undefined)}>{t("insights.viewInHistory")}</Button>}</li>)}</ul> : <p className="text-sm text-muted-foreground">{t("insights.noRecords")}</p>}</div></div>;
 }
 
-export function CategoriesTab({ session, onOpenHistory }: { session: AnalysisSessionState; onOpenHistory?: (filters: HistoryNavigationFilters, activityId?: string) => void }) {
+export function CategoriesTab({ session, onOpenHistory }: { session: AnalysisSessionState; onOpenHistory?: (filters: HistoryNavigationFilters, activityId?: string, returnFocus?: HTMLElement) => void }) {
   const { t } = useTranslation();
   const [categoryType, setCategoryType] = useState("spending");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const categoryTrigger = useRef<HTMLButtonElement | null>(null);
   const context = useAnalysisProjectionContext(session);
   const categories = useCategories(context.request, categoryType, context.enabled);
   const detail = useCategoryDetail(context.request, categoryType, selectedKey ?? "", Boolean(selectedKey) && context.enabled);
@@ -100,7 +101,7 @@ export function CategoriesTab({ session, onOpenHistory }: { session: AnalysisSes
           <ul className="divide-y divide-border" aria-label={t("insights.categories")}>
             {(data.rows ?? []).map((row) => (
               <li key={row.key}>
-                <Button type="button" variant="ghost" className="h-auto w-full justify-between gap-4 rounded-md px-3 py-2 text-left" onClick={() => setSelectedKey(row.key)}>
+                <Button type="button" variant="ghost" className="h-auto w-full justify-between gap-4 rounded-md px-3 py-2 text-left" onClick={(event) => { categoryTrigger.current = event.currentTarget; setSelectedKey(row.key); }}>
                   <span className="min-w-0 flex-1 truncate">{labelFor(row)}</span>
                   <span className="shrink-0">{amountText(row.amount)}</span>
                 </Button>
@@ -113,7 +114,7 @@ export function CategoriesTab({ session, onOpenHistory }: { session: AnalysisSes
       <Sheet open={Boolean(selected)} onOpenChange={(open) => { if (!open) setSelectedKey(null); }}>
         <SheetContent side="right">
           <SheetHeader><SheetTitle>{selected ? labelFor(selected) : t("insights.categoryDetail")}</SheetTitle></SheetHeader>
-          {detail.isLoading ? <LoadingState label={t("insights.loading")} /> : detail.isError ? <ErrorState title={t("insights.error")} description={t("ui.state.errorDescription")} onRetry={() => detail.refetch()} retryLabel={t("common.retryAction")} /> : detail.data ? <DetailContent data={detail.data} total={selected?.amount} accountNames={accountNames} instrumentNames={instrumentNames} onOpenHistory={onOpenHistory ? (filters, activityId) => { setSelectedKey(null); onOpenHistory(filters, activityId); } : undefined} /> : <EmptyState title={t("insights.noRecords")} />}
+          {detail.isLoading ? <LoadingState label={t("insights.loading")} /> : detail.isError ? <ErrorState title={t("insights.error")} description={t("ui.state.errorDescription")} onRetry={() => detail.refetch()} retryLabel={t("common.retryAction")} /> : detail.data ? <DetailContent data={detail.data} total={selected?.amount} accountNames={accountNames} instrumentNames={instrumentNames} onOpenHistory={onOpenHistory ? (filters, activityId) => { setSelectedKey(null); onOpenHistory(filters, activityId, categoryTrigger.current ?? undefined); } : undefined} /> : <EmptyState title={t("insights.noRecords")} />}
         </SheetContent>
       </Sheet>
     </>

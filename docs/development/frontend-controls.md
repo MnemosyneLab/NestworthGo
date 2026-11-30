@@ -21,11 +21,11 @@ capture, keyboard resizing and cleanup.
 
 Keep civil days as validated `YYYY-MM-DD` strings; do not parse them as UTC
 instants or round-trip them through `toISOString()`. The ledger timezone owns
-"today", closed-day and transaction boundaries; callers supply the household
-date as `max` when browser-local today could differ. With no explicit max,
-DatePicker disables dates after browser-local today unless `allowFuture` is
-set. An explicit min/max takes precedence. Keep timestamp conversion in the
-existing time/domain helpers. These calendar limits guide entry; backend
+"today", closed-day and transaction boundaries. Callers can pass the ledger's
+civil day as `today` for the calendar's label and implicit future limit. With
+no supplied `today`, DatePicker uses browser-local today. `allowFuture`
+removes the implicit limit. Explicit min and max take precedence. Keep timestamp
+conversion in the existing time/domain helpers. These calendar limits guide entry; backend
 validation remains authoritative. Preserve empty strings versus null at each
 existing boundary, clearability, disabled state, and form errors. Explicit
 future contract dates and ignore-until dates must remain reachable. Do not
@@ -285,6 +285,8 @@ NativeSelect and FilterableSelect share the field, popup and option styles.
 NativeSelect styles the browser's picker with `appearance: base-select` where
 supported. Other engines use their native picker. Both paths retain native
 labels, form semantics, keyboard interaction and grouped options.
+When the browser reports a native picker open, Escape dismisses that picker
+before it can reach the parent Sheet. The next Escape can dismiss the Sheet.
 FilterableSelect uses the shared Popover positioner with viewport collision
 handling. Its search session starts empty and commits only an explicit option.
 Escape, Tab and blur cancel the query. IME composition never confirms an

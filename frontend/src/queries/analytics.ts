@@ -1,5 +1,5 @@
 import { callCancellableService } from "@/lib/wailsCancellation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Service as AnalyticsService } from "../../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/analytics";
 import { Service as PortfolioService } from "../../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/portfolio";
 import { callService } from "@/lib/wails";
@@ -11,13 +11,20 @@ export type AnalyticsRange =
   | { kind: "custom"; from: string; to: string };
 
 export function useNetWorthTrend(range: AnalyticsRange, active = true) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: queryKeys.analytics.netWorthTrend(range),
-    queryFn: () => {
+    queryFn: async () => {
       if (range.kind !== "trend") {
         throw new Error("Net worth trend does not support custom date ranges");
       }
-      return callService(() => PortfolioService.NetWorthTrend(range.value));
+      const trend = await callService(() => PortfolioService.NetWorthTrend(range.value));
+      // The trend read can materialize closed-day snapshots. A concurrent
+      // health scan may have read the older coverage even on first load.
+      const health = { queryKey: queryKeys.marketdata.health, exact: true };
+      await queryClient.cancelQueries(health);
+      void queryClient.invalidateQueries(health);
+      return trend;
     },
     enabled: active && range.kind === "trend",
   });

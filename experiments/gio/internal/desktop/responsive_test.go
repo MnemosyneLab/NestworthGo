@@ -14,7 +14,7 @@ var responsiveSizes = []image.Point{{700, 460}, {820, 640}, {1120, 840}, {1600, 
 
 func TestShellAdaptsToWindowSize(t *testing.T) {
 	for _, size := range responsiveSizes {
-		h := newPreviewHarness(t)
+		h := newShellHarness(t)
 		h.size = size
 		h.frame()
 		if got, want := h.shell.narrow, size.X < int(ui.BreakpointMedium); got != want {

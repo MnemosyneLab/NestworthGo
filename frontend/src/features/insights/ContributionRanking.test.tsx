@@ -35,11 +35,13 @@ describe("contribution ranking", () => {
     expect(bars[0]).toHaveStyle({ width: "50%", left: "0%" });
     expect(bars[1]).toHaveStyle({ width: "25%", left: "50%" });
     expect(bars[2]).toHaveStyle({ width: "0%" });
+    const loss = screen.getByRole("button", { name: /Loss/ });
+    const gain = screen.getByRole("button", { name: /Gain/ });
     await user.tab();
-    expect(screen.getByRole("button", { name: /Loss/ })).toHaveFocus();
+    expect(loss).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(select).toHaveBeenCalledWith("loss");
-    fireEvent.click(screen.getByRole("button", { name: /Gain/ }));
-    expect(select).toHaveBeenCalledWith("gain");
+    expect(select).toHaveBeenCalledWith("loss", loss);
+    fireEvent.click(gain);
+    expect(select).toHaveBeenCalledWith("gain", gain);
   });
 });

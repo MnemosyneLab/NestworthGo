@@ -26,6 +26,7 @@ export function AccountProductsSection({
   const products = useProducts({ accountId: record.account.id, includeClosed: true });
   const [openForm, setOpenForm] = useState(false);
   const [productId, setProductId] = useState<string | null>(null);
+  const addProductTrigger = useRef<HTMLButtonElement>(null);
   const productTrigger = useRef<HTMLButtonElement | null>(null);
   const eligible = canHoldProducts(record.account);
 
@@ -60,7 +61,7 @@ export function AccountProductsSection({
       <CardHeader className="flex flex-row items-start justify-between gap-3">
         <CardTitle>{t("availableFunds.products")}</CardTitle>
         {eligible && (
-          <Button type="button" size="sm" variant="soft" onClick={() => setOpenForm(true)}>{t("availableFunds.addProduct")}</Button>
+          <Button ref={addProductTrigger} type="button" size="sm" variant="soft" onClick={() => setOpenForm(true)}>{t("availableFunds.addProduct")}</Button>
         )}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -112,6 +113,7 @@ export function AccountProductsSection({
           cashAmount={cashAmount}
           open={openForm}
           onOpenChange={setOpenForm}
+          finalFocus={addProductTrigger}
         />}
         <ProductDetailSheet key={productId ?? "product"} productId={productId} open={Boolean(productId)} finalFocus={productTrigger} onOpenChange={(open) => { if (!open) setProductId(null); }} />
       </CardContent>

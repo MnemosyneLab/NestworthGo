@@ -277,15 +277,16 @@ function Workspace() {
       default: return targetForPage(snapshot.page);
     }
   };
-  const saveCurrent = () => {
+  const saveCurrent = (returnFocus?: HTMLElement) => {
     const snapshot = capture();
+    if (returnFocus) snapshot.focus = returnFocus;
     const entry = { ...entries[cursor], target: revisitTarget(targetFromSnapshot(snapshot)), snapshot };
     if (snapshot.page === "tasks" && retainedReconciliation.has(snapshot.reconciliationRequestId)) setRetainedTaskVisits(previous => new Map(previous).set(snapshot.reconciliationRequestId, entry));
     return entry;
   };
-  const visit = (target: NavigationTarget, snapshot?: Snapshot) => {
+  const visit = (target: NavigationTarget, snapshot?: Snapshot, returnFocus?: HTMLElement) => {
     if (hasUnresolvedSheetConfirmation()) return;
-    const source = saveCurrent();
+    const source = saveCurrent(returnFocus);
     const resolved = structuredClone(resolveLegacyTarget(target));
     if (resolved.page === "tasks" && !resolved.tab) {
       const cached = readCachedTasksAttention(queryClient);
@@ -315,7 +316,7 @@ function Workspace() {
       applyTarget(resolved);
     }
   };
-  const open = (target: NavigationTarget) => visit(target);
+  const open = (target: NavigationTarget, returnFocus?: HTMLElement) => visit(target, undefined, returnFocus);
   const handleNavigate = (target: NavigationTarget | PageId) => visit(typeof target === "string" ? targetForPage(target) : target);
   const openHealth = (focus: HealthFocus) => {
     if (focus.accountId && !focus.instrumentId && !focus.currencyA) open({ page: "accounts", accountId: focus.accountId, updateValue: true });
@@ -482,14 +483,14 @@ function Workspace() {
       {retained("return-analysis") && (
         <div hidden={activePageId !== "return-analysis"}>
         <WorkspaceLazy>
-          <ReturnAnalysisPage onOpenAssetChanges={(analysis) => open({ page: "asset-changes", tab: "drivers", analysis })} onOpenHistory={(filters) => open({ page: "history", filters })} />
+          <ReturnAnalysisPage onOpenAssetChanges={(analysis, returnFocus) => open({ page: "asset-changes", tab: "drivers", analysis }, returnFocus)} onOpenHistory={(filters, returnFocus) => open({ page: "history", filters }, returnFocus)} />
         </WorkspaceLazy>
         </div>
       )}
       {retained("asset-changes") && (
         <div hidden={activePageId !== "asset-changes"}>
         <WorkspaceLazy>
-          <AssetChangesPage onOpenHistory={(filters, activityId) => open({ page: "history", filters, activityId })} onOpenReturnAnalysis={(analysis) => open({ page: "return-analysis", tab: "contribution", analysis })} />
+          <AssetChangesPage onOpenHistory={(filters, activityId, returnFocus) => open({ page: "history", filters, activityId }, returnFocus)} onOpenReturnAnalysis={(analysis, returnFocus) => open({ page: "return-analysis", tab: "contribution", analysis }, returnFocus)} />
         </WorkspaceLazy>
         </div>
       )}

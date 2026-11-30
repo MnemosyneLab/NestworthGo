@@ -421,7 +421,8 @@ export function MarketDataPage({ onOpenDataHealth, focus, focusRequestId = 0, se
   const [result, setResult] = useState<RefreshResultDTO | undefined>();
   const [lastRefreshAt, setLastRefreshAt] = useState<Date | undefined>();
   const [configuringPair, setConfiguringPair] = useState<string | undefined>();
-  const [historyTarget, setHistoryTarget] = useState<QuoteHistoryTarget | null>(null);
+  const [history, setHistory] = useState<{ target: QuoteHistoryTarget; trigger?: HTMLButtonElement } | null>(null);
+  const openQuoteHistory = (target: QuoteHistoryTarget, trigger?: HTMLButtonElement) => setHistory({ target, trigger });
   const activeRefresh = lastRefresh === "missing" ? refreshMissingOrStale : refreshAll;
   const latestRefreshing = refreshAll.refreshing || refreshMissingOrStale.refreshing;
 
@@ -496,10 +497,10 @@ export function MarketDataPage({ onOpenDataHealth, focus, focusRequestId = 0, se
         {(focus.kind === "missing_agent_price" || focus.kind === "missing_agent_fx") && <p className="text-sm text-muted-foreground">{t("dataHealth.agentEntry")}</p>}
         <div className="flex flex-wrap gap-2">
           {focus.action === "manual_entry" && (focus.instrumentId || (focus.currencyA && focus.currencyB)) && <ManualQuoteEntry key={focusRequestId} focus={focus} />}
-          <Button variant="outline" size="sm" disabled={Boolean(focus.instrumentId && !instruments.data?.some(item => item.id === focus.instrumentId))} onClick={() => {
+          <Button variant="outline" size="sm" disabled={Boolean(focus.instrumentId && !instruments.data?.some(item => item.id === focus.instrumentId))} onClick={({ currentTarget }) => {
             const instrument = instruments.data?.find(item => item.id === focus.instrumentId);
-            if (instrument) setHistoryTarget({ kind: "instrument", instrument });
-            else if (focus.currencyA && focus.currencyB) setHistoryTarget({ kind: "fx", currencyA: focus.currencyA, currencyB: focus.currencyB });
+            if (instrument) openQuoteHistory({ kind: "instrument", instrument }, currentTarget);
+            else if (focus.currencyA && focus.currencyB) openQuoteHistory({ kind: "fx", currencyA: focus.currencyA, currencyB: focus.currencyB }, currentTarget);
           }}>{t("charts.viewHistory")}</Button>
           {(focus.executable !== false && (focus.action === "repair" || !focus.action)) && <FocusedRepair focus={focus} />}
           {focus.executable === false && focus.action === "none" && <p role="status">{t("connections.noAutomaticRepair")}</p>}
@@ -553,7 +554,7 @@ export function MarketDataPage({ onOpenDataHealth, focus, focusRequestId = 0, se
               active={isActive && tab === "instruments"}
               enableSearch
               groupTestIdPrefix="market-data-group"
-              onViewHistory={(instrument) => setHistoryTarget({ kind: "instrument", instrument })}
+              onViewHistory={(instrument) => openQuoteHistory({ kind: "instrument", instrument })}
               onSyncInstrument={sync.syncInstrument}
               syncingInstrumentId={sync.syncingInstrumentId}
             />
@@ -565,12 +566,17 @@ export function MarketDataPage({ onOpenDataHealth, focus, focusRequestId = 0, se
               quoteSources={quoteSources}
               onConfigureFX={configureFX}
               configuringPair={configuringPair}
-              onViewHistory={setHistoryTarget}
+              onViewHistory={openQuoteHistory}
             />
           </TabsContent>
         </Tabs>
       )}
-      {historyTarget ? <QuoteHistorySheet focus={focus} target={historyTarget} onClose={() => setHistoryTarget(null)} /> : null}
+      {history ? <QuoteHistorySheet
+        focus={focus}
+        target={history.target}
+        finalFocus={history.trigger ? () => isActive && history.trigger?.isConnected ? history.trigger : false : undefined}
+        onClose={() => setHistory(null)}
+      /> : null}
       {latestRefreshing && <SyncWorkDetails items={activeRefresh.progress} />}
       {!activeRefresh.isError && result && (
         <RefreshResults

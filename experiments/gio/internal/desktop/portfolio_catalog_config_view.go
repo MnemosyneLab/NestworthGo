@@ -282,8 +282,10 @@ func (p *portfolioPage) layoutCatalogMetalPreview(gtx layout.Context, view ui.Vi
 	case m.err != nil:
 		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.PortfolioCatalogMetalUnavailable), view.Colors.ErrorInk)))
 	case m.current != nil:
-		amount := fmt.Sprintf(l.Text(i18n.PortfolioCurrentPrice), m.current.Currency, portfolioDecimal(view, m.current.Price.Canonical()))
+		quote := m.current.quote
+		amount := fmt.Sprintf(l.Text(i18n.PortfolioCurrentPrice), quote.Currency, portfolioDecimal(view, quote.Price.Canonical()))
 		rows = append(rows, ui.Rigid(view.Body(ui.TextLabel, fmt.Sprintf(l.Text(catalogMetalPriceUnit(c.unit)), amount), view.Colors.Ink)))
+		rows = append(rows, metalConversionRows(view, m.current.conversionJSON)...)
 	}
 	return (ui.Column{Gap: ui.Space8}).Layout(gtx, rows...)
 }

@@ -96,7 +96,8 @@ func TestVisualSnapshots(t *testing.T) {
 	})
 	t.Run("settings", func(t *testing.T) {
 		for _, mode := range modes {
-			h := newPreviewHarness(t)
+			h := newShellHarness(t)
+			h.shell.prefs.saved.Language = settings.LanguageEnglish
 			h.shell.trail = newNavigationTrail(settingsRoute)
 			h.shell.prefs.saved.Appearance = mode.appearance
 			h.snapshot(t, dir, "settings-"+mode.name)
@@ -120,7 +121,8 @@ func TestVisualSnapshots(t *testing.T) {
 	})
 	t.Run("settings-picker", func(t *testing.T) {
 		for _, mode := range modes {
-			h := newPreviewHarness(t)
+			h := newShellHarness(t)
+			h.shell.prefs.saved.Language = settings.LanguageEnglish
 			h.shell.trail = newNavigationTrail(settingsRoute)
 			h.shell.prefs.saved.Appearance = mode.appearance
 			h.frame()
@@ -136,12 +138,16 @@ func TestVisualSnapshots(t *testing.T) {
 			for _, route := range []struct {
 				name string
 				id   routeID
-			}{{"settings", settingsRoute}, {"preview", componentPreviewRoute}, {"overview", overviewRoute}} {
-				h := newPreviewHarness(t)
+			}{{"settings", settingsRoute}, {"preview", directoryRoute}, {"overview", overviewRoute}} {
+				h := newShellHarness(t)
+				h.shell.prefs.saved.Language = settings.LanguageEnglish
+				if route.id == directoryRoute {
+					h.installControlFixture()
+				}
 				h.size = size
 				h.shell.trail = newNavigationTrail(route.id)
 				h.snapshot(t, dir, fmt.Sprintf("responsive-%s-%dx%d", route.name, size.X, size.Y))
-				if route.id == componentPreviewRoute {
+				if route.id == directoryRoute {
 					h.preview.scroll.ScrollBy(1)
 					h.snapshot(t, dir, fmt.Sprintf("responsive-%s-end-%dx%d", route.name, size.X, size.Y))
 				}
@@ -158,7 +164,7 @@ func TestVisualSnapshots(t *testing.T) {
 					h.size = size
 					h.shell.prefs.saved.Appearance = mode.appearance
 					group := &h.preview.chartGroups[g]
-					h.shell.routes[componentPreviewRoute].body = func(gtx layout.Context, view ui.View) layout.Dimensions {
+					h.shell.routes[directoryRoute].body = func(gtx layout.Context, view ui.View) layout.Dimensions {
 						return ui.Place(gtx, view, image.Point{}, gtx.Constraints.Max.X, func(gtx layout.Context, view ui.View) layout.Dimensions {
 							return h.preview.chartCard(gtx, view, group)
 						})
@@ -180,7 +186,7 @@ func TestVisualSnapshots(t *testing.T) {
 				h.size = image.Pt(1120, 1100)
 				h.shell.prefs.saved.Appearance = mode.appearance
 				group := &h.preview.chartGroups[hover.group]
-				h.shell.routes[componentPreviewRoute].body = func(gtx layout.Context, view ui.View) layout.Dimensions {
+				h.shell.routes[directoryRoute].body = func(gtx layout.Context, view ui.View) layout.Dimensions {
 					return ui.Place(gtx, view, image.Point{}, gtx.Constraints.Max.X, func(gtx layout.Context, view ui.View) layout.Dimensions {
 						return h.preview.chartCard(gtx, view, group)
 					})
@@ -201,7 +207,7 @@ func TestVisualSnapshots(t *testing.T) {
 					for _, example := range group.examples {
 						example.data.open = true
 					}
-					h.shell.routes[componentPreviewRoute].body = func(gtx layout.Context, view ui.View) layout.Dimensions {
+					h.shell.routes[directoryRoute].body = func(gtx layout.Context, view ui.View) layout.Dimensions {
 						return ui.Place(gtx, view, image.Point{}, gtx.Constraints.Max.X, func(gtx layout.Context, view ui.View) layout.Dimensions {
 							return h.preview.chartCard(gtx, view, group)
 						})

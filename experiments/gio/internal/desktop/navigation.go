@@ -621,8 +621,6 @@ func (s *shell) saveVisit(entry *navigationEntry) {
 				entry.historyDetail = d.state(entry.focus)
 			}
 		}
-	case componentPreviewRoute:
-		entry.scroll = s.componentPreview.scroll.Position
 	}
 }
 
@@ -641,8 +639,6 @@ func (s *shell) restoreVisit(entry *navigationEntry) {
 		}
 	case settingsRoute:
 		s.settingsPage.active = entry.settingsSection
-	case componentPreviewRoute:
-		s.componentPreview.scroll.Position = entry.scroll
 	}
 }
 

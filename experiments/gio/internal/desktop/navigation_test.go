@@ -27,8 +27,8 @@ func TestNavigationRestoresDraftSelectionAndBranches(t *testing.T) {
 	if s.activeRoute() != overviewRoute || len(s.trail.entries) != 1 {
 		t.Fatal("an unimplemented destination entered history")
 	}
-	h.click("Component Preview", false)
-	p := s.componentPreview
+	p := h.installControlFixture()
+	h.click("Directory", false)
 	h.click("Notes", true)
 	const draft = "A draft to retain"
 	h.router.Queue(key.EditEvent{Text: draft})
@@ -47,8 +47,8 @@ func TestNavigationRestoresDraftSelectionAndBranches(t *testing.T) {
 		t.Fatal("the settings form did not capture the draft")
 	}
 	h.click("Back", false)
-	if s.activeRoute() != componentPreviewRoute || p.notes.Text() != draft {
-		t.Fatal("Back failed to restore the preview draft")
+	if s.activeRoute() != directoryRoute || p.notes.Text() != draft {
+		t.Fatal("Back failed to restore the control fixture draft")
 	}
 	h.focused(&p.notes.Editor)
 	if start, end := p.notes.Editor.Selection(); start != selection.Start || end != selection.End {

@@ -210,6 +210,9 @@ func (p *portfolioPage) instrumentDataRows(view ui.View, instrument domain.Instr
 			}
 			fields = append(fields, ui.Rigid(view.Message(fx, view.Colors.SecondaryInk)))
 		}
+		if q := r.price; q != nil && instrument.UsesMetalConversion() {
+			fields = append(fields, metalConversionRows(view, q.ConversionJSON)...)
+		}
 		if p.detail.market != nil {
 			fields = append(fields, ui.Rigid(p.instrumentDataActions(view, instrument)))
 		}

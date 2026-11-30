@@ -16,14 +16,14 @@ func TestRecentMenuOpensNewVisitAndSurvivesForwardTruncation(t *testing.T) {
 	h.shell.prefs.saved.Language = settings.LanguageEnglish
 	h.frame()
 	s := h.shell
-	h.click("Component Preview", false)
-	preview := s.componentPreview
+	preview := h.installControlFixture()
+	h.click("Directory", false)
 	h.click("Notes", true)
 	h.router.Queue(key.EditEvent{Text: "Draft kept by Recent"})
 	h.frame()
 	h.click("Settings", false)
 	h.click("Back", false)
-	if got := recentTitles(s); !slices.Equal(got, []string{"Settings", "Component Preview", "Overview"}) {
+	if got := recentTitles(s); !slices.Equal(got, []string{"Settings", "Directory", "Overview"}) {
 		t.Fatalf("leaving through Back produced %v", got)
 	}
 	h.click("Recent", false)
@@ -33,14 +33,14 @@ func TestRecentMenuOpensNewVisitAndSurvivesForwardTruncation(t *testing.T) {
 	h.press(key.NameEscape)
 	h.focused(&s.recentPicker.Trigger)
 	selectRecent(h, "Overview")
-	if s.activeRoute() != overviewRoute || s.trail.adjacent(1) != nil || s.trail.adjacent(-1).target.route != componentPreviewRoute {
+	if s.activeRoute() != overviewRoute || s.trail.adjacent(1) != nil || s.trail.adjacent(-1).target.route != directoryRoute {
 		t.Fatal("Recent moved the cursor instead of opening a new branch")
 	}
-	if got := recentTitles(s); !slices.Equal(got, []string{"Component Preview", "Settings", "Overview"}) {
+	if got := recentTitles(s); !slices.Equal(got, []string{"Directory", "Settings", "Overview"}) {
 		t.Fatalf("branch truncation changed independent recency: %v", got)
 	}
-	selectRecent(h, "Component Preview")
-	if s.activeRoute() != componentPreviewRoute || preview.notes.Text() != "Draft kept by Recent" || preview.submissions != 0 {
+	selectRecent(h, "Directory")
+	if s.activeRoute() != directoryRoute || preview.notes.Text() != "Draft kept by Recent" || preview.submissions != 0 {
 		t.Fatal("reopening through Recent lost or submitted the draft")
 	}
 	h.focused(&preview.notes.Editor)
@@ -49,11 +49,11 @@ func TestRecentMenuOpensNewVisitAndSurvivesForwardTruncation(t *testing.T) {
 		t.Fatal("Back did not go to the source of the Recent selection")
 	}
 	h.click("Forward", false)
-	if s.activeRoute() != componentPreviewRoute {
+	if s.activeRoute() != directoryRoute {
 		t.Fatal("Forward did not restore the visit created by Recent")
 	}
 	count := len(s.trail.entries)
-	selectRecent(h, "Component Preview")
+	selectRecent(h, "Directory")
 	if len(s.trail.entries) != count {
 		t.Fatal("choosing the current effective destination duplicated the visit")
 	}

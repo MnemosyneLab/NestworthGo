@@ -258,7 +258,8 @@ describe("insight tabs", () => {
   it("opens ledger activity from a contribution item with date and scope filters", async () => {
     const onOpenHistory = vi.fn();
     renderWithClient(<ConnectedContributionTab onOpenHistory={onOpenHistory} />);
-    fireEvent.click((await screen.findAllByRole("button", { name: /QQQ/ }))[0]);
+    const trigger = (await screen.findAllByRole("button", { name: /QQQ/ }))[0];
+    fireEvent.click(trigger);
     fireEvent.click(await screen.findByRole("button", { name: "View in ledger activity" }));
     expect(onOpenHistory).toHaveBeenCalledWith({
       from: "2026-09-01",
@@ -266,7 +267,7 @@ describe("insight tabs", () => {
       accountId: "account-1",
       instrumentId: "instrument-1",
       kinds: undefined,
-    });
+    }, trigger);
   });
 
   it.each([
@@ -279,7 +280,8 @@ describe("insight tabs", () => {
     const onOpenHistory = vi.fn();
 
     renderWithClient(<ConnectedContributionTab onOpenHistory={onOpenHistory} />);
-    fireEvent.click((await screen.findAllByRole("button", { name: /QQQ/ }))[0]);
+    const trigger = (await screen.findAllByRole("button", { name: /QQQ/ }))[0];
+    fireEvent.click(trigger);
     const historyButton = await screen.findByRole("button", { name: "View in ledger activity" });
     const historyFilterWarning = "Ledger activity keeps the date, account, and instrument filters, but not the currency or asset-class filter used for this contribution.";
     if (warns) {
@@ -296,7 +298,7 @@ describe("insight tabs", () => {
       accountId: "account-1",
       instrumentId: "instrument-1",
       kinds: ["buy", "sell"],
-    });
+    }, trigger);
   });
 
   it("starts Contribution on the navigated return type", async () => {
@@ -342,9 +344,10 @@ describe("insight tabs", () => {
   it("opens ledger activity from a category record for the selected day and account", async () => {
     const onOpenHistory = vi.fn();
     renderWithClient(<CategoriesTab session={useAnalysisStore.getState()} onOpenHistory={onOpenHistory} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Brokerage/ }));
+    const trigger = await screen.findByRole("button", { name: /Brokerage/ });
+    fireEvent.click(trigger);
     fireEvent.click(await screen.findByRole("button", { name: "View in ledger activity" }));
-    expect(onOpenHistory).toHaveBeenCalledWith({ from: "2026-09-01", to: "2026-09-01", accountId: "account-1", instrumentId: undefined }, "activity-1");
+    expect(onOpenHistory).toHaveBeenCalledWith({ from: "2026-09-01", to: "2026-09-01", accountId: "account-1", instrumentId: undefined }, "activity-1", trigger);
   });
 
   it("keeps Return type visible when Realized is unavailable so Total can be restored", async () => {

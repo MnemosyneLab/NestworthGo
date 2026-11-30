@@ -239,12 +239,5 @@ func (s *Service) persist(current, next settings.Settings) error {
 	if current == next {
 		return nil
 	}
-	err := s.store.Save(next)
-	if err != nil && (current.Timezone != next.Timezone || current.Currency != next.Currency ||
-		current.FXProvider != next.FXProvider || current.QuoteCacheTTL != next.QuoteCacheTTL || current.CoinGeckoAPIKey != next.CoinGeckoAPIKey) {
-		// The store writes SQLite before replacing the presentation file.
-		// Restore the prior durable values under the same write permit.
-		return errors.Join(err, s.store.Save(current))
-	}
-	return err
+	return s.store.Save(next)
 }

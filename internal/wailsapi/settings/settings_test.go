@@ -1,6 +1,7 @@
 package settings_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/waltwang/nestworth-go/internal/application"
+	"github.com/waltwang/nestworth-go/internal/infrastructure/sqlite"
 	"github.com/waltwang/nestworth-go/internal/jsoncodec"
 	appsettings "github.com/waltwang/nestworth-go/internal/settings"
 	"github.com/waltwang/nestworth-go/internal/wailsapi/apierror"
@@ -64,6 +66,83 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 	}
 	if loaded.Appearance != appsettings.AppearanceDark || loaded.Language != appsettings.LanguageZhCN {
 		t.Fatalf("loaded = %+v, want dark/zh-CN", loaded)
+	}
+}
+
+func TestSaveFailurePreservesSettingsAndRuntimeUntilRetry(t *testing.T) {
+	dir := t.TempDir()
+	path, database := filepath.Join(dir, "settings.json"), filepath.Join(dir, "nestworth.db")
+	open := func() (*sqlite.DB, *sqlite.ConfigurationRepository, *appsettings.Store, *application.Service, *settings.Service) {
+		t.Helper()
+		db, err := sqlite.Open(database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		repo := sqlite.NewConfigurationRepository(db)
+		store := appsettings.NewStore(path)
+		if err := store.Attach(repo); err != nil {
+			t.Fatal(err)
+		}
+		ledger := application.NewService(sqlite.NewRepository(db))
+		return db, repo, store, ledger, settings.NewService(store, ledger)
+	}
+	db, repo, _, ledger, service := open()
+	if _, err := service.SaveCoinGeckoAPIKey("synthetic-d2-provider-key"); err != nil {
+		t.Fatal(err)
+	}
+	before, found, err := repo.LoadConfiguration("settings")
+	if err != nil || !found {
+		t.Fatalf("load durable defaults: found=%v err=%v", found, err)
+	}
+	// A byte-exact rollback must keep the original layout too.
+	before = append([]byte("\n "), before...)
+	if err := repo.SaveConfiguration("settings", before); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(dir, "prior-settings.json")
+	if err := os.Rename(path, backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	updated := defaultDTO()
+	updated.Timezone = "Asia/Singapore"
+	updated.Appearance = appsettings.AppearanceDark
+	updated.QuoteCacheTTL = appsettings.QuoteCacheTTL1h
+	if err := service.Save(updated); err == nil {
+		t.Fatal("expected the settings file replacement to fail")
+	}
+	if ledger.QuoteCacheTTL() != 12*time.Hour {
+		t.Error("failed save applied a new runtime quote-cache duration")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(backup, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, repo, store, ledger, service := open()
+	after, found, err := repo.LoadConfiguration("settings")
+	if err != nil || !found || !bytes.Equal(before, after) {
+		t.Error("failed save changed the prior durable document after reopen")
+	}
+	original, err := store.Load()
+	if err != nil || original.Timezone != appsettings.TimezoneSystem || original.Appearance != appsettings.AppearanceSystem ||
+		original.QuoteCacheTTL != appsettings.QuoteCacheTTL12h || original.CoinGeckoAPIKey != "synthetic-d2-provider-key" {
+		t.Error("reopened preferences do not match the state before the failed save")
+	}
+	if err := service.Save(updated); err != nil {
+		t.Fatalf("retry Save: %v", err)
+	}
+	got, err := store.Load()
+	if err != nil || got.Timezone != updated.Timezone || got.Appearance != updated.Appearance ||
+		got.QuoteCacheTTL != updated.QuoteCacheTTL || ledger.QuoteCacheTTL() != time.Hour || got.CoinGeckoAPIKey != "synthetic-d2-provider-key" {
+		t.Fatal("retry failed to apply the preferences and runtime TTL while retaining the provider key")
 	}
 }
 

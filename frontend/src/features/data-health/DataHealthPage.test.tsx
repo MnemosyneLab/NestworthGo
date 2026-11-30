@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "@/test/queryClient";
@@ -277,10 +277,18 @@ describe("DataHealthPage", () => {
       ],
     });
     renderPage();
-    await screen.findByTestId("repair-all");
-    await userEvent.click(screen.getByTestId("repair-all"));
+    const trigger = await screen.findByTestId("repair-all");
+    // WebKit button clicks can invoke the action without moving DOM focus.
+    fireEvent.click(trigger);
     expect(await screen.findByTestId("repair-preview")).toBeInTheDocument();
     expect(startSync).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(startSync).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByTestId("repair-preview")).toBeInTheDocument();
     await userEvent.click(screen.getByTestId("confirm-repair"));
     await waitFor(() => expect(startSync).toHaveBeenCalledWith({ scope: "repair_all" }, "review-1"));
   });

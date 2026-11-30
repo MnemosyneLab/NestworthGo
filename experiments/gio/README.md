@@ -1,6 +1,6 @@
 # Gio desktop preview
 
-The Gio preview opens its own Nestworth ledger. An empty profile opens household setup. **Overview** reads the current valuation. **Accounts** browses accounts by institution, creates total-balance, manual-valuation and empty Holdings accounts, and supports account settings, archive and restore. Bank account details can reconcile a native balance, and Holdings account details can reconcile cash by currency. **Settings → Appearance** edits general display preferences. **Activity → Ledger activity** can start history for an existing household without positive positions. It filters saved records and previews and records contributions, withdrawals, cash transfers and currency conversion within a Holdings account. Eligible cash movements can be corrected or reversed from their details. **Directory** manages members, institutions and groups. **Manage → Component Preview** opens a working form for trying the shared controls. The [desktop migration roadmap](docs/roadmap.md) tracks the remaining Wails workflows.
+The Gio preview opens its own Nestworth ledger. An empty profile opens household setup. **Overview** reads the current valuation. **Accounts** browses accounts by institution, creates total-balance, manual-valuation and empty Holdings accounts, and supports account settings, archive and restore. Bank account details can reconcile a native balance, and Holdings account details can reconcile cash by currency. **Settings → Appearance** edits general display preferences. **Activity → Ledger activity** can start history for an existing household without positive positions. It filters saved records and previews and records contributions, withdrawals, cash transfers and currency conversion within a Holdings account. Eligible cash movements can be corrected or reversed from their details. **Directory** manages members, institutions and groups. The [desktop migration roadmap](docs/roadmap.md) tracks the remaining Wails workflows.
 
 ## Checking an interrupted transfer
 
@@ -82,55 +82,9 @@ checks from the repository root:
 go -C experiments/gio test -mod=readonly -count=1 ./internal/i18n
 ```
 
-## Component preview
+## Standalone chart gallery
 
-To check live switching, enter text in the component preview and select part of
-the notes. Change language or appearance from the sidebar. The form keeps the
-draft and selection. Change the color theme in Settings, save, and return to
-the preview to see the same draft in the new palette.
-
-Type in the search field to filter the display-only results. Tab to its
-clear button or click it to reset the query and focus the editor again.
-The institution name allows a draft over 48 UTF-8 bytes and shows an error
-until the draft fits. **Submit sample** advances the result counter only
-when the name is valid.
-
-To test a native input method, focus **Notes**, type a word using Pinyin, and
-confirm a candidate. Check that the chosen text appears once and the submission
-counter stays unchanged. Press Return after composition ends to insert a line
-break, then select and edit text across the two lines.
-
-Use **About this form** to open a popover near the lower-right edge.
-It opens above the button when space is tight below and follows it when
-the window is resized. Escape, Tab, the Close button, and presses outside
-the panel dismiss it and return focus to the trigger.
-
-The account-type list skips disabled rows. In the institution picker, type
-to filter the long list, then use Alt+Down to move from the editor to the
-results. Arrow keys move the highlight and Return commits it. Alt+Up moves
-back to the query. Escape, Tab,
-or an outside press discards the search and preserves the selection. Tab
-continues to the next field, and Shift-Tab returns to the previous field.
-
-The calendar uses a synthetic today of February 28, 2024 and an explicit
-range from February 10, 2024 through March 3, 2025. Arrow keys move the
-highlight, Page Up and Page Down change month, and Shift with either page key
-changes year. Return selects the highlighted day. The footer changes the
-first weekday without changing the selected date.
-
-In the time picker, Left and Right switch between hours and minutes. Select
-either part to start with `00` in the other part. The footer switches between
-12- and 24-hour display. The results panel shows the canonical date and time
-and both pickers offer a clear action.
-
-Under **Chart examples**, scroll to **Sankey flow → Dense allocation**.
-The synthetic example has 24 account paths across four columns. In the
-diagram, hover or select a node or band to trace its upstream and downstream
-flow. Use Tab to focus the chart, arrow keys to move, Return to select, and
-Escape to clear a selection. The compact list includes each account's asset
-class and institution and scrolls the focused row into view. Item details use the supplied display amounts.
-
-The same dense fixture is available in the standalone native gallery:
+Run the dense synthetic Sankey fixture in the native chart gallery:
 
 ```sh
 go -C experiments/gio run -mod=readonly ./tools/chartgallery \
@@ -152,13 +106,11 @@ NESTWORTH_GIO_SNAPSHOT_DIR=/tmp/gio-shots go -C experiments/gio test \
   -mod=readonly -count=1 -run TestVisualSnapshots ./internal/desktop
 ```
 
-The output covers Component Preview and Settings in light and dark with each
-color theme and language, open select, date and time pickers, a gallery of
-buttons, text fields and surfaces with rest, hover, press, focus, error,
-disabled and read-only states, the design tokens, shadow levels, type scale,
-the confirmation dialog, the Lucide icon sheet and the Overview, Settings and
-Component Preview pages at four window sizes. Images
-use 2x density. Keep a copy before changing a control and compare the same
+The output covers Settings and a test-only form, picker and chart fixtures.
+The control-state gallery shows buttons, text fields, surfaces, design
+tokens, shadow levels, the type scale, the confirmation dialog and Lucide
+icons. The responsive captures include Overview, Settings and the test form.
+Images use 2x density. Keep a copy before changing a control and compare the same
 file names afterwards. Review them separately from native macOS checks:
 headless frames do not exercise the window system, input methods or VoiceOver.
 

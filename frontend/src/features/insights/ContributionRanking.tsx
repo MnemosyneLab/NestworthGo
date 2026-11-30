@@ -13,7 +13,7 @@ export function rankedContributions(rows: ContributionRowDTO[], direction: strin
 }
 
 /** Numbers are geometry only; labels retain the authoritative canonical amounts. */
-export function ContributionRanking({ rows, labelFor, onSelect, label }: { rows: ContributionRowDTO[]; labelFor: (row: ContributionRowDTO) => string; onSelect: (key: string) => void; label: string }) {
+export function ContributionRanking({ rows, labelFor, onSelect, label }: { rows: ContributionRowDTO[]; labelFor: (row: ContributionRowDTO) => string; onSelect: (key: string, trigger: HTMLButtonElement) => void; label: string }) {
   const { t } = useTranslation();
   const maximum = Math.max(...rows.map((row) => Math.abs(chartNumber(row.amount?.amount) ?? 0)), 0);
   const maximumAmount = rows[0]?.amount?.amount.replace(/^-/, "") ?? "0";
@@ -22,7 +22,7 @@ export function ContributionRanking({ rows, labelFor, onSelect, label }: { rows:
       const value = chartNumber(row.amount?.amount) ?? 0;
       const width = maximum ? Math.abs(value) / maximum * 50 : 0;
       const negative = compareCanonical(row.amount!.amount, "0") < 0;
-      return <div key={row.key} role="listitem"><button type="button" onClick={() => onSelect(row.key)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-sm py-2 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[minmax(8rem,1fr)_minmax(0,3fr)_minmax(8rem,1fr)]">
+      return <div key={row.key} role="listitem"><button type="button" onClick={(event) => onSelect(row.key, event.currentTarget)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-sm py-2 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[minmax(8rem,1fr)_minmax(0,3fr)_minmax(8rem,1fr)]">
         <span className="min-w-0 text-sm"><span className="block truncate" title={labelFor(row)}>{labelFor(row)}</span>{row.status === "partial" && <Badge variant="warning">{t("insights.partial")}</Badge>}{row.status === "unavailable" && <Badge variant="warning">{t("insights.status.unavailable")}</Badge>}{row.status !== "ok" && row.missingReason && <span className="block text-xs text-warning-foreground">{analysisReason(t, row.missingReason)}</span>}</span>
         <span aria-hidden="true" className="relative col-span-2 row-start-2 h-5 sm:col-span-1 sm:row-start-auto">
           <span className="absolute inset-y-0 left-1/2 w-px bg-muted-foreground/60" />

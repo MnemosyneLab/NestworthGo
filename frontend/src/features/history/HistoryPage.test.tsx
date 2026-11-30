@@ -1941,9 +1941,13 @@ it.each(["record", "fix"] as const)("synchronously guards ordinary %s, retains u
   await waitFor(() => expect(screen.queryByRole("form", { name: "Record change" })).not.toBeInTheDocument());
 });
 
-it.each(["record", "fix"] as const)("releases ordinary %s only for an audited precommit refusal", async family => {
+it.each([
+  { family: "record", code: "insufficient_balance" },
+  { family: "fix", code: "cannot_fix_change" },
+  { family: "fix", code: "archived_trade_correction_scope" },
+] as const)("releases ordinary $family for an audited $code precommit refusal", async ({ family, code }) => {
   const mutation = family === "record" ? recordChange : fixChange;
-  mutation.mockRejectedValueOnce(new Error(JSON.stringify({ code: family === "record" ? "insufficient_balance" : "cannot_fix_change", message: "precommit refusal" })));
+  mutation.mockRejectedValueOnce(new Error(JSON.stringify({ code, message: "precommit refusal" })));
   const { form } = await openOrdinaryRecoveryForm(family);
   await userEvent.click(within(form).getByRole("button", { name: "Confirm" }));
   await within(form).findByRole("button", { name: "Preview" });

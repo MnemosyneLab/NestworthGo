@@ -110,7 +110,16 @@ function repeatSourceRefused(error: unknown): boolean {
   return wire?.code === "already_undone" || wire?.field === "sourceActivityId";
 }
 
-type ReviewedChange = { key: string; command: ChangeCommandRequest; planId?: string; resulting: readonly EndpointViewDTO[]; endpoints?: readonly EndpointChangeDTO[]; effectiveAt?: string; kind?: string };
+type ReviewedChange = {
+  key: string;
+  command: ChangeCommandRequest;
+  planId?: string;
+  resulting: readonly EndpointViewDTO[];
+  endpoints?: readonly EndpointChangeDTO[];
+  effectiveAt?: string;
+  kind?: string;
+  reason?: ActivityDTO["reason"];
+};
 
 type SubmissionScope = { session: object; householdId: string | undefined; family: "record" | "fix" | "repeat"; sourceActivityId?: string };
 type SubmittedChange = {
@@ -138,8 +147,8 @@ function provenOrdinaryRefusal(family: SubmittedChange["family"], error: unknown
   if (family === "record") return ["invalid_change", "no_change", "insufficient_balance", "insufficient_quantity", "managed_position_conflict"].includes(wire.code) || (wire.code === "conflict" && ["reconciliationLink", "financialRevision", "expectedRevision"].includes(wire.field ?? ""));
   // Fix rebuilds snapshots AFTER commit, including during receipt replay.
   // Generic validation/conflict/decimal/history errors cannot prove refusal.
-  // cannot_fix_change is produced only by the precommit correction plan.
-  return wire.code === "cannot_fix_change";
+  // These specific errors are produced only by the precommit correction plan.
+  return wire.code === "cannot_fix_change" || wire.code === "archived_trade_correction_scope";
 }
 
 type NamedOption = { id: string; name: string };
@@ -887,6 +896,7 @@ function RecordChangeFormReady({
       setReviewed(result.resulting ? {
         key, command, resulting: result.resulting, planId: result.planId,
         endpoints: result.review ?? undefined, effectiveAt: result.activity?.effectiveAt ?? result.effectiveAt, kind: result.activity?.kind,
+        reason: result.activity?.reason,
       } : null);
     };
     if (fixActivityId) {
@@ -1466,7 +1476,9 @@ function RecordChangeFormReady({
         <p className="font-semibold">{t("history.previewTitle")}</p>
         <p className="text-muted-foreground">{t("history.previewDescription")}</p>
         {currentReview.effectiveAt && <p className="font-medium">
-          {t(`history.kind.${currentReview.kind ?? currentReview.command.kind}`, { defaultValue: t(`history.kind.${currentReview.command.kind}`) })}
+          {currentReview.reason === "card_purchase" || currentReview.reason === "card_refund"
+            ? t(`history.reason.${currentReview.reason}`)
+            : t(`history.kind.${currentReview.kind ?? currentReview.command.kind}`, { defaultValue: t(`history.kind.${currentReview.command.kind}`) })}
           {" · "}{formatExactTimestamp(currentReview.effectiveAt, originZone)} ({originZone})
         </p>}
         {currentReview.endpoints?.length ? <ul className="flex flex-col divide-y divide-border">

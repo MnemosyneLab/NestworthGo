@@ -1,6 +1,7 @@
 {
   "validationMaxLength": "請使用不超過 {{limit}} 個字元。",
   "already_undone": "此變化已被撤銷。",
+  "archived_trade_correction_scope": "此持倉已清倉並封存。請保留原交易的買賣方向、帳戶、持倉、標的、幣別和數量。",
   "backup_business_invariant_failed": "此備份不符合 Nestworth 的資料規則。",
   "backup_checksum_failed": "此備份檔未通過完整性檢查。",
   "backup_integrity_failed": "此備份無法通過驗證。",
@@ -41,6 +42,7 @@
   "provider_rate_limit": "已達到行情資料提供方的速率限制。",
   "provider_unavailable": "行情資料提供方目前無法使用。",
   "receipt_pending": "到期款項尚未確認入帳。",
+  "reconciliation_linked_activity": "這項變動連結至一筆帳戶對帳記錄。請在帳戶對帳中另行記錄更正。",
   "revision_conflict": "此記錄已被更改。請重新載入後再試。",
   "stale_preview": "預覽已過期。請重新預覽後再確認。",
   "transfer_mismatch": "轉帳金額不符。",

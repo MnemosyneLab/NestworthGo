@@ -172,9 +172,10 @@ describe("AssetChangesPage", () => {
     const user = userEvent.setup();
     const onOpenHistory = vi.fn();
     renderPage({ onOpenHistory });
-    await user.click(await within(await screen.findByRole("region", { name: "Change attribution" })).findByRole("button", { name: /Unexplained difference/ }));
+    const trigger = await within(await screen.findByRole("region", { name: "Change attribution" })).findByRole("button", { name: /Unexplained difference/ });
+    await user.click(trigger);
     await user.click(await screen.findByRole("button", { name: "View in ledger activity" }));
-    expect(onOpenHistory).toHaveBeenCalledWith({ from: "2026-09-02", to: "2026-09-02", accountId: "account-1", instrumentId: "instrument-1" });
+    expect(onOpenHistory).toHaveBeenCalledWith({ from: "2026-09-02", to: "2026-09-02", accountId: "account-1", instrumentId: "instrument-1" }, undefined, trigger);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Open return analysis" })).not.toBeInTheDocument();
   });
@@ -186,10 +187,11 @@ describe("AssetChangesPage", () => {
     const onOpenHistory = vi.fn();
     const user = userEvent.setup();
     renderPage({ onOpenHistory });
-    await user.click(await screen.findByRole("button", { name: /Groceries/ }));
+    const trigger = await screen.findByRole("button", { name: /Groceries/ });
+    await user.click(trigger);
     const dialog = await screen.findByRole("dialog");
     await user.click(await within(dialog).findByRole("button", { name: "View in ledger activity" }));
-    expect(onOpenHistory).toHaveBeenCalledWith({ from: "2026-09-02", to: "2026-09-02", accountId: "account-1", instrumentId: "instrument-1" }, "activity-exact");
+    expect(onOpenHistory).toHaveBeenCalledWith({ from: "2026-09-02", to: "2026-09-02", accountId: "account-1", instrumentId: "instrument-1" }, "activity-exact", trigger);
   });
 
   it("opens Contribution from a Price Change driver with the shared analysis window", async () => {
@@ -206,7 +208,8 @@ describe("AssetChangesPage", () => {
       valuationForced: null,
     });
     renderPage({ onOpenReturnAnalysis });
-    await user.click(await within(await screen.findByRole("region", { name: "Change attribution" })).findByRole("button", { name: /Price Change/ }));
+    const trigger = await within(await screen.findByRole("region", { name: "Change attribution" })).findByRole("button", { name: /Price Change/ });
+    await user.click(trigger);
     await user.click(await screen.findByRole("button", { name: "Open return analysis" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(onOpenReturnAnalysis).toHaveBeenCalledWith(expect.objectContaining({
@@ -215,7 +218,7 @@ describe("AssetChangesPage", () => {
       from: "2026-09-01",
       to: "2026-09-06",
       returnType: "total_return",
-    }));
+    }), trigger);
   });
 
   it("does not offer Contribution from cash-flow drivers", async () => {

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -164,7 +164,7 @@ function ContributorList({ values, title, instrumentNames = new Map() }: { value
   return <div className="mt-3 border-t border-border pt-3"><p className="mb-2 text-sm font-medium">{title}</p><ul className="flex flex-col gap-2 text-sm">{visible.map((item) => <li key={item.key} className="flex justify-between gap-3"><span className="truncate">{contributorLabel(t, item, instrumentNames)}</span><span className="shrink-0">{amountText(item.amount)}</span></li>)}{remaining.length > 0 && <li className="flex justify-between gap-3"><span className="truncate">{t("insights.other")}</span><span className="shrink-0">{amountText(otherAmount)}</span></li>}</ul></div>;
 }
 
-function DayCell({ day, date, inMonth, timeZone, onOpen, selected = false, column = 0, row = 0 }: { column?: number; row?: number; selected?: boolean; day?: ReturnDayDTO; date: string; inMonth: boolean; timeZone?: string; onOpen: (date: string) => void }) {
+function DayCell({ day, date, inMonth, timeZone, onOpen, selected = false, column = 0, row = 0 }: { column?: number; row?: number; selected?: boolean; day?: ReturnDayDTO; date: string; inMonth: boolean; timeZone?: string; onOpen: (date: string, trigger: HTMLButtonElement) => void }) {
   const { t, i18n } = useTranslation();
   const future = isFuture(date, timeZone);
   const today = isToday(date, timeZone);
@@ -184,7 +184,7 @@ function DayCell({ day, date, inMonth, timeZone, onOpen, selected = false, colum
   ].filter(Boolean).join(", ");
   return (
     <div data-testid={`return-day-${date}`} data-selected={selected || undefined} className={cn("data-[selected=true]:ring-2 data-[selected=true]:ring-primary/40 group relative min-h-20 rounded-lg border border-border bg-card p-2 transition-colors hover:border-primary/40", !inMonth && "border-dashed", showData && amount >= 0.005 && "bg-gain-positive/14", showData && amount <= -0.005 && "bg-gain-negative/14", (future || today) && "opacity-60")}>
-      <button type="button" aria-label={accessibleLabel} disabled={future || today || !day} onClick={() => onOpen(date)} className="flex min-h-16 w-full flex-col items-start gap-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+      <button type="button" aria-label={accessibleLabel} disabled={future || today || !day} onClick={(event) => onOpen(date, event.currentTarget)} className="flex min-h-16 w-full flex-col items-start gap-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
         <span className="flex w-full items-center justify-between text-xs font-medium"><span className={cn(!inMonth && "text-muted-foreground")}>{!inMonth || date.endsWith("-01") ? new Intl.DateTimeFormat(i18n.language, { month: "short", day: "numeric" }).format(new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(-2)))) : Number(date.slice(-2))}</span>{today && <span className="text-[0.65rem] text-muted-foreground">{t("insights.today")}</span>}</span>
         {day && showData ? <>
           <span className={cn("num mt-1 text-sm font-semibold", (day.returnRate ?? "").startsWith("-") ? "text-gain-negative" : amount > 0 ? "text-gain-positive" : "font-medium text-muted-foreground")}>{rateText(day.returnRate)}</span>
@@ -204,7 +204,7 @@ function DayCell({ day, date, inMonth, timeZone, onOpen, selected = false, colum
   );
 }
 
-function MonthGrid({ data, month, timeZone, weekStartsOn, onOpen, selection }: { selection?: { from: string; to: string }; data?: ReturnCalendarDTO; month: string; timeZone?: string; weekStartsOn: 0 | 1; onOpen: (date: string) => void }) {
+function MonthGrid({ data, month, timeZone, weekStartsOn, onOpen, selection }: { selection?: { from: string; to: string }; data?: ReturnCalendarDTO; month: string; timeZone?: string; weekStartsOn: 0 | 1; onOpen: (date: string, trigger: HTMLButtonElement) => void }) {
   const { i18n } = useTranslation();
   const cells = useMemo(() => new Map((data?.cells ?? []).map((day) => [day.date, day])), [data?.cells]);
   const firstWeekday = new Date(2024, 0, weekStartsOn === 0 ? 7 : 1);
@@ -249,7 +249,7 @@ function DayDetails({ data, date, session, onAssetChanges }: { data: ReturnDayDT
 
 export { aggregateYearMonths };
 
-export function ReturnCalendarTab({ session, view, onViewChange: setView, onCursorChange, onOpenAssetChanges }: { session: AnalysisSessionState; view: "month" | "year"; onViewChange: (view: "month" | "year") => void; onCursorChange: (cursor: string) => void; onOpenAssetChanges?: (analysis: AnalysisNavigationContext) => void }) {
+export function ReturnCalendarTab({ session, view, onViewChange: setView, onCursorChange, onOpenAssetChanges }: { session: AnalysisSessionState; view: "month" | "year"; onViewChange: (view: "month" | "year") => void; onCursorChange: (cursor: string) => void; onOpenAssetChanges?: (analysis: AnalysisNavigationContext, returnFocus?: HTMLElement) => void }) {
   const { t, i18n } = useTranslation();
   const origin = useHistoryOrigin();
   const settings = useSettings();
@@ -258,6 +258,11 @@ export function ReturnCalendarTab({ session, view, onViewChange: setView, onCurs
   const timeZone = origin.data?.timezone;
   const weekStartsOn = settings.data?.weekStart === "sunday" ? 0 : 1;
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const dayTrigger = useRef<HTMLButtonElement | null>(null);
+  const openDay = (date: string, trigger: HTMLButtonElement) => {
+    dayTrigger.current = trigger;
+    setSelectedDate(date);
+  };
   const visibleMonth = session.returnCursor || currentMonth(timeZone);
   const year = Number(visibleMonth.slice(0, 4));
   const range = view === "year" ? periodRange({ from: "", to: "" }, `${year}-01-01`, `${year}-12-31`, timeZone, origin.data?.startedAt) : effectiveRange({ from: "", to: "" }, visibleMonth, timeZone, origin.data?.startedAt);
@@ -290,7 +295,7 @@ export function ReturnCalendarTab({ session, view, onViewChange: setView, onCurs
   const grid = <section aria-label={t("insights.calendarView")} className="flex flex-col gap-3">
     {gridQuery.isLoading ? <LoadingState label={t("insights.loading")} /> : gridQuery.isError ? <ErrorState title={t("insights.error")} description={t("ui.state.errorDescription")} onRetry={() => gridQuery.refetch()} retryLabel={t("common.retryAction")} /> : <>
       {gridQuery.data && <ValuationLabel data={gridQuery.data} section="calendarValuation" />}
-      {(data?.available || monthQuery.isError || !monthRangeAvailable || visibleMonthIsFuture || gridQuery.data?.cells?.some(day => day.available)) && <MonthGrid selection={hasSelection ? selectedRange : undefined} data={gridQuery.data} month={visibleMonth} timeZone={timeZone} weekStartsOn={weekStartsOn} onOpen={setSelectedDate} />}
+      {(data?.available || monthQuery.isError || !monthRangeAvailable || visibleMonthIsFuture || gridQuery.data?.cells?.some(day => day.available)) && <MonthGrid selection={hasSelection ? selectedRange : undefined} data={gridQuery.data} month={visibleMonth} timeZone={timeZone} weekStartsOn={weekStartsOn} onOpen={openDay} />}
     </>}
   </section>;
   const yearData = useMemo(() => aggregateYearMonths(data, year), [data, year]);
@@ -325,5 +330,5 @@ export function ReturnCalendarTab({ session, view, onViewChange: setView, onCurs
       {summaryData?.available && <ContributorList values={summaryData.topContributors} title={t("insights.contributors")} instrumentNames={instrumentNames} />}
     </>;
   }
-  return <div className="flex flex-col gap-4">{header}{content}{view === "month" && <DaySheet request={gridRequest} date={selectedDate} session={session} onClose={() => setSelectedDate(null)} onAssetChanges={onOpenAssetChanges ? analysis => { setSelectedDate(null); onOpenAssetChanges(analysis); } : undefined} />}</div>;
+  return <div className="flex flex-col gap-4">{header}{content}{view === "month" && <DaySheet request={gridRequest} date={selectedDate} session={session} onClose={() => setSelectedDate(null)} onAssetChanges={onOpenAssetChanges ? analysis => { setSelectedDate(null); onOpenAssetChanges(analysis, dayTrigger.current ?? undefined); } : undefined} />}</div>;
 }

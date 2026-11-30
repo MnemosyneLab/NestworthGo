@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/waltwang/nestworth-go/internal/application"
+	"github.com/waltwang/nestworth-go/internal/domain"
 	"github.com/waltwang/nestworth-go/internal/jsoncodec"
+	"github.com/waltwang/nestworth-go/internal/testfixture"
 	"github.com/waltwang/nestworth-go/internal/wailsapi/account"
 	"github.com/waltwang/nestworth-go/internal/wailsapi/apierror"
 	"github.com/waltwang/nestworth-go/internal/wailsapi/history"
@@ -332,6 +334,100 @@ func TestFixChangeReplacesWithCorrectionGroup(t *testing.T) {
 	if len(fixed.Resulting) != 1 || fixed.Resulting[0].Amount != "1200" {
 		t.Fatalf("Resulting = %+v, want 1200", fixed.Resulting)
 	}
+}
+
+func TestFixArchivedClosedTradePreservesPosition(t *testing.T) {
+	fx := newFixture(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Millisecond).Add(time.Second)
+	testfixture.SetClock(fx.app, func() time.Time { return now })
+	record := func(request history.ChangeCommandRequest) wire.ActivityDTO {
+		t.Helper()
+		now = now.Add(time.Minute)
+		result, err := fx.service.RecordChange(ctx, request)
+		if err != nil {
+			t.Fatalf("record %s: %v", request.Kind, err)
+		}
+		return result.Activity
+	}
+	record(history.ChangeCommandRequest{
+		Kind: history.ChangeMoneyAdded, AccountID: fx.brokerageID, Amount: "1000", Currency: "USD", Reason: "contribution",
+	})
+	trade := history.ChangeCommandRequest{
+		Kind: history.ChangeTrade, SettlementAccountID: fx.brokerageID, InstrumentID: fx.instrumentID,
+		Side: "buy", Quantity: "15.5", Gross: "155", GrossCurrency: "USD",
+	}
+	buy := record(trade)
+	trade.Side, trade.HoldingID = "sell", buy.TradeDetail.HoldingID
+	sale := record(trade)
+	if err := fx.app.ArchiveHolding(ctx, domain.HoldingID(trade.HoldingID), true); err != nil {
+		t.Fatal(err)
+	}
+	assertPosition := func() {
+		t.Helper()
+		byAccount, err := holding.NewService(fx.app).HoldingsByAccounts(ctx, []string{fx.brokerageID})
+		positions := byAccount[fx.brokerageID]
+		if err != nil || len(positions) != 1 || positions[0].ID != trade.HoldingID || positions[0].ArchivedAt == nil || positions[0].Quantity != "0" {
+			t.Fatalf("closed archived position changed: %+v (%v)", positions, err)
+		}
+	}
+	list := func() []wire.ActivityDTO {
+		t.Helper()
+		page, err := fx.service.ListActivityPage(ctx, history.ActivityQueryRequest{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page.Activities
+	}
+	before := list()
+	quantityChanged := trade
+	quantityChanged.Quantity = "15.25"
+	scopeChanged := history.ChangeCommandRequest{
+		Kind: history.ChangeMoneyAdded, AccountID: fx.brokerage2ID, Amount: "155", Currency: "USD", Reason: "contribution",
+	}
+	for _, tc := range []struct {
+		name    string
+		request history.ChangeCommandRequest
+	}{{"quantity", quantityChanged}, {"scope", scopeChanged}} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := tc.request
+			request.MutationID = domain.NewMutationID().String()
+			assertScopeRefusal := func(err error) {
+				t.Helper()
+				if err == nil {
+					t.Fatal("a correction that reopens an archived position succeeded")
+				}
+				if problem, ok := apierror.Parse(err.Error()); !ok || problem.Code != string(domain.ErrArchivedTradeCorrectionScope) || problem.Field != "" {
+					t.Fatalf("archived trade must report a scope refusal: %v", err)
+				}
+			}
+			_, err := fx.service.PreviewFixChange(ctx, sale.ID, request)
+			assertScopeRefusal(err)
+			_, err = fx.service.FixChange(ctx, sale.ID, request)
+			assertScopeRefusal(err)
+			if got := list(); len(got) != len(before) {
+				t.Fatalf("rejected correction wrote activities: %d → %d", len(before), len(got))
+			}
+			assertPosition()
+		})
+	}
+	trade.Gross, trade.MutationID = "156.25", domain.NewMutationID().String()
+	preview, err := fx.service.PreviewFixChange(ctx, sale.ID, trade)
+	if err != nil || len(preview.Resulting) != 2 || preview.Resulting[0].Amount != "1001.25" || preview.Resulting[1].Quantity != "0" {
+		t.Fatalf("amount-only correction preview: %+v (%v)", preview.Resulting, err)
+	}
+	fixed, err := fx.service.FixChange(ctx, sale.ID, trade)
+	if err != nil || fixed.Activity.EffectiveAt != sale.EffectiveAt || fixed.Activity.CorrectionGroupID == nil {
+		t.Fatalf("amount-only correction: %+v (%v)", fixed.Activity, err)
+	}
+	retry, err := fx.service.FixChange(ctx, sale.ID, trade)
+	if err != nil || retry.Activity.ID != fixed.Activity.ID {
+		t.Fatalf("amount-only retry: %+v (%v)", retry.Activity, err)
+	}
+	if after := list(); len(after) != len(before)+2 {
+		t.Fatalf("one correction should append one reversal and one replacement: %d → %d", len(before), len(after))
+	}
+	assertPosition()
 }
 
 // TestPreviewFixChangeMatchesFixChange is a regression test for the Fix

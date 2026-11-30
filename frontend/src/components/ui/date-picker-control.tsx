@@ -71,6 +71,7 @@ export const DatePickerControl = forwardRef<
     onChange: (value: string) => void;
     min?: string;
     max?: string;
+    today?: string;
     disabled?: boolean;
     placeholder?: string;
     allowFuture?: boolean;
@@ -89,6 +90,7 @@ export const DatePickerControl = forwardRef<
     onChange,
     min,
     max,
+    today,
     disabled = false,
     placeholder,
     allowFuture = false,
@@ -101,11 +103,12 @@ export const DatePickerControl = forwardRef<
   const [open, setOpen] = useState(false);
   const selected = parseYmd(value);
   const weekStartsOn = weekStart === "sunday" ? (0 as const) : (1 as const);
+  const calendarToday = useMemo(() => parseYmd(today), [today]);
   const maxDate = useMemo(
     () =>
       parseYmd(max) ??
-      (allowFuture ? undefined : parseYmd(formatYmd(new Date()))),
-    [allowFuture, max],
+      (allowFuture ? undefined : calendarToday ?? parseYmd(formatYmd(new Date()))),
+    [allowFuture, calendarToday, max],
   );
   const startMonth = useMemo(
     () => parseYmd(min) ?? new Date(new Date().getFullYear() - 50, 0),
@@ -162,6 +165,7 @@ export const DatePickerControl = forwardRef<
           }}
           weekStartsOn={weekStartsOn}
           selected={selected}
+          today={calendarToday}
           defaultMonth={selected}
           onSelect={(date) => {
             if (!date) {

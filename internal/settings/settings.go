@@ -2,6 +2,7 @@
 package settings
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -511,16 +512,31 @@ func (s *Store) Save(value Settings) (saveErr error) {
 		}()
 	}
 	if s.repository != nil {
-		prior, _, err := s.repository.LoadConfiguration(durableSettingsKey)
+		prior, found, err := s.repository.LoadConfiguration(durableSettingsKey)
 		if err != nil {
 			return err
+		}
+		if !found {
+			return errors.New("application settings are missing")
 		}
 		data, err := mergeDurable(value, prior)
 		if err != nil {
 			return err
 		}
-		if err = s.repository.SaveConfiguration(durableSettingsKey, data); err != nil {
-			return err
+		if !bytes.Equal(data, prior) {
+			if err = s.repository.SaveConfiguration(durableSettingsKey, data); err != nil {
+				return err
+			}
+			// If replacing the presentation file fails, restore the exact
+			// previous durable document before releasing the save lock.
+			defer func() {
+				if saveErr == nil {
+					return
+				}
+				if err := s.repository.SaveConfiguration(durableSettingsKey, prior); err != nil {
+					saveErr = errors.Join(saveErr, fmt.Errorf("restore durable settings: %w", err))
+				}
+			}()
 		}
 	}
 	return s.writeFile(value)

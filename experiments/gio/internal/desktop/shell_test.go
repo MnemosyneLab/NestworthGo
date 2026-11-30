@@ -21,18 +21,20 @@ func TestManagementGroupFollowsSidebarFooter(t *testing.T) {
 	h.size = image.Pt(1280, 960)
 	h.frame()
 	heading := assertPageLabel(t, &h.router, "Manage")
-	for _, removed := range []string{"Development", "Input method test"} {
+	for _, removed := range []string{"Development", "Input method test", "Component Preview"} {
 		if findPageLabel(&h.router, removed) != nil {
 			t.Fatalf("unexpected sidebar label %q", removed)
 		}
 	}
-	if _, exists := h.shell.routes["input-method-test"]; exists {
-		t.Fatal("standalone input method page is still registered")
+	for _, removed := range []routeID{"input-method-test", "component-preview"} {
+		if _, exists := h.shell.routes[removed]; exists {
+			t.Fatalf("removed route %q is still registered", removed)
+		}
 	}
 	// A taller window leaves more space between Insights and Manage. Every
-	// management destination, including the preview, moves with the footer.
+	// management destination moves with the footer.
 	lastInsight := semanticBounds(t, &h.router, "Asset changes", false)
-	management := []string{"Directory", "Data maintenance", "Settings", "Component Preview"}
+	management := []string{"Directory", "Data maintenance", "Settings"}
 	positions := make([]image.Rectangle, len(management))
 	prev := lastInsight
 	for i, name := range management {
@@ -62,7 +64,7 @@ func TestManagementGroupFollowsSidebarFooter(t *testing.T) {
 	}
 }
 
-func TestShortSidebarScrollsToManagementPreview(t *testing.T) {
+func TestShortSidebarScrollsToSettings(t *testing.T) {
 	h := newShellHarness(t)
 	h.shell.prefs.saved.Language = settings.LanguageEnglish
 	h.size = image.Pt(1120, 400)
@@ -72,18 +74,17 @@ func TestShortSidebarScrollsToManagementPreview(t *testing.T) {
 	pos := f32.Pt(float32(top.Min.X+10), float32(top.Min.Y+10))
 	h.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: pos, Scroll: f32.Pt(0, 2000)})
 	h.frame()
-	preview := semanticBounds(t, &h.router, "Component Preview", false)
-	if preview.Min.Y <= 0 || preview.Max.Y > footer.Min.Y {
-		t.Fatalf("scroll did not expose the component preview above the footer: %v, footer %v", preview, footer)
+	settingsRow := semanticBounds(t, &h.router, "Settings", false)
+	if settingsRow.Min.Y <= 0 || settingsRow.Max.Y > footer.Min.Y {
+		t.Fatalf("scroll did not expose Settings above the footer: %v, footer %v", settingsRow, footer)
 	}
 	if got := semanticBounds(t, &h.router, "Language", false); got != footer {
 		t.Fatalf("scrolling sidebar navigation moved the footer: %v -> %v", footer, got)
 	}
-	h.click("Component Preview", false)
-	if h.shell.activeRoute() != componentPreviewRoute {
-		t.Fatalf("clicking the scrolled preview row opened %q", h.shell.activeRoute())
+	h.click("Settings", false)
+	if h.shell.activeRoute() != settingsRoute {
+		t.Fatalf("clicking the scrolled Settings row opened %q", h.shell.activeRoute())
 	}
-	semanticBounds(t, &h.router, i18n.English.Text(i18n.PreviewInstitutionName), true)
 	h.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: pos, Scroll: f32.Pt(0, -2000)})
 	h.frame()
 	if got := semanticBounds(t, &h.router, "Overview", false); got != top {
@@ -95,11 +96,10 @@ func TestShortSidebarScrollsToManagementPreview(t *testing.T) {
 	}
 }
 
-func TestComponentPreviewKeepsDraftAcrossPreferenceChanges(t *testing.T) {
+func TestControlFixtureKeepsDraftAcrossPreferenceChanges(t *testing.T) {
 	h := newShellHarness(t)
 	shell, router := h.shell, &h.router
-	preview := newComponentPreview()
-	shell.routes[componentPreviewRoute].body = preview.layout
+	preview := h.installControlFixture()
 	edit := func(text string, selection key.Range) {
 		router.Queue(key.EditEvent{Text: text})
 		h.frame()
@@ -115,9 +115,9 @@ func TestComponentPreviewKeepsDraftAcrossPreferenceChanges(t *testing.T) {
 	}
 
 	h.frame()
-	h.click("组件预览", false)
-	if shell.activeRoute() != componentPreviewRoute {
-		t.Fatalf("navigated to %q, want %q", shell.activeRoute(), componentPreviewRoute)
+	h.click("名录", false)
+	if shell.activeRoute() != directoryRoute {
+		t.Fatalf("navigated to %q, want %q", shell.activeRoute(), directoryRoute)
 	}
 	h.click("机构名称", true)
 	const name = "示例 Bank"
@@ -134,8 +134,8 @@ func TestComponentPreviewKeepsDraftAcrossPreferenceChanges(t *testing.T) {
 	check := func(language i18n.Language, dark bool, accent int) {
 		t.Helper()
 		want := sessionPreferences{language: language, dark: dark, accentIndex: accent}
-		if shell.activeRoute() != componentPreviewRoute || shell.preferences != want {
-			t.Fatalf("got route %q and preferences %+v, want preview and %+v", shell.activeRoute(), shell.preferences, want)
+		if shell.activeRoute() != directoryRoute || shell.preferences != want {
+			t.Fatalf("got route %q and preferences %+v, want Directory and %+v", shell.activeRoute(), shell.preferences, want)
 		}
 		colors := want.colors()
 		if got := shell.theme.Palette; got.Bg != colors.PageBackground || got.Fg != colors.Ink || got.ContrastBg != colors.Accent || got.ContrastFg != colors.OnAccent {
@@ -159,7 +159,7 @@ func TestComponentPreviewKeepsDraftAcrossPreferenceChanges(t *testing.T) {
 	h.selectSidebarLanguage(i18n.SettingsLanguageZhTW)
 	check(i18n.TraditionalChinese, true, 0)
 	// Accent is edited on the settings page. Exercise the same confirmed
-	// preference publication while the preview owns a selected draft.
+	// preference publication while the form owns a selected draft.
 	for _, index := range []int{1, 2, 3, 4, 0} {
 		before := shell.prefs.saved
 		after := before
