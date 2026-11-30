@@ -1,6 +1,7 @@
 {
   "validationMaxLength": "Use {{limit}} characters or fewer.",
   "already_undone": "This change has already been undone.",
+  "archived_trade_correction_scope": "This holding is closed and archived. Keep the original trade’s side, account, holding, instrument, currency, and quantity.",
   "backup_business_invariant_failed": "This backup does not satisfy Nestworth's data rules.",
   "backup_checksum_failed": "This backup file failed its integrity check.",
   "backup_integrity_failed": "This backup could not be verified.",

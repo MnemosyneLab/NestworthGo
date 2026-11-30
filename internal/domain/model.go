@@ -42,6 +42,7 @@ const (
 	ErrInsufficientBalance          ErrorCode = "insufficient_balance"
 	ErrInsufficientQuantity         ErrorCode = "insufficient_quantity"
 	ErrAlreadyUndone                ErrorCode = "already_undone"
+	ErrArchivedTradeCorrectionScope ErrorCode = "archived_trade_correction_scope"
 	ErrCannotFixChange              ErrorCode = "cannot_fix_change"
 	ErrReconciliationLinkedActivity ErrorCode = "reconciliation_linked_activity"
 	ErrTransferMismatch             ErrorCode = "transfer_mismatch"

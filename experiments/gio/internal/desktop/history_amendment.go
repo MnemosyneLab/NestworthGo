@@ -269,6 +269,8 @@ func (form *historyAmendmentDraft) amendmentProblem(err error, fallback i18n.Mes
 		return i18n.HistoryAmendmentRefused
 	case domain.ErrAlreadyUndone, domain.ErrNotFound:
 		return i18n.HistoryAmendmentUnavailable
+	case domain.ErrArchivedTradeCorrectionScope:
+		return i18n.HistoryReplacementArchivedTrade
 	case domain.ErrInvalidChange:
 		if issue.Field == "activityId" {
 			return i18n.HistoryAmendmentUnavailable

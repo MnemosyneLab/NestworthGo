@@ -1,6 +1,7 @@
 {
   "validationMaxLength": "请使用不超过 {{limit}} 个字符。",
   "already_undone": "此变化已被撤销。",
+  "archived_trade_correction_scope": "此持仓已清仓并归档。请保留原交易的买卖方向、账户、持仓、标的、币种和数量。",
   "backup_business_invariant_failed": "此备份不符合 Nestworth 的数据规则。",
   "backup_checksum_failed": "此备份文件未通过完整性校验。",
   "backup_integrity_failed": "此备份无法通过验证。",

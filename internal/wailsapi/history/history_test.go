@@ -392,19 +392,19 @@ func TestFixArchivedClosedTradePreservesPosition(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			request := tc.request
 			request.MutationID = domain.NewMutationID().String()
-			assertConflict := func(err error) {
+			assertScopeRefusal := func(err error) {
 				t.Helper()
 				if err == nil {
 					t.Fatal("a correction that reopens an archived position succeeded")
 				}
-				if problem, ok := apierror.Parse(err.Error()); !ok || problem.Code != "conflict" || problem.Field != "holdingId" {
-					t.Fatalf("archived position must report a holding conflict: %v", err)
+				if problem, ok := apierror.Parse(err.Error()); !ok || problem.Code != string(domain.ErrArchivedTradeCorrectionScope) || problem.Field != "" {
+					t.Fatalf("archived trade must report a scope refusal: %v", err)
 				}
 			}
 			_, err := fx.service.PreviewFixChange(ctx, sale.ID, request)
-			assertConflict(err)
+			assertScopeRefusal(err)
 			_, err = fx.service.FixChange(ctx, sale.ID, request)
-			assertConflict(err)
+			assertScopeRefusal(err)
 			if got := list(); len(got) != len(before) {
 				t.Fatalf("rejected correction wrote activities: %d → %d", len(before), len(got))
 			}

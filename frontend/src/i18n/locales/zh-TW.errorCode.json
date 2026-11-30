@@ -1,6 +1,7 @@
 {
   "validationMaxLength": "請使用不超過 {{limit}} 個字元。",
   "already_undone": "此變化已被撤銷。",
+  "archived_trade_correction_scope": "此持倉已清倉並封存。請保留原交易的買賣方向、帳戶、持倉、標的、幣別和數量。",
   "backup_business_invariant_failed": "此備份不符合 Nestworth 的資料規則。",
   "backup_checksum_failed": "此備份檔未通過完整性檢查。",
   "backup_integrity_failed": "此備份無法通過驗證。",

@@ -107,7 +107,7 @@ func validateClosedArchivedTradeCorrection(state domain.ChangeState, original *d
 	if !ok || trade.Side != original.Side || trade.HoldingID != original.HoldingID || trade.SettlementAccountID != holding.AccountID ||
 		trade.InstrumentID != original.InstrumentID || trade.Gross.Currency() != original.Gross.Currency() ||
 		!trade.Quantity.Decimal().Equal(original.Quantity.Decimal()) {
-		return &domain.Error{Code: domain.ErrConflict, Field: "holdingId", Message: "a correction to a closed archived holding must keep the original trade's side, account, instrument, currency and quantity"}
+		return &domain.Error{Code: domain.ErrArchivedTradeCorrectionScope, Message: "the holding is closed and archived; keep the original trade's side, account, holding, instrument, currency and quantity"}
 	}
 	return nil
 }
