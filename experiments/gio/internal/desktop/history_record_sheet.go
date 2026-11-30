@@ -24,6 +24,7 @@ type historyRecordSheet struct {
 	overlay        ui.Overlay
 	open           bool
 	restoreFocus   bool
+	reviewedCash   *cashMovementDraft
 }
 
 func (s *shell) historyRecordOpen() bool {
@@ -47,6 +48,7 @@ func (p *historyPage) openRecord() {
 	}
 	p.record.open = true
 	p.record.sheet = newAnalysisSheet()
+	p.record.reviewedCash = nil
 	p.record.sheet.width, p.record.sheet.modal = 680, true
 	p.cashMovements.start(history.CashContribution)
 	// Opening the sheet focuses Close. A later account read must not steal focus.
@@ -66,6 +68,7 @@ func (p *historyPage) layoutRecordTrigger(gtx layout.Context, view ui.View) layo
 
 func (p *historyPage) closeRecord() {
 	p.record.open = false
+	p.record.reviewedCash = nil
 	p.record.overlay = ui.Overlay{}
 	if p.cashMovements.draft != nil {
 		p.cashMovements.discard()
@@ -111,6 +114,19 @@ func (p *historyPage) layoutRecord(gtx layout.Context, view ui.View) {
 				return
 			}
 		}
+	}
+	// Reveal the newly generated review underneath the frozen form. This
+	// makes the review and its explicit confirmation reachable even when the
+	// draft is taller than the viewport, without hiding the preceding fields.
+	reviewing := cash.draft != nil && cash.draft.review != nil
+	r.sheet.list.ScrollToEnd = false
+	if reviewing && r.reviewedCash != cash.draft {
+		r.reviewedCash = cash.draft
+		r.sheet.list.ScrollToEnd = true
+		r.sheet.list.Position.BeforeEnd = false
+	} else if !reviewing && r.reviewedCash != nil {
+		r.reviewedCash = nil
+		r.sheet.list.Position = layout.Position{}
 	}
 	title := view.Language.Text(i18n.HistoryRecordChange)
 	r.sheet.layoutPanel(gtx, view, title, func(gtx layout.Context, v ui.View) layout.Dimensions {

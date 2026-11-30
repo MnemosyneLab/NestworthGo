@@ -30,6 +30,7 @@ type mcpManagement interface {
 type mcpAction uint8
 
 const mcpPollInterval = 5 * time.Second
+const mcpStatusActionWidth = 310
 
 const (
 	mcpPoll mcpAction = iota
@@ -290,7 +291,7 @@ func (m *settingsMCP) localConnection(gtx layout.Context, view ui.View, enabled 
 	if !m.status.Running && ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 580) {
 		return view.Card(gtx, func(g layout.Context) layout.Dimensions {
 			return layout.UniformInset(16).Layout(g, func(g layout.Context) layout.Dimensions {
-				if g.Constraints.Max.X < g.Dp(310) {
+				if g.Constraints.Max.X < g.Dp(mcpStatusActionWidth) {
 					return mcpStack(g, view, mcpText(i18n.MCPLocalConnection), mcpText(i18n.MCPStopped), mcpButton(&m.enable, i18n.MCPEnable, ui.ButtonPrimary, enabled))
 				}
 				return layout.Flex{Alignment: layout.Middle, Gap: g.Dp(12)}.Layout(g,

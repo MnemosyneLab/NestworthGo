@@ -19,6 +19,8 @@ import (
 	"github.com/waltwang/nestworth-go/internal/wailsapi/recovery"
 )
 
+const cloudCredentialActionWidth = 220
+
 // Reuse the same continuous-backup adapter as Wails. Its manager owns
 // credential validation, remote operations, retention and staging. Gio
 // owns only drafts, redacted status, and explicit review interactions.
@@ -509,7 +511,7 @@ func (c *settingsCloud) form(gtx layout.Context, view ui.View, prefs *preference
 			children := []layout.FlexChild{
 				layout.Rigid(view.Body(ui.TextLabel, l.Text(label), view.Colors.Ink)),
 				layout.Rigid(func(g layout.Context) layout.Dimensions {
-					if g.Constraints.Max.X < g.Dp(220) {
+					if g.Constraints.Max.X < g.Dp(cloudCredentialActionWidth) {
 						return layout.Flex{Axis: layout.Vertical, Gap: g.Dp(4)}.Layout(g, layout.Rigid(func(g layout.Context) layout.Dimensions {
 							return field.Layout(g, view, ui.FieldOptions{AccessibleName: l.Text(label), Disabled: disabled})
 						}), layout.Rigid(view.Button(show, l.Text(title))))
