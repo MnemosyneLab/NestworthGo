@@ -1816,6 +1816,11 @@ const (
 	PortfolioCatalogReadMetal
 	PortfolioCatalogMetalPreview
 	PortfolioCatalogMetalUnavailable
+	PortfolioMetalConversion
+	PortfolioMetalOriginal
+	PortfolioMetalRate
+	PortfolioMetalRawTime
+	PortfolioMetalFXTime
 	PortfolioCatalogPricePerTroyOunce
 	PortfolioCatalogNameRequired
 	PortfolioCatalogShortNameInvalid

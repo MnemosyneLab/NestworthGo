@@ -142,11 +142,16 @@ type portfolioCatalogLookup struct {
 	err      error
 }
 
+type portfolioCatalogMetalQuote struct {
+	quote          application.LatestInstrumentQuote
+	conversionJSON string
+}
+
 type portfolioCatalogMetalPreview struct {
 	load    widget.Clickable
-	request <-chan historyResult[application.LatestInstrumentQuote]
+	request <-chan historyResult[portfolioCatalogMetalQuote]
 	cancel  context.CancelFunc
-	current *application.LatestInstrumentQuote
+	current *portfolioCatalogMetalQuote
 	err     error
 }
 
@@ -225,8 +230,8 @@ func (p *portfolioPage) previewCatalogMetal(d *portfolioCatalogDraft) {
 	template, unit, currency := c.template, c.unit, c.currency.String()
 	ctx, cancel := context.WithCancel(p.ctx)
 	m.cancel = cancel
-	m.request = runHistoryRead(&p.workers, p.invalidate, func() (application.LatestInstrumentQuote, error) {
-		quote, _, err := p.catalog.ledger.PreviewMetalQuote(ctx, template, unit, currency)
-		return quote, err
+	m.request = runHistoryRead(&p.workers, p.invalidate, func() (portfolioCatalogMetalQuote, error) {
+		quote, evidence, err := p.catalog.ledger.PreviewMetalQuote(ctx, template, unit, currency)
+		return portfolioCatalogMetalQuote{quote: quote, conversionJSON: evidence}, err
 	})
 }
