@@ -31,6 +31,25 @@ type desktopDialogResult struct {
 	accepted bool
 }
 
+type nativeDialogCallback struct {
+	result   desktopDialogResult
+	err      error
+	detached bool
+}
+
+func decodeNativeDialogCallback(status int, path string) nativeDialogCallback {
+	switch status {
+	case 1:
+		return nativeDialogCallback{result: desktopDialogResult{accepted: true, path: path}}
+	case 0:
+		return nativeDialogCallback{}
+	case -2:
+		return nativeDialogCallback{err: errNativeDialogUnavailable, detached: true}
+	default:
+		return nativeDialogCallback{err: errNativeDialogUnavailable}
+	}
+}
+
 type nativeDialogs struct {
 	language func() i18n.Language
 	prompt   func(desktopDialogRequest) (desktopDialogResult, error)
@@ -67,6 +86,16 @@ func (d *nativeDialogs) fileDialog(kind desktopDialogKind, title, filename, patt
 	extension := strings.TrimPrefix(pattern, "*.")
 	if pattern != "" && (extension == pattern || extension == "" || strings.ContainsAny(extension, "/\\*?;[]")) {
 		return "", errNativeDialogUnavailable
+	}
+	if kind == dialogSave && extension != "" {
+		// AppKit supplies the selected filter's required extension. Giving
+		// NSSavePanel a name that already carries it can append it twice,
+		// especially for the dynamic Nestworth backup type. Keep the .nestworth
+		// part of the JSON export name; strip only the allowed final extension.
+		suffix := "." + extension
+		if strings.HasSuffix(strings.ToLower(filename), strings.ToLower(suffix)) {
+			filename = filename[:len(filename)-len(suffix)]
+		}
 	}
 	text := d.texts()
 	result, err := d.prompt(desktopDialogRequest{

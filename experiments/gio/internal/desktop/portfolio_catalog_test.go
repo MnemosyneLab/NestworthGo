@@ -129,6 +129,21 @@ func TestPortfolioCatalogActionsTrailAt900x600ShellViewport(t *testing.T) {
 			t.Fatalf("expected the configured source badge on each catalog row, found %v", sourceBadges)
 		}
 		if width == 900 {
+			t.Logf("compact catalog %s/%s %dx%d: third Details %v, Edit %v, bottom reserve %dpx",
+				language, h.shell.prefs.saved.Appearance, width, height, qqqActions, qqqEdit,
+				height-max(qqqActions.Max.Y, qqqEdit.Max.Y))
+			// Keep one compact spacing token below the third row's
+			// actions. Native fallback fonts can use taller line boxes
+			// than the Linux fixture, so merely reaching the viewport
+			// edge leaves too little room for ordinary metric variation.
+			if bottom := max(qqqActions.Max.Y, qqqEdit.Max.Y); bottom > height-h.metric().Dp(ui.Space8) {
+				t.Fatalf("compact catalog actions need an 8dp viewport reserve: bottom %d, viewport %d", bottom, height)
+			}
+			for _, target := range []image.Rectangle{aaplActions, es3Actions, qqqActions, aaplEdit, es3Edit, qqqEdit} {
+				if target.Dy() < h.metric().Dp(ui.ControlSmall) {
+					t.Fatalf("catalog density must not reduce the shared action hit height: %v", target)
+				}
+			}
 			if quote.Empty() || quote.Min.Y <= details.Min.Y {
 				t.Fatalf("the compact catalog row should put its single quote/evidence line below identity/actions: identity %v, quote %v, details %v, edit %v", identity, quote, details, edit)
 			}

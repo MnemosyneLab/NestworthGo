@@ -11,6 +11,7 @@ package desktop
 import "C"
 
 import (
+	"log/slog"
 	"runtime/cgo"
 	"unsafe"
 
@@ -48,11 +49,6 @@ func publishNativeMenu(labels, name, version, build, credits string) {
 	C.nestworthPublishNativeMenu(values[0], values[1], values[2], values[3], values[4])
 }
 
-type nativeDialogCallback struct {
-	result desktopDialogResult
-	err    error
-}
-
 func promptNativeDialog(request desktopDialogRequest) (desktopDialogResult, error) {
 	done := make(chan nativeDialogCallback, 1)
 	token := cgo.NewHandle(done)
@@ -62,22 +58,20 @@ func promptNativeDialog(request desktopDialogRequest) (desktopDialogResult, erro
 		values[0], values[1], values[2], values[3], values[4], values[5])
 	free()
 	result := <-done
+	if result.detached {
+		// A redacted diagnostic distinguishes a native completion loss from
+		// later backup or provider work. Never log the selected path.
+		slog.Warn("native dialog detached without a completion")
+	}
 	return result.result, result.err
 }
 
 //export nestworthNativeDialogDone
 func nestworthNativeDialogDone(token C.uintptr_t, status C.int, path *C.char) {
 	done := cgo.Handle(token).Value().(chan nativeDialogCallback)
-	var result nativeDialogCallback
-	switch status {
-	case 1:
-		result.result.accepted = true
-		if path != nil {
-			result.result.path = C.GoString(path)
-		}
-	case 0: // cancel: an empty successful response
-	default:
-		result.err = errNativeDialogUnavailable
+	selection := ""
+	if status == 1 && path != nil {
+		selection = C.GoString(path)
 	}
-	done <- result
+	done <- decodeNativeDialogCallback(int(status), selection)
 }

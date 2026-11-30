@@ -220,10 +220,13 @@ See [entry inventory and acceptance](stage7-parity-acceptance.md) for the
 current candidate's startup, backup/restore/export, continuous backup and
 retention, AI/MCP, mobile, assistant, menus/dialogs/About and shutdown
 paths. These are opt-in development workflows, not the official Wails
-replacement. The final full Gio nested-module test suite and vet, shared
-Go tests, Wails frontend suite, and isolated packaged Linux launch smoke
-passed. Local test substitutes, the bounded assistant Full UI-control
-differences and pending native Mac checks are explicitly separated.
+replacement. The initial PR #313 cloud Gio suite and vet, shared Go tests,
+Wails frontend suite, and isolated packaged Linux launch smoke passed.
+Saul verified development packaging on Mac mini 27.2 for that SHA, but
+native Gio automation found two reproducible interaction regressions;
+[follow-up results and gates](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30)
+do not imply native paired interactive acceptance. Local test substitutes
+and bounded assistant Full UI-control differences remain explicit.
 
 Release distribution, signing/notarization, real-dataset migration and
 default-shell cutover/rehearsal are deferred. New Linux/Wayland and VoiceOver

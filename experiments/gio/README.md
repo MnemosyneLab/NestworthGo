@@ -8,8 +8,10 @@ activity**, analysis, and data maintenance use the shared Go application
 services. Settings exposes the supported local desktop integrations described
 below. See the [migration roadmap](docs/roadmap.md), [parity checklist](docs/parity.md)
 and [Stage 7 acceptance](docs/stage7-parity-acceptance.md) for the current
-candidate, its passing consolidated cloud suite and isolated packaged
-launch smoke, and the separate native Mac gates.
+PR #313 candidate, SHA-specific cloud suite and packaged launch evidence,
+and the [native Mac follow-up](docs/stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30).
+Development bundle compilation, automated regression, native interactive
+acceptance and formal cutover remain separate gates.
 
 Wails remains the shipping desktop. This preview is not an official release,
 a migration of real household data, or a replacement of the release app.

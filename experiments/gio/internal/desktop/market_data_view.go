@@ -515,11 +515,21 @@ func marketQuoteRow(view ui.View, first, last bool, spec marketRowSpec, actions 
 			// Catalog cards are intrinsic-height rows. The page scroll container
 			// can hand children a tall minimum constraint; carrying that through a
 			// compact row vertically centers identity and actions in unused space.
+			verticalPadding := ui.Space12
 			if spec.catalogActions {
 				gtx.Constraints.Min.Y = 0
+				// Compact catalog rows already separate their measured
+				// identity/actions and quote/evidence lines. Use the compact
+				// gutter on either side of the intrinsic content: taller
+				// system-font line boxes otherwise compound the outer
+				// padding across rows and crowd the first viewport.
+				innerWidth := max(0, gtx.Constraints.Max.X-gtx.Dp(2*ui.Space16))
+				if !ui.WidthAtLeast(gtx, innerWidth, ui.BreakpointMedium) {
+					verticalPadding = ui.Space8
+				}
 			}
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.Inset{Top: ui.Space12, Bottom: ui.Space12, Left: ui.Space16, Right: ui.Space16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: verticalPadding, Bottom: verticalPadding, Left: ui.Space16, Right: ui.Space16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				colors := view.Colors
 				tile := func(gtx layout.Context) layout.Dimensions {
 					return view.IconTile(gtx, spec.icon, 32, colors.Tint(colors.Accent, 0.10), colors.Accent)

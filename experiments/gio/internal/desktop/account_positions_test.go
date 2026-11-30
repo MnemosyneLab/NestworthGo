@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/layout"
 	"github.com/google/uuid"
 
 	historyui "github.com/waltwang/nestworth-go/experiments/gio/internal/history"
@@ -147,17 +149,84 @@ func TestAccountPositionsFilterAndScopedInstrumentHistory(t *testing.T) {
 	assertPageLabel(t, &h.router, "Totals exclude zero-quantity positions.")
 	assertPageLabel(t, &h.router, currentLink)
 	assertPageLabel(t, &h.router, closedLink)
-	click("Actions for " + current.DisplayLabel())
-	click("View instrument history")
-	if filters := ledger.model.Filters(); !filters.Equal(historyui.Filters{Account: fixture.account, Instrument: current.ID}) {
-		t.Fatalf("account holding action lost scope: %+v", filters)
+	position := slices.IndexFunc(accounts.current.holdingGroups[0].Instruments, func(row domain.InstrumentHoldingsView) bool { return row.InstrumentID == current.ID })
+	if position < 0 || len(accounts.current.holdingGroups[0].Instruments[position].Holdings) == 0 {
+		t.Fatal("current position disappeared before opening its actions")
+	}
+	currentHolding := accounts.current.holdingGroups[0].Instruments[position].Holdings[0].HoldingID
+	expectedFilters := historyui.Filters{Account: fixture.account, Instrument: current.ID}
+	var requestedFilters historyui.Filters
+	var requestedFocus event.Tag
+	var calls int
+	open := accounts.openHoldingHistory
+	accounts.openHoldingHistory = func(instrument domain.InstrumentID, account domain.AccountID, name string, focus event.Tag) {
+		calls++
+		requestedFilters = historyui.Filters{Account: account, Instrument: instrument}
+		requestedFocus = focus
+		open(instrument, account, name, focus)
+	}
+	clickPositionAction := func(label string) (image.Rectangle, layout.Position) {
+		t.Helper()
+		bounds := h.revealed(label, false)
+		position := accounts.list.Position
+		h.clickAt(bounds.Min.Add(bounds.Max).Div(2))
+		settle()
+		return bounds, position
+	}
+	bounds, listPosition := clickPositionAction("Actions for " + current.DisplayLabel())
+	if accounts.positions.visit.openActions != currentHolding {
+		t.Fatalf("current holding actions opened wrong row: got %s, want %s (instrument %s, closed %s, bounds=%v, list=%+v)",
+			accounts.positions.visit.openActions, currentHolding, current.ID, closed.ID, bounds, listPosition)
+	}
+	toggle := &accounts.positions.actions[currentHolding].toggle
+	bounds, listPosition = clickPositionAction("View instrument history")
+	if calls != 1 || !requestedFilters.Equal(expectedFilters) || requestedFocus != toggle {
+		t.Fatalf("holding history action mismatch: calls=%d requested=%+v expected=%+v correctFocus=%v route=%s filters=%+v closed=%s bounds=%v list=%+v",
+			calls, requestedFilters, expectedFilters, requestedFocus == toggle, h.shell.activeRoute(), ledger.model.Filters(), closed.ID, bounds, listPosition)
+	}
+	if filters := ledger.model.Filters(); h.shell.activeRoute() != historyRoute || !filters.Equal(expectedFilters) {
+		t.Fatalf("account holding action lost scope: route=%s got=%+v want=%+v requested=%+v trail=%+v closed=%s",
+			h.shell.activeRoute(), filters, expectedFilters, requestedFilters, h.shell.trail.current().target, closed.ID)
 	}
 	click("Back")
-	position := slices.IndexFunc(accounts.current.holdingGroups[0].Instruments, func(row domain.InstrumentHoldingsView) bool { return row.InstrumentID == current.ID })
+	position = slices.IndexFunc(accounts.current.holdingGroups[0].Instruments, func(row domain.InstrumentHoldingsView) bool { return row.InstrumentID == current.ID })
 	if position < 0 {
 		t.Fatal("current position disappeared after returning from its ledger")
 	}
-	h.focused(&accounts.positions.actions[accounts.current.holdingGroups[0].Instruments[position].Holdings[0].HoldingID].toggle)
+	h.focused(toggle)
+
+	// A user can return to the same account in a much smaller window. The
+	// previously visible holding may now be outside the saved list viewport.
+	// Repeat the actual pointer action at high density, then shrink while
+	// Ledger is active and require Back to reveal and focus the same toggle.
+	h.scale, h.size = 1.5, image.Pt(1650, 2100)
+	settle()
+	clickPositionAction("Actions for " + current.DisplayLabel())
+	bounds, listPosition = clickPositionAction("View instrument history")
+	if calls != 2 || h.shell.activeRoute() != historyRoute || !ledger.model.Filters().Equal(expectedFilters) || requestedFocus != toggle {
+		t.Fatalf("high-density holding history lost scope: calls=%d route=%s got=%+v want=%+v bounds=%v list=%+v",
+			calls, h.shell.activeRoute(), ledger.model.Filters(), expectedFilters, bounds, listPosition)
+	}
+	h.size = image.Pt(1050, 900)
+	settle()
+	click("Back")
+	h.focused(toggle)
+	if row, tracked := accounts.detail.actionRows[toggle]; !tracked || row < accounts.list.Position.First || row >= accounts.list.Position.First+accounts.list.Position.Count {
+		t.Fatalf("compact Back failed to reveal the holding row: tracked=%v row=%d list=%+v", tracked, row, accounts.list.Position)
+	}
+	bounds, listPosition = clickPositionAction("Actions for " + current.DisplayLabel())
+	if accounts.positions.visit.openActions != currentHolding {
+		t.Fatalf("compact action opened wrong holding: got=%s want=%s bounds=%v list=%+v",
+			accounts.positions.visit.openActions, currentHolding, bounds, listPosition)
+	}
+	bounds, listPosition = clickPositionAction("View instrument history")
+	if calls != 3 || h.shell.activeRoute() != historyRoute || !requestedFilters.Equal(expectedFilters) ||
+		!ledger.model.Filters().Equal(expectedFilters) || requestedFocus != toggle {
+		t.Fatalf("compact holding history lost scope: calls=%d route=%s requested=%+v got=%+v want=%+v correctFocus=%v bounds=%v list=%+v",
+			calls, h.shell.activeRoute(), requestedFilters, ledger.model.Filters(), expectedFilters, requestedFocus == toggle, bounds, listPosition)
+	}
+	click("Back")
+	h.focused(toggle)
 }
 
 func TestAccountPositionDividendStartsWithExactHolding(t *testing.T) {

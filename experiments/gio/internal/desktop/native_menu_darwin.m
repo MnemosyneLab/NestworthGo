@@ -16,6 +16,8 @@ static BOOL quitRequested;
 static uintptr_t activeDialogToken;
 static NSWindow *activeDialogWindow;
 static id dialogEscapeMonitor;
+static id dialogEndObserver;
+static id quitSheetObserver;
 static __weak NSWindow *activeDialogParent;
 static NSArray<NSString *> *menuLabels;
 static NSString *aboutName, *aboutVersion, *aboutBuild, *aboutCredits;
@@ -27,9 +29,48 @@ static void finishDialog(uintptr_t token, int status, NSString *path) {
         [NSEvent removeMonitor:dialogEscapeMonitor];
         dialogEscapeMonitor = nil;
     }
+    if (dialogEndObserver) {
+        [NSNotificationCenter.defaultCenter removeObserver:dialogEndObserver];
+        dialogEndObserver = nil;
+    }
     activeDialogWindow = nil;
     activeDialogParent = nil;
     nestworthNativeDialogDone(token, status, (char *)path.UTF8String);
+}
+
+// AppKit normally delivers the panel's completion. If an owning window
+// reports that its sheet ended, but no result arrives, a detached/invisible
+// panel must not leave a Go worker waiting forever. Never infer that Save
+// was accepted; this is an error, not a fabricated selection or cancellation.
+static void watchDialogEnd(uintptr_t token, NSWindow *parent, NSWindow *panel) {
+    __weak NSWindow *expectedParent = parent;
+    __weak NSWindow *expectedPanel = panel;
+    dialogEndObserver = [NSNotificationCenter.defaultCenter
+        addObserverForName:NSWindowDidEndSheetNotification object:parent
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 350 * NSEC_PER_MSEC),
+                dispatch_get_main_queue(), ^{
+                    if (activeDialogToken != token) return;
+                    NSWindow *owner = expectedParent;
+                    NSWindow *sheet = expectedPanel;
+                    // A still-live outer sheet (including the Go-to-Folder
+                    // child transition) is not timed out.
+                    if (sheet && (owner.attachedSheet == sheet || sheet.isVisible)) return;
+                    finishDialog(token, -2, nil);
+                });
+        }];
+}
+
+// Explicit Quit cancels nested sheets inside-out, including a file panel's
+// Go-to-Folder sheet. End only the child's actual attachment.
+static void cancelAttachedChildren(NSWindow *parent) {
+    NSWindow *child = parent.attachedSheet;
+    if (!child) return;
+    cancelAttachedChildren(child);
+    if (parent.attachedSheet == child) {
+        [parent endSheet:child returnCode:NSModalResponseCancel];
+    }
+    [child orderOut:nil];
 }
 
 static void cancelDialog(void) {
@@ -37,6 +78,7 @@ static void cancelDialog(void) {
     if (!token) return;
     NSWindow *parent = activeDialogParent;
     NSWindow *sheet = activeDialogWindow;
+    cancelAttachedChildren(sheet);
     if (parent.attachedSheet == sheet) {
         [parent endSheet:sheet returnCode:NSModalResponseCancel];
     }
@@ -46,12 +88,43 @@ static void cancelDialog(void) {
     finishDialog(token, 0, nil);
 }
 
+static void removeQuitSheetObserver(void) {
+    if (quitSheetObserver) {
+        [NSNotificationCenter.defaultCenter removeObserver:quitSheetObserver];
+        quitSheetObserver = nil;
+    }
+}
+
 static void closeOwningWindow(void) {
-    cancelDialog();
     NSWindow *window = mainView.window;
+    NSWindow *originalDialog = activeDialogWindow;
+    cancelDialog();
     if (!window) return; // Startup may not have published its view yet.
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (window == mainView.window) [window performClose:nil];
+        if (window != mainView.window) return;
+        removeQuitSheetObserver();
+        if (!window.attachedSheet) {
+            [window performClose:nil];
+            return;
+        }
+        // A sheet can still be detaching asynchronously. Closing its parent
+        // while attached may be ignored; request one close after detachment
+        // instead of repeatedly closing or bypassing the window delegate.
+        __weak NSWindow *expectedWindow = window;
+        quitSheetObserver = [NSNotificationCenter.defaultCenter
+            addObserverForName:NSWindowDidEndSheetNotification object:window
+            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                removeQuitSheetObserver();
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NSWindow *owner = expectedWindow;
+                    if (owner && owner == mainView.window && !owner.attachedSheet) {
+                        [owner performClose:nil];
+                    }
+                });
+            }];
+        // If AppKit is still detaching our original sheet, never end it
+        // twice. Otherwise retire the actual remaining chain on explicit Quit.
+        if (window.attachedSheet != originalDialog) cancelAttachedChildren(window);
     });
 }
 
@@ -282,6 +355,7 @@ void nestworthDetachNativeMenu(uint64_t token) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (mainViewToken != token) return;
         cancelDialog();
+        removeQuitSheetObserver();
         mainView = nil;
     });
 }
@@ -320,6 +394,7 @@ void nestworthPromptNativeDialog(uintptr_t token, int kind, const char *title,
                 cancelButton.keyEquivalent = @"\r";
                 alert.window.defaultButtonCell = (NSButtonCell *)cancelButton.cell;
                 activeDialogWindow = alert.window;
+                watchDialogEnd(token, parent, alert.window);
                 // Return chooses Cancel. Escape is likewise cancellation for
                 // every locale, even when the cancel button's title is translated.
                 __weak NSWindow *alertWindow = alert.window;
@@ -346,7 +421,6 @@ void nestworthPromptNativeDialog(uintptr_t token, int kind, const char *title,
                 panel = open;
             } else if (kind == 0) {
                 panel = [NSSavePanel savePanel];
-                panel.nameFieldStringValue = filename;
                 panel.canCreateDirectories = YES;
             } else {
                 finishDialog(token, -1, nil);
@@ -364,7 +438,11 @@ void nestworthPromptNativeDialog(uintptr_t token, int kind, const char *title,
                 panel.allowedContentTypes = @[type];
                 panel.allowsOtherFileTypes = NO;
             }
+            // Set the extension-free suggestion after installing the
+            // required content type, so the system adds its suffix once.
+            if (kind == 0) panel.nameFieldStringValue = filename;
             activeDialogWindow = panel;
+            watchDialogEnd(token, parent, panel);
             [panel beginSheetModalForWindow:parent completionHandler:^(NSModalResponse response) {
                 NSString *path = response == NSModalResponseOK && panel.URL.isFileURL ? panel.URL.path : nil;
                 if (response == NSModalResponseOK && path.length == 0) {

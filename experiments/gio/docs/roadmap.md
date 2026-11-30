@@ -80,9 +80,13 @@ partial sales, liquidations, cash dividends, a positive opening position and
 source selection, plus standard bank-account reservations.
 Stage 6 includes the [read-only Wealth History table](#read-only-wealth-history)
 and the [Return Analysis calendar](#read-only-return-analysis-calendar).
-Stage 7 is implemented in the opt-in development candidate, with cloud tests passing and native Mac acceptance still open; see the
-[entry inventory and acceptance](stage7-parity-acceptance.md). Formal
-distribution/default-shell cutover remains separate. Use [navigation history](../../../docs/design/navigation-history.md),
+Stage 7 is implemented in the opt-in development candidate. The initial
+PR #313 cloud suites and isolated launch passed, and Saul reported successful
+native Mac development packaging. Two native Gio automated interaction
+regressions and native backup Save/quit findings are under follow-up; see the
+[entry inventory and acceptance](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30).
+Native compilation, native function automation, paired interactive acceptance
+and formal distribution/default-shell cutover remain separate gates. Use [navigation history](../../../docs/design/navigation-history.md),
 [history and form defaults](../../../docs/design/history-and-form-defaults-ux.md),
 [account interactions](../../../docs/design/account-container-interaction.md) and the
 [design index](../../../docs/design/README.md) for the detailed behavior behind each row.
@@ -3499,11 +3503,17 @@ and the exact native Mac acceptance still to run. See the detailed
 [startup](stage7-startup-recovery.md), [Settings](stage7-settings-qa.md),
 [MCP](stage7-mcp-qa.md), [mobile](stage7-mobile-qa.md),
 [assistant](stage7-assistant-qa.md) and [native QA](stage7-native-qa.md)
-records for the independent fixture procedures. The final full Gio
-nested-module tests and vet, affected shared Go suites, Wails frontend
-(2,322 tests), fixed Linux preview build and isolated actual launch,
-duplicate-lock, close and reopen smoke passed. Native Mac gates and
-the bounded assistant UI-control differences are explicit in those records.
+records for the independent fixture procedures. On the first PR #313
+candidate, the full Gio nested-module tests and vet, affected shared Go
+suites, Wails frontend (2,322 tests), fixed Linux preview build and isolated
+actual launch, duplicate-lock, close and reopen smoke passed. On Mac mini
+27.2 (arm64, SDK 27.2), the same SHA compiled and packaged successfully;
+the native Go suite reported two reproducible interaction regressions,
+and an isolated native backup Save/quit finding remains open.
+[Follow-up evidence](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30)
+distinguishes the previous candidate, updated cloud tests, required native
+re-run and still-open paired interactive QA. The bounded assistant
+UI-control differences are explicit in those records.
 
 No signed distributable, release identity change, default-shell change, or
 real-data migration is part of Stage 7's development candidate. #311's

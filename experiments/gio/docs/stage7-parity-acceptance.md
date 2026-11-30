@@ -219,14 +219,162 @@ test used actual named windows and ordinary WM_DELETE_WINDOW events (not
 forced termination). This passing smoke is not a Linux/Wayland specialist
 suite or a native Mac result.
 
-Final integrated candidate: `go -C experiments/gio test -mod=readonly
+Initial PR #313 candidate `66f43aaa01d01589e8fc166533a492bb76a5628d`: `go -C experiments/gio test -mod=readonly
 -count=1 -p 2 ./...` passed every package (desktop 128.766 s, History
 5.071 s, Pilot 5.957 s, i18n 0.174 s). This includes the original compact
 portfolio, layout, correction and cross-page regression assertions,
 new assistant Markdown and final lifecycle tests. `go -C experiments/gio
 vet -mod=readonly ./...` passed. The stock development preview build and
-isolated actual window smoke above passed. Native reports must record
-their actual reviewed candidate SHA (PR head).
+isolated actual window smoke above passed.
+
+### Native follow-up on PR #313 (2026-11-30)
+
+Saul reported a successful **development preview build** of
+`66f43aaa01d01589e8fc166533a492bb76a5628d` on a Mac mini (arm64,
+macOS 27.2, macOS SDK 27.2, Go 1.27.4). That establishes native
+compilation/packaging for that SHA only. The full native Gio Go suite
+did **not** pass: `TestAccountPositionsFilterAndScopedInstrumentHistory`
+and `TestPortfolioCatalogActionsTrailAt900x600ShellViewport` each failed,
+including three isolated re-runs of each. The former is the active-holding
+action's exact Account + Instrument History filter check, not a confirmed
+data-service failure. The latter reported third-row action y=571–603 in
+a 600px viewport. Saul also reported successful launch with an isolated
+synthetic ledger, opening App/File/Edit/View/Window/Help and About, and
+Escape cancelling both backup and export save panels with focus returning
+to their triggers. The backup panel's default filename
+`Nestworth Backup 2026-11-30 15-23.nestworth-backup.nestworth-backup`
+had a duplicated suffix, whereas export `Nestworth.nestworth.json` did not.
+Later the backup chooser disappeared after a partially captured
+Cmd+Shift+G / attempted QA directory navigation / Return sequence. The UI
+remained Working with Data operations disabled for several minutes, no
+backup was visible in Documents or the QA directory, and Cmd+Q left the
+process running. The isolated launch wrapper changed signing/launch only
+(the Go build ID matched the original development binary). The exact stage
+of the operation and cause are unconfirmed; neither the wrapper nor
+application/file service is presumed responsible. Actual native file save,
+backup verification/restoration and remaining interaction gates are open.
+Native build, native Go automation, paired interactive acceptance, and
+formal cutover are distinct gates.
+
+The baseline `15216c35e5be5293beaf6340a4a87acad1f84057` was extracted
+into an independent cloud scratch tree and ran the original
+`TestAccountPositionsFilterAndScopedInstrumentHistory` three times successfully
+(0.33, 0.33, 0.48 s). The relevant Accounts holding row, test, scoped
+navigation and History Filters model were unchanged between the baseline and
+the first PR candidate. This is evidence about source and Linux behavior;
+it does not establish whether the baseline failed on the Mac.
+
+The follow-up candidate retains full filter equality and Back-focus checks
+and explicitly records the intended and actual Account, Instrument,
+Kind/Kinds and From/To values, holding selector identity and callback, route
+and focus identity, including actual pointer bounds/list position when
+the click does not dispatch the intended callback. Inspection also found that
+account holding rows did not register their exact toggle and instrument-link
+row indices with the existing detail focus/reveal mechanism. Returning
+to an account after a window/row-metric change could therefore fall back
+to the page heading when the holding was outside the virtualized list.
+The candidate registers those stable per-holding actions for currently
+filtered, expanded group rows, and tests the actual pointer action at
+1.5× density and Back after shrinking to 700×600 dp. It does not presume
+this was the exact cause of the reported Mac History filter mismatch;
+the diagnostic distinguishes an untriggered or wrong-row callback from
+navigation and filter application on the next native run. A controlled
+Go overlay substituting only the old account-position row source on the
+new regression failed its compact Back focus assertion (actual target
+not focused); the new row registration passed the focused run. This is
+evidence of a real focus defect, not reproduction of the initial native
+filter mismatch.
+
+The compact catalog uses the existing 8 dp vertical
+spacing token in compact catalog rows only (previously 12 dp on each side),
+with unchanged 32 dp action hit height and wide/catalog or Market-only layout.
+In a three-row stack that removes 20 dp before the third action's baseline.
+The original viewport/action/alignment/evidence assertions are retained,
+with new 8 dp bottom reserve and shared 32 dp action-height checks.
+
+The Gio Save panel receives only the default filename stem after setting
+the required AppKit content type. Strip exactly one case-insensitive
+matching final extension in the suggestion, not the user's picked path:
+`Nestworth.nestworth.json` retains the `.nestworth` stem. The shared data
+adapter still owns missing-suffix normalization, verification and output.
+Portable fake-picker checks assert the stem and type and accepted path;
+the shared data test writes six independent synthetic destinations and
+checks the single exact filename (already present/missing/uppercase
+required suffix for backup and export).
+
+For the reported Working/quit concern, source tracing found that the latest
+refresh worker closes its own completion channel before publishing its
+buffered result; the shared refresh gate releases its mutex before waiting;
+the backup uses the shared exclusive permit and takes the change mutex only
+around the actual snapshot. Backup-worker result publication does not
+require another frame. No inherent deadlock in this chain was identified
+on cloud. A lost AppKit completion could still leave the dialog worker
+waiting and therefore the quit's backup wait unresolved. The candidate
+adds an owner/token-scoped end-sheet fallback: if the original sheet has
+actually detached and disappeared and no native completion arrives after
+a bounded grace, report a redacted picker error rather than a selection.
+Do not time out live sheets or infer acceptance. On explicit Quit cancel
+nested sheets inside-out, await outer detachment if necessary, and use
+the original normal window-close path. The fallback never supplies a
+file path; a genuinely accepted durable backup remains governed by the
+shared service. This hardens a concrete unbounded-completion weakness,
+not a proof of the reported event's root cause.
+
+The actual Settings/Data backup entry is also tested with a delayed
+fake native completion and refresh gate: cancelled or failed picker
+does not refresh/write, reopens controls, can retry, and the worker can
+settle independently of the next UI frame; a successfully accepted retry
+produces a verified synthetic archive only after release of the drain.
+There is no production account, real data or forced close.
+
+#### Follow-up cloud evidence and native re-test
+
+Final focused Linux Go tests passed three consecutive repetitions of all
+ten selected test functions, including the original account scope and
+compact catalog/holdings cases, the new exact pointer action after the
+compact Back, portable native filename/callback checks, invalid backup
+and settings round trip, and the new backup-worker drain regression
+(7.871 s total). Actual catalog semantic rectangles on the 900×600
+English/light and dark frames were third-row Details y=495–527 and
+Edit y=495–527 (73px bottom reserve); Simplified Chinese/light and dark
+were y=543–575 (25px reserve). All 32px action heights and original
+assertions passed. The full shared data adapter suite, including six
+single-file suffix cases, passed (0.565 s).
+
+The follow-up's Gio vet and fixed Linux development preview build also
+passed. Its actual isolated package launch, duplicate-instance refusal,
+ordinary window close and reopen smoke passed again on a fresh
+Harbor Sample Household. The read-only authoritative counts (1 household,
+1 account, 7 values, 0 holdings, 0 instruments, 6 activities, 6 effects)
+and ordered-row SHA-256
+`12a5ddc2a61e2b6bba90b1c7e02e125b20707f75f2fbb2da7ff49b3d497a90a3`
+were identical before/after/reopen. This exercise did not invoke AppKit,
+a Mac save panel or specialist Linux/Wayland behavior. The final whole
+nested Gio suite (`go -C experiments/gio test -mod=readonly -count=1 -p 2 ./...`)
+passed every package: desktop 123.723 s, History 3.244 s, Pilot 5.826 s,
+i18n 0.212 s. New native Objective-C compilation remains a Mac gate.
+
+For Saul, fetch and check out the **exact new PR head**, record its SHA,
+then use the established Mac development QA environment and repeat these
+focused tests with verbose output (including the full requested/actual
+filter and route diagnostic if any failure occurs):
+
+```sh
+go -C experiments/gio test -mod=readonly -count=3 -v ./internal/desktop \
+  -run '^(TestAccountPositionsFilterAndScopedInstrumentHistory|TestPortfolioCatalogActionsTrailAt900x600ShellViewport)$'
+go -C experiments/gio test -mod=readonly -count=1 ./...
+go -C experiments/gio vet -mod=readonly ./...
+sh experiments/gio/preview-macos.sh --build-only
+```
+
+Use the same existing app identity, isolated synthetic ledger and settings
+and the stepwise [native interaction procedure](stage7-native-qa.md).
+Record panel visibility, filenames, selection, observed path/file counts,
+return focus and/or redacted error at each step. Include both direct
+navigation and the Cmd+Shift+G location chooser, then cancel/confirm/quit
+as separate independent copies. Never assume a disappeared panel equals
+successful Save. Interactive paired QA and formal cutover are **not**
+accepted by this cloud evidence.
 
 Full release signing/notarization, distribution, default-shell selection,
 real-dataset migration, release/cutover drill and specialist platform work

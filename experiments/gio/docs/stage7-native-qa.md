@@ -60,6 +60,24 @@ compilation, native key-equivalent routing, actual sheets, About panel and
 Dock Quit have **not** been exercised on a Mac by the cloud run. They are
 separate candidate gates, not claimed native passes.
 
+## Native follow-up: initial PR #313 candidate
+
+On `66f43aaa01d01589e8fc166533a492bb76a5628d` Saul reported Mac mini
+arm64, macOS/SDK 27.2, Go 1.27.4, a successful isolated development build
+and launch, App/File/Edit/View/Window/Help and About opening, and Escape
+closing both Data backup and export save sheets with correct return focus.
+The backup's default Save As was
+`Nestworth Backup 2026-11-30 15-23.nestworth-backup.nestworth-backup`,
+including an extension in the selected text. Export displayed
+`Nestworth.nestworth.json` without duplicated `.json`. Actual native
+file save/restore was not established by this observation. A subsequent
+partially captured navigation through Cmd+Shift+G followed by Return left
+the UI Working after the chooser disappeared, with Data operations disabled,
+no visible backup output and Cmd+Q not exiting. This is an open native
+finding, not a confirmed picker or business-service root cause. The
+follow-up candidate's exact SHA and remaining native checks are tracked in
+[consolidated acceptance](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30).
+
 ## Native candidate procedure
 
 Use [isolated native development QA](../../../docs/development/local-workflow.md#isolated-native-development-qa)
@@ -102,8 +120,19 @@ wails3 task build
    control after sheet cancellation. No VoiceOver or specialist IME
    acceptance is requested here.
 4. In Settings → Data, open Backup and Export in a fresh isolated copy.
-   Cancel the sheet, confirm zero output changes; save an intended backup
-   and export using a temporary directory. The shared service adds the
+   Check the suggested name (backup has exactly one `.nestworth-backup`,
+   export remains `Nestworth.nestworth.json`; filename stem selection must
+   not trigger a duplicated suffix). Cancel the sheet, confirm zero output
+   changes and return focus. On a new copy, save a default-named backup
+   and export using a temporary directory; verify actual output names and
+   readback. Repeat navigation to a verified isolated directory using
+   Cmd+Shift+G; observe the inner location chooser, Return back into the
+   outer Save sheet, explicitly click Save, and record each distinct
+   step rather than inferring Save from disappearance. Verify Data
+   becomes usable after cancellation/error/success. If the outer sheet
+   unexpectedly disappears, record UI status and any redacted
+   `native dialog detached without a completion` warning; do not supply
+   a real path or retry a destructive operation until its outcome is known. The shared service adds the
    expected suffix when necessary. Select the same target again; follow any
    native overwrite prompt to the shared replacement confirmation, press
    Return then attempt again and press Escape, verify both cancel and
@@ -112,8 +141,10 @@ wails3 task build
    normal Restore and blocked startup; the picker must allow a
    `.nestworth-backup` file. Inspect a bad backup renamed with that suffix
    and verify shared rejection (not a successful restoration).
-5. Open a native save/open sheet, then invoke Dock Quit. Verify the sheet
-   cancels, the primary window closes, the process exits, and another
+5. Open a native save/open sheet, then invoke Dock Quit. Repeat from the
+   nested Cmd+Shift+G location chooser without confirming a destination.
+   Verify child and outer sheets cancel, no file is created, the primary
+   window closes, the process exits, and another
    process using that same isolated profile can acquire the instance lock.
    Repeat App → Quit, Cmd-Q, Cmd-W with the primary window active, and
    traffic-light Close. With a local test provider or an outstanding
