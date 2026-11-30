@@ -152,18 +152,21 @@ func (p *historyPage) layoutDetail(gtx layout.Context, view ui.View) layout.Dime
 		}
 		if known.Amendable {
 			correct := historyCorrectionLabel(known)
-			action := func(button *widget.Clickable, label i18n.MessageID) layout.FlexChild {
+			action := func(button *widget.Clickable, label, display i18n.MessageID) layout.FlexChild {
 				return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if d.amendmentFocus == button {
 						gtx.Execute(key.FocusCmd{Tag: button})
 						d.amendmentFocus = nil
 					}
+					if d.contextual {
+						return view.ButtonOf(button, ui.ButtonSpec{Variant: ui.ButtonOutline, Title: l.Text(display), Name: l.Text(label), ShortName: l.Text(label)})(gtx)
+					}
 					return view.Button(button, l.Text(label))(gtx)
 				})
 			}
-			buttons := []layout.FlexChild{action(&d.correct, correct)}
+			buttons := []layout.FlexChild{action(&d.correct, correct, i18n.LedgerFix)}
 			if known.Reversible {
-				buttons = append(buttons, action(&d.reverse, i18n.HistoryReverseAction))
+				buttons = append(buttons, action(&d.reverse, i18n.HistoryReverseAction, i18n.LedgerUndo))
 			}
 			children = append(children, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Gap: gtx.Dp(8)}.Layout(gtx, buttons...)
