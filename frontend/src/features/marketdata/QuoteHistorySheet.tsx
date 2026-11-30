@@ -1,7 +1,7 @@
 import { quoteTrendProps } from "./quoteTrend";
 import type { HealthFocus } from "@/app/navigation";
 import { metalPriceSuffix } from "@/lib/preciousMetals";
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TrendChart } from "@/components/charts/TrendChart";
 import { SourceFilterToggle } from "@/components/charts/RangeToggle";
@@ -23,13 +23,14 @@ export type QuoteHistoryTarget =
 
 export function QuoteHistorySheet({
   target, focus,
-  onClose,
+  onClose, finalFocus,
 }: {
   target: QuoteHistoryTarget;
   focus?: HealthFocus;
   onClose: () => void;
+  finalFocus?: ComponentProps<typeof SheetContent>["finalFocus"];
 }) {
-  return <QuoteHistoryContent target={target} focus={focus} render={(body,title) => <Sheet open onOpenChange={open => { if (!open) onClose(); }}><SheetContent className="max-w-xl overflow-y-auto" side="right"><SheetHeader><SheetTitle>{title}</SheetTitle>{target.kind === "instrument" && <SheetDescription>{instrumentSecondaryName(target.instrument)}</SheetDescription>}</SheetHeader>{body}</SheetContent></Sheet>} />;
+  return <QuoteHistoryContent target={target} focus={focus} render={(body,title) => <Sheet open onOpenChange={open => { if (!open) onClose(); }}><SheetContent className="max-w-xl overflow-y-auto" side="right" finalFocus={finalFocus}><SheetHeader><SheetTitle>{title}</SheetTitle>{target.kind === "instrument" && <SheetDescription>{instrumentSecondaryName(target.instrument)}</SheetDescription>}</SheetHeader>{body}</SheetContent></Sheet>} />;
 }
 
 export function QuoteHistoryContent({ target, focus, render, onRangeChange }: { target: QuoteHistoryTarget; focus?: HealthFocus; render?: (body: ReactNode, title: string) => ReactNode; onRangeChange?: (range: DateRange) => void }) {

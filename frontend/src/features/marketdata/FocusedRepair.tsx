@@ -1,5 +1,5 @@
 import { SyncBlockerText } from "@/features/marketdata/SyncBlockerText";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import type { HealthFocus } from "@/app/navigation";
@@ -14,6 +14,7 @@ export function FocusedRepair({ focus }: { focus: HealthFocus }) {
   const { t } = useTranslation();
   const sync = useMarketDataSyncActions();
   const [open, setOpen] = useState(false);
+  const previewTrigger = useRef<HTMLButtonElement>(null);
   const request = focus.instrumentId ? { scope: "instrument", instrumentId: focus.instrumentId }
     : { scope: "fx", currencyA: focus.currencyA, currencyB: focus.currencyB };
   const plan = sync.preview.data;
@@ -22,8 +23,8 @@ export function FocusedRepair({ focus }: { focus: HealthFocus }) {
     onSuccess: () => setOpen(true), onError: error => toast.error(displayError(error, t("marketData.loadError"))),
   });
   return <>
-    <Button variant="outline" size="sm" disabled={sync.running || sync.preview.isPending} onClick={openPreview}>{t("connections.previewRepair")}</Button>
-    <Sheet open={open} onOpenChange={setOpen}><SheetContent><SheetHeader><SheetTitle>{t("dataHealth.repairTitle")}</SheetTitle></SheetHeader>
+    <Button ref={previewTrigger} variant="outline" size="sm" disabled={sync.running || sync.preview.isPending} onClick={openPreview}>{t("connections.previewRepair")}</Button>
+    <Sheet open={open} onOpenChange={setOpen}><SheetContent finalFocus={previewTrigger}><SheetHeader><SheetTitle>{t("dataHealth.repairTitle")}</SheetTitle></SheetHeader>
       <p className="text-sm">{t("connections.repairScope")}</p>
       {sync.preview.isPending && <LoadingState label={t("common.loading")} variant="list" />}
       {sync.preview.isError && <ErrorState

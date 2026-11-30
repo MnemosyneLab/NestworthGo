@@ -4,7 +4,7 @@ import { SnapshotRepair } from "./SnapshotRepair";
 import { useObjectNavigation } from "@/app/NavigationContext";
 import type { HealthFocus } from "@/app/navigation";
 import { SyncWorkDetails } from "@/features/marketdata/SyncWorkDetails";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -134,6 +134,7 @@ export function DataHealthPage({
   const sync = useMarketDataSyncActions();
   const [snapshotFocus, setSnapshotFocus] = useState<HealthFocus>();
   const [previewOpen, setPreviewOpen] = useState(false);
+  const previewTrigger = useRef<HTMLButtonElement>(null);
   const pageChrome = <PageChrome pageId="data-health" title={t("nav.dataHealth")} />;
 
   const issues = useMemo(() => focusedHealthIssues(health.data?.issues ?? [], focus), [health.data?.issues, focus]);
@@ -233,7 +234,7 @@ export function DataHealthPage({
                   {report.prerequisiteCount > 0 ? ` · ${t("dataHealth.summaryPrerequisites", { count: report.prerequisiteCount })}` : ""}
                 </p>
               </div>
-              <Button type="button" onClick={openPreview} disabled={!canRepair} data-testid="repair-all">
+              <Button ref={previewTrigger} type="button" onClick={openPreview} disabled={!canRepair} data-testid="repair-all">
                 {sync.preview.isPending ? t("common.pending") : t("dataHealth.repairAll")}
               </Button>
             </CardHeader>
@@ -272,7 +273,7 @@ export function DataHealthPage({
 
       {snapshotFocus && <SnapshotRepair focus={snapshotFocus} onClose={() => setSnapshotFocus(undefined)} />}
       <Sheet open={previewOpen} onOpenChange={setPreviewOpen}>
-        <SheetContent>
+        <SheetContent finalFocus={previewTrigger}>
           <SheetHeader>
             <SheetTitle>{t("dataHealth.repairTitle")}</SheetTitle>
             {focus && <p>{t("connections.globalRepairScope")}</p>}

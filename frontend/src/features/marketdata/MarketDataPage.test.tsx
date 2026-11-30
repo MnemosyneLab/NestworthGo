@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "@/test/queryClient";
@@ -575,6 +575,22 @@ describe("MarketDataPage", () => {
     expect(await screen.findByText(/Automatic repair is unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview repair" })).not.toBeInTheDocument();
     expect(previewSync).not.toHaveBeenCalled();
+  });
+  it.each(["Preview repair", "View history"])("returns focus to the gap card's %s after Escape", async (name) => {
+    listInstruments.mockResolvedValue([{ id: "i1", name: "Global Equity Fund", quoteCurrency: "USD", quoteSource: "provider" }]);
+    renderPage({ instrumentId: "i1", action: "repair", executable: true });
+    const detail = await screen.findByRole("region", { name: "View gap" });
+    const trigger = within(detail).getByRole("button", { name });
+    await waitFor(() => expect(trigger).toBeEnabled());
+
+    // WebKit button clicks can invoke the action without moving DOM focus.
+    fireEvent.click(trigger);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(startSync).not.toHaveBeenCalled();
   });
   it("disables confirmation when targeted preview has no executable work", async () => {
     previewSync.mockResolvedValue({ reviewId: "review-1", estimatedRequestCount: 0, snapshotWorkEstimate: 0, items: [], unresolved: [] });
