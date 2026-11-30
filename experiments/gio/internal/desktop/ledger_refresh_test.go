@@ -144,6 +144,9 @@ func TestLedgerPostRefreshesThreeViewsAndPreservesFilteredHistory(t *testing.T) 
 	label("Loaded records: 1")
 	click("Record change")
 	draft := ledger.cashMovements.draft
+	if draft.account != bank || draft.sources == nil || len(draft.sources.Accounts) != 2 {
+		t.Fatal("the unique ordinary cash default was lost or the expanded liability choice was excluded")
+	}
 	setBankField(h, "Contribution amount", &draft.amount, "25")
 	click("Preview contribution")
 	label("Resulting balance · 120 USD")

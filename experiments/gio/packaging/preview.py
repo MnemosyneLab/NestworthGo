@@ -63,7 +63,23 @@ def publish(staged, target):
         raise OSError(errno, os.strerror(errno), target)
 
 
-def build():
+def build_mobile_assets():
+    # Wails and Gio serve the same generated mobile React entry using the
+    # parent module's embed FS. This builds from the current checkout; copying
+    # a stale bundle would couple Gio to a different source revision.
+    env = dict(os.environ)
+    if not env.get("NESTWORTH_WAILS_GOCACHE"):
+        env["NESTWORTH_WAILS_GOCACHE"] = subprocess.check_output(
+            ["go", "env", "GOCACHE"], text=True).strip()
+    subprocess.run(["pnpm", "run", "build"], cwd=REPO / "frontend", env=env, check=True)
+    entry = REPO / "frontend/dist/mobile.html"
+    if entry.is_symlink() or not entry.is_file() or not entry.stat().st_size:
+        raise ValueError("The production frontend build did not emit mobile.html")
+
+
+def build(with_mobile_assets=False):
+    if MAC or with_mobile_assets:
+        build_mobile_assets()
     arch = subprocess.check_output(["go", "env", "GOHOSTARCH"], text=True).strip()
     parts = ["bin", "gio"] if MAC else ["bin", "gio", "linux-" + arch]
     output = REPO
@@ -91,6 +107,9 @@ def build():
         if MAC:
             shutil.copyfile(GIO / "packaging/Info.plist", staged / "Contents/Info.plist")
             shutil.copyfile(REPO / "assets/icons/icon.icns", resources / "icon.icns")
+            for language in ("en", "ja", "zh-Hans", "zh-Hant"):
+                localization = language + ".lproj"
+                shutil.copytree(GIO / "packaging/localizations" / localization, resources / localization)
             subprocess.run(["codesign", "--force", "--sign", "-", staged], check=True)
         verify_package(staged)
         directory = os.open(output, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -121,8 +140,9 @@ def launch(package):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-only", action="store_true", help="build without opening the app or its data")
+    parser.add_argument("--with-mobile-assets", action="store_true", help="also build the mobile frontend on Linux (always built on macOS)")
     args = parser.parse_args()
-    package = build()
+    package = build(args.with_mobile_assets)
     print(f"Built {package}", flush=True)
     if not args.build_only:
         launch(package)

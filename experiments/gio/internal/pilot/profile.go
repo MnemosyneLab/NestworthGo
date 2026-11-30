@@ -26,26 +26,66 @@ type Session struct {
 func (s *Session) Close() error { return s.close() }
 
 func OpenSession(ctx context.Context, paths Paths) (*Session, error) {
-	if err := ctx.Err(); err != nil {
+	session, blocked, err := OpenStartup(ctx, paths)
+	if err != nil {
 		return nil, err
+	}
+	if blocked != nil {
+		return nil, errors.Join(blocked, session.Close())
+	}
+	return session, nil
+}
+
+// OpenStartup retains the instance lock even if recovery reconciliation or
+// database verification fails. Only a process holding that lock may offer
+// Restore in a blocked window. A fatal error means there is no such lock.
+func OpenStartup(ctx context.Context, paths Paths) (session *Session, blocked error, fatal error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
 	}
 	unlock, err := backup.AcquireInstanceLock(paths.database)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	session = &Session{}
+	session.close = sync.OnceValue(func() error {
+		return errors.Join(session.closeDatabase(false), unlock())
+	})
 	if err := backup.ReconcileOnStartup(paths.database, settings.NewStore(paths.settings)); err != nil {
-		return nil, errors.Join(ErrStartupRecovery, err, unlock())
+		return session, errors.Join(ErrStartupRecovery, err), nil
 	}
 	db, err := sqlite.Open(paths.database)
 	if err != nil {
-		return nil, errors.Join(err, unlock())
+		return session, err, nil
 	}
 	info, _ := os.Stat(paths.database)
-	receipts := &CashReceiptStore{paths: paths, verified: info, db: db}
-	return &Session{DB: db, CashReceipts: receipts, close: sync.OnceValue(func() error {
+	session.DB = db
+	session.CashReceipts = &CashReceiptStore{paths: paths, verified: info, db: db}
+	return session, nil, nil
+}
+
+// DropDatabase retires a partially started session while retaining its lock
+// for blocked recovery. It is also safe after Recovery has closed the handle.
+// The caller must have joined every worker that uses the database first.
+func (s *Session) DropDatabase() error {
+	return s.closeDatabase(true)
+}
+
+func (s *Session) closeDatabase(drop bool) error {
+	if receipts := s.CashReceipts; receipts != nil {
 		receipts.mu.Lock()
 		receipts.closed = true
 		receipts.mu.Unlock()
-		return errors.Join(db.CheckpointWAL(context.Background()), db.Close(), unlock())
-	})}, nil
+	}
+	db := s.DB
+	// Keep the closed receipt handle available to reject stale callers.
+	// A normally closed session also retains its database path for
+	// callers that reopen the same profile. Blocked startup drops it.
+	if drop {
+		s.DB = nil
+	}
+	if db == nil || db.SQL == nil {
+		return nil
+	}
+	return errors.Join(db.CheckpointWAL(context.Background()), db.Close())
 }

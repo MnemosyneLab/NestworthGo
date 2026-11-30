@@ -2,7 +2,6 @@ package recovery
 
 import (
 	"context"
-	"strings"
 
 	"github.com/waltwang/nestworth-go/internal/application"
 	"github.com/waltwang/nestworth-go/internal/domain"
@@ -100,7 +99,7 @@ func (s *Service) ConfirmRestore(request RestoreConfirmRequest) (RestoreResultDT
 	if s.recovery == nil {
 		return RestoreResultDTO{}, apierror.Wrap(&domain.Error{Code: domain.ErrUnavailable, Message: "recovery is not available"})
 	}
-	if !request.Acknowledged || !strings.EqualFold(strings.TrimSpace(request.Confirmation), "RESTORE") {
+	if !application.RestoreConfirmed(request.Acknowledged, request.Confirmation) {
 		return RestoreResultDTO{}, apierror.Wrap(&domain.Error{Code: domain.ErrBackupRestoreConfirmation, Message: "restore confirmation is required"})
 	}
 	s.refresh.CancelAllAndWait()

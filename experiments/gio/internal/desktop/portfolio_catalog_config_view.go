@@ -87,7 +87,7 @@ func (p *portfolioPage) layoutCatalogEditor(gtx layout.Context, view ui.View, d 
 				}
 			}
 			c.setCreateType(next)
-			c.currency = p.current.summary.Currency
+			c.currency = d.defaultCurrency
 			if next == domain.InstrumentCrypto {
 				c.currency = catalogCryptoDefaultCurrency
 				d.fields[portfolioInstrumentMarket].Editor.SetText(domain.CryptoMarket)

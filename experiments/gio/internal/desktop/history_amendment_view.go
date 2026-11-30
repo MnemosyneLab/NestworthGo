@@ -25,10 +25,13 @@ func (p *historyPage) layoutAmendment(gtx layout.Context, view ui.View) layout.D
 	focus := &d.reverse
 	if fix {
 		actionTitle, prepareTitle, reviewTitle, confirmTitle = i18n.HistoryCorrectAction, i18n.HistoryCorrectPreview, i18n.HistoryCorrectReview, i18n.HistoryCorrectConfirm
-		actionTitle = historyCorrectLabel(d.record.Activity)
+		actionTitle = historyCorrectionLabel(d.record)
 		focus = &d.correct
 	}
 	if form.commit == nil && !form.uncertain && form.cancel.Clicked(gtx) {
+		if form.investment != nil {
+			form.investment.quote.stop()
+		}
 		if d.fromRowAction {
 			r.back()
 			gtx.Execute(op.InvalidateCmd{})
@@ -52,6 +55,14 @@ func (p *historyPage) layoutAmendment(gtx layout.Context, view ui.View) layout.D
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	busy = form.preview != nil || form.commit != nil
+	if fix && !busy && form.review == nil && form.investment == nil && form.replacementType.Clicked(gtx) {
+		if r.useGenericReplacement() {
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}
+	if fix && form.investment != nil && form.investment.ordinary != nil {
+		actionTitle = i18n.HistoryCorrectActivity
+	}
 
 	if form.custody != nil {
 		return p.layoutCustodyAmendment(gtx, view, fix, busy, actionTitle, prepareTitle, reviewTitle, confirmTitle)
@@ -141,6 +152,11 @@ func (p *historyPage) layoutAmendment(gtx layout.Context, view ui.View) layout.D
 			}
 		}
 	} else if fix {
+		if _, ordinary := history.OrdinaryAmendmentOf(d.record.Activity); ordinary {
+			children = append(children, layout.Rigid(view.ButtonOf(&form.replacementType, ui.ButtonSpec{
+				Title: l.Text(i18n.HistoryChangeReplacementType), Variant: ui.ButtonOutline, Size: ui.ButtonSmall,
+			})))
+		}
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if form.focus && !busy {
 				form.amount.Focus(gtx)

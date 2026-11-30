@@ -126,6 +126,16 @@ func (s *Service) PreviewMobileMarket(ctx context.Context, r MobileMarketRequest
 	return &p, err
 }
 
+// SetMobileMarketChangedListener supplies a presentation-only hint when a
+// mobile latest refresh has fetched and persisted observations. Historical
+// sync already publishes its standard SyncEventCompleted event. The callback
+// does not participate in admission, persistence, or cancellation.
+func (s *Service) SetMobileMarketChangedListener(listener func()) {
+	s.mobileJobsMu.Lock()
+	s.mobileMarketChanged = listener
+	s.mobileJobsMu.Unlock()
+}
+
 func (s *Service) StartMobileMarket(ctx context.Context, r MobileMarketRequest) (MobileMarketJob, bool, bool, error) {
 	if err := r.Validate(); err != nil {
 		return MobileMarketJob{}, false, false, err
@@ -235,11 +245,22 @@ func (s *Service) StartMobileMarket(ctx context.Context, r MobileMarketRequest) 
 			result, err = s.RefreshFX(jobCtx, r.CurrencyA, r.CurrencyB)
 		}
 		s.mobileJobsMu.Lock()
-		defer s.mobileJobsMu.Unlock()
 		finishMobileLatest(job, result, jobCtx.Err(), s.clock())
 		if err != nil && jobCtx.Err() == nil {
 			job.Outcome = SyncOutcomeFailed
 			job.ErrorCode = "unavailable"
+		}
+		listener := s.mobileMarketChanged
+		s.mobileJobsMu.Unlock()
+		if listener != nil {
+			for _, item := range result.Items {
+				if item.Status == RefreshFetched {
+					// Keep partially persisted results visible even if another
+					// target failed or was cancelled.
+					listener()
+					break
+				}
+			}
 		}
 	}()
 	return *job, false, false, nil

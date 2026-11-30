@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,6 +48,14 @@ func TestMobileMarketJobsDedupeAcrossEntrypointsAndKeepPartialResults(t *testing
 	}{err: &domain.Error{Code: domain.ErrProviderRateLimit}}
 	provider := &mobileBlockingProvider{refreshFakeProvider: fake, entered: make(chan struct{}), release: make(chan struct{})}
 	s.SetMarketDataRegistry(NewMarketDataRegistryWithDefault("fake", provider))
+	var desktopRefreshes atomic.Int32
+	s.SetMobileMarketChangedListener(func() {
+		// A presentation callback can observe finished shared state without
+		// acquiring the job mutex recursively.
+		if job, ok := s.MobileMarketJob("current"); ok && job.Outcome != SyncOutcomeRunning {
+			desktopRefreshes.Add(1)
+		}
+	})
 	var first domain.Instrument
 	for _, symbol := range []string{"AAA", "BBB"} {
 		key := "fake"
@@ -84,8 +93,14 @@ func TestMobileMarketJobsDedupeAcrossEntrypointsAndKeepPartialResults(t *testing
 	if err != nil || !started.Conflict {
 		t.Fatalf("sync bypass %+v %v", started, err)
 	}
+	if desktopRefreshes.Load() != 0 {
+		t.Fatal("a queued/running mobile job notified the desktop before persistence")
+	}
 	close(provider.release)
 	s.mobileJobsWG.Wait()
+	if desktopRefreshes.Load() != 1 {
+		t.Fatal("partial mobile refresh did not notify the desktop exactly once")
+	}
 	finished, ok := s.MobileMarketJob(job.ID)
 	if !ok || finished.Outcome != SyncOutcomePartial {
 		t.Fatalf("outcome %+v", finished)

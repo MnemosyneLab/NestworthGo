@@ -105,6 +105,15 @@ type DatePicker struct {
 }
 
 func (p *DatePicker) Layout(gtx layout.Context, view View, field PickerField, options DateOptions, value string, change func(string)) {
+	if !field.Disabled && gtx.Enabled() && accessibility.PageCaptureActive(gtx) {
+		accessibility.RegisterPageValue(gtx, &p.Trigger, func(day string) bool {
+			if !(options.permits(day) || day == "" && options.Clearable) {
+				return false
+			}
+			change(day)
+			return true
+		})
+	}
 	title := view.Language.Text(i18n.PickerEmpty)
 	invalid := value != "" && !options.permits(value)
 	if invalid {

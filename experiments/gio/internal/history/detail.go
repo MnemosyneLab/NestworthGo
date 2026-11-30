@@ -69,6 +69,7 @@ type Detail struct {
 	Links                AmendmentLinks
 	Amendable            bool
 	Reversible           bool
+	GenericAmendment     bool
 	Repeatable           bool
 	LiabilityAccount     domain.AccountID
 }
@@ -139,6 +140,15 @@ func LoadDetail(ctx context.Context, service DetailReader, id domain.ActivityID)
 				detail.Amendable = ok
 				detail.Reversible = ok && endpoints.active()
 			}
+			if !detail.Amendable {
+				if ordinary, eligible := OrdinaryAmendmentOf(record); eligible {
+					ok, active, err := ordinary.accounts(ctx, service, record, accounts)
+					if err != nil {
+						return Detail{}, err
+					}
+					detail.Amendable, detail.Reversible, detail.GenericAmendment = ok, ok && active, ok
+				}
+			}
 		}
 	}
 	if hasInstruments {
@@ -161,12 +171,29 @@ func LoadDetail(ctx context.Context, service DetailReader, id domain.ActivityID)
 			detail.Reversible = detail.Amendable && position.Account.ArchivedAt == nil && !investment.restrictedTrade(position)
 		}
 	}
-	if _, custody := CustodyAmendment(record); custody && zone != nil && detail.Links.Reversal == "" {
-		detail.Amendable, detail.Reversible = true, true
-	}
 	if (record.Kind == domain.ActivityPositionTransfer || record.Kind == domain.ActivityReversal) && record.ProductContext == nil {
 		if err := readPositionAccounts(ctx, service, &detail); err != nil {
 			return Detail{}, err
+		}
+	}
+	if ordinary, eligible := OrdinaryAmendmentOf(record); eligible && len(ordinary.Holdings) != 0 && zone != nil && detail.Links.Reversal == "" {
+		var ids []domain.AccountID
+		for _, id := range ordinary.Holdings {
+			if account := detail.HoldingAccounts[id]; account != "" {
+				ids = append(ids, account)
+			}
+		}
+		if len(ids) == len(ordinary.Holdings) {
+			rows, err := service.ListAccounts(ctx, domain.AccountFilter{AccountIDs: ids, IncludeArchived: true})
+			if err != nil {
+				return Detail{}, err
+			}
+			ok, active, err := ordinary.accounts(ctx, service, record, rows)
+			if err != nil {
+				return Detail{}, err
+			}
+			_, custody := CustodyAmendment(record)
+			detail.Amendable, detail.Reversible, detail.GenericAmendment = ok, ok && active, ok && !custody
 		}
 	}
 	return detail, nil

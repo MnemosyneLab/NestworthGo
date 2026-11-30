@@ -14,23 +14,30 @@ import (
 // across conversations, process restarts, configuration revisions or restore.
 // Existing fixed capture TTL/budget and session permission checks still apply.
 type Pool struct {
-	repository settings.ConfigurationRepository
-	mu         sync.Mutex
-	drains     sync.WaitGroup
-	app        *application.Service
-	directory  string
-	generation uint64
-	closed     bool
-	sessions   map[string]*mcpserver.InProcessSession
-	retired    map[string][]*mcpserver.InProcessSession
+	repository                     settings.ConfigurationRepository
+	changed, reconciliationChanged func()
+	mu                             sync.Mutex
+	drains                         sync.WaitGroup
+	app                            *application.Service
+	directory                      string
+	generation                     uint64
+	closed                         bool
+	sessions                       map[string]*mcpserver.InProcessSession
+	retired                        map[string][]*mcpserver.InProcessSession
 }
 
 func NewPool(app *application.Service, directory string, repositories ...settings.ConfigurationRepository) *Pool {
+	return NewPoolWithChangeListeners(app, directory, nil, nil, repositories...)
+}
+
+// NewPoolWithChangeListeners connects committed application writes to desktop
+// invalidation without introducing a second service or granting MCP authority.
+func NewPoolWithChangeListeners(app *application.Service, directory string, changed, reconciliationChanged func(), repositories ...settings.ConfigurationRepository) *Pool {
 	var repository settings.ConfigurationRepository
 	if len(repositories) > 0 {
 		repository = repositories[0]
 	}
-	return &Pool{repository: repository, app: app, directory: directory, sessions: map[string]*mcpserver.InProcessSession{}, retired: map[string][]*mcpserver.InProcessSession{}}
+	return &Pool{repository: repository, changed: changed, reconciliationChanged: reconciliationChanged, app: app, directory: directory, sessions: map[string]*mcpserver.InProcessSession{}, retired: map[string][]*mcpserver.InProcessSession{}}
 }
 func (p *Pool) Get(ctx context.Context, id string) (*mcpserver.InProcessSession, error) {
 	p.mu.Lock()
@@ -57,10 +64,11 @@ func (p *Pool) Get(ctx context.Context, id string) (*mcpserver.InProcessSession,
 	if p.repository != nil {
 		mode = mcpserver.ReadWrite
 	}
-	session, err := mcpserver.NewInProcessSession(ctx, p.app, p.directory, id, mode, nil, p.repository)
+	session, err := mcpserver.NewInProcessSession(ctx, p.app, p.directory, id, mode, p.changed, p.repository)
 	if err != nil {
 		return nil, assistant.ErrUnavailable
 	}
+	session.SetReconciliationChanged(p.reconciliationChanged)
 	p.mu.Lock()
 	if p.closed || p.generation != generation || ctx.Err() != nil || len(p.sessions) >= assistant.MaxConversations {
 		p.mu.Unlock()

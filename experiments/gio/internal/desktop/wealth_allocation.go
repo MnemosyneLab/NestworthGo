@@ -11,6 +11,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget"
 	"github.com/shopspring/decimal"
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/charts"
@@ -245,6 +246,7 @@ func (p *wealthHistoryPage) allocationRowButton(gtx layout.Context, view ui.View
 	}
 	button := portfolioButton(a.buttons, key)
 	a.watchFocus(gtx, view, button)
+	accessibility.RegisterPageActivate(gtx, button, func() { p.filterAllocation(view, key, button, compare); gtx.Execute(op.InvalidateCmd{}) })
 	if button.Clicked(gtx) {
 		p.filterAllocation(view, key, button, compare)
 		gtx.Execute(op.InvalidateCmd{})

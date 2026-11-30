@@ -7,6 +7,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/internal/application"
@@ -19,6 +20,13 @@ func (p *assetChangesPage) layout(gtx layout.Context, view ui.View) layout.Dimen
 	p.update()
 	l := view.Language
 	for i := range p.tabs {
+		accessibility.RegisterPageActivate(gtx, &p.tabs[i], func() {
+			if p.state.tab != assetChangesTab(i) {
+				p.state.tab = assetChangesTab(i)
+				p.change()
+				gtx.Execute(op.InvalidateCmd{})
+			}
+		})
 		if p.tabs[i].Clicked(gtx) && p.state.tab != assetChangesTab(i) {
 			p.state.tab = assetChangesTab(i)
 			p.change()

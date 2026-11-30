@@ -11,6 +11,7 @@ import (
 	"gioui.org/widget"
 	"github.com/shopspring/decimal"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/charts"
@@ -264,6 +265,7 @@ func (p *overviewPage) overviewTrendCard(gtx layout.Context, view ui.View) layou
 	})}
 	if p.openHistory != nil {
 		label := i18n.OverviewOpenWealthHistory
+		accessibility.RegisterPageActivate(gtx, &t.history, func() { p.openHistory(true, &t.history); gtx.Execute(op.InvalidateCmd{}) })
 		if t.history.Clicked(gtx) {
 			p.openHistory(true, &t.history)
 			gtx.Execute(op.InvalidateCmd{})

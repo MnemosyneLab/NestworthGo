@@ -84,7 +84,7 @@ func (p *onboardingPage) layoutForm(gtx layout.Context, view ui.View, prefs *pre
 	dims := layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return fieldPosition(gtx, &origin, intro) }),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			if p.writing {
+			if p.writing || p.backup != nil && p.backup.busy() {
 				gtx = gtx.Disabled()
 			}
 			columnGap := gtx.Dp(22)
@@ -112,11 +112,18 @@ func (p *onboardingPage) layoutForm(gtx layout.Context, view ui.View, prefs *pre
 			return view.Message(l.Text(id), ink)(gtx)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if p.writing || prefs.busy {
+			if p.writing || prefs.busy || p.backup != nil && p.backup.busy() {
 				gtx = gtx.Disabled()
 			}
 			submit = p.create.Clicked(gtx)
-			return view.PrimaryButton(&p.create, l.Text(i18n.OnboardingCreate))(gtx)
+			return layout.Flex{Alignment: layout.Start, Gap: gtx.Dp(8)}.Layout(gtx,
+				layout.Rigid(view.PrimaryButton(&p.create, l.Text(i18n.OnboardingCreate))),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					if p.backup == nil {
+						return layout.Dimensions{}
+					}
+					return p.backup.restoreTrigger(gtx, view, restoreOnboarding)
+				}))
 		}),
 	)
 	if submit {

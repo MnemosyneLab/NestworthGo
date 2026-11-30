@@ -126,7 +126,6 @@ func TestCashFeeAmendmentRejectsOtherShapes(t *testing.T) {
 		t.Fatal("standalone fee was not eligible")
 	}
 	for name, alter := range map[string]func(*domain.Activity){
-		"tax":              func(a *domain.Activity) { a.Reason = domain.ReasonTax },
 		"product":          func(a *domain.Activity) { a.ProductContext = &domain.ProductActivityContext{} },
 		"associated fee":   func(a *domain.Activity) { a.DividendDetail = &domain.DividendDetail{} },
 		"extra fee effect": func(a *domain.Activity) { a.Effects = append(a.Effects, a.Effects[0]) },
@@ -138,6 +137,9 @@ func TestCashFeeAmendmentRejectsOtherShapes(t *testing.T) {
 			alter(&candidate)
 			if _, ok := history.CashAmendment(candidate); ok {
 				t.Fatalf("unsupported %s was eligible", name)
+			}
+			if _, ok := history.OrdinaryAmendmentOf(candidate); ok {
+				t.Fatalf("protected/malformed %s reached the generic correction path", name)
 			}
 		})
 	}
@@ -200,7 +202,7 @@ func testBankOutflowAmendment(t *testing.T, reason domain.ActivityReason) {
 			t.Fatalf("Gio record differs from Wails: %+v / %+v", got, want)
 		}
 	}
-	for _, id := range []domain.ActivityID{ids.linked, ids.cash} {
+	for _, id := range []domain.ActivityID{ids.linked} {
 		detail, err := history.LoadDetail(ctx, app, id)
 		if err != nil || detail.Amendable || detail.Reversible {
 			t.Fatalf("an out-of-scope expense was eligible: %+v, %v", detail, err)
@@ -212,6 +214,24 @@ func testBankOutflowAmendment(t *testing.T, reason domain.ActivityReason) {
 				t.Fatalf("out-of-scope %s review returned %v", action, err)
 			}
 		}
+	}
+	// The old bank-only Gio editor excluded a valid standalone wallet
+	// activity. Wails' generic fix accepts it; verify the new generic
+	// route reviews the same authoritative result without posting.
+	wallet, err := history.LoadDetail(ctx, app, ids.cash)
+	if err != nil || !wallet.GenericAmendment || !wallet.Amendable || !wallet.Reversible {
+		t.Fatalf("standalone wallet %s was not eligible for the generic editor: %+v, %v", reason, wallet, err)
+	}
+	ordinary, ok := history.OrdinaryAmendmentOf(wallet.Activity)
+	if !ok {
+		t.Fatal("wallet lost ordinary effect evidence")
+	}
+	requestWallet := ordinary.Initial
+	requestWallet.Amount = "2"
+	previewWallet, err := history.ReviewAmendment(ctx, app, history.CorrectActivity, ids.cash, history.AmendmentInput{Replacement: &requestWallet}, clock())
+	wantWallet, wantErr := adapter.PreviewFixChange(ctx, ids.cash.String(), requestWallet)
+	if err != nil || wantErr != nil || !reflect.DeepEqual(wire.FromReviewedChangePreview(previewWallet.Preview).Review, wantWallet.Review) {
+		t.Fatalf("wallet correction preview differs from Wails: %v / %v", err, wantErr)
 	}
 	activate(ids.correct)
 	click("Correct amount")

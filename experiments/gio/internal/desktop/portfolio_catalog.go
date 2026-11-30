@@ -62,22 +62,23 @@ type portfolioCatalogActions struct {
 }
 
 type portfolioCatalogDraft struct {
-	instrument domain.Instrument
-	returnTo   *widget.Clickable
-	sheet      analysisSheet
-	overlay    ui.Overlay
-	archive    widget.Clickable
-	cancel     widget.Clickable
-	confirm    widget.Clickable
-	save       widget.Clickable
-	fields     [portfolioIdentityFieldCount]ui.TextField
-	config     portfolioInstrumentConfig
-	confirming bool
-	external   bool
-	focusName  bool
-	opening    bool
-	issue      i18n.MessageID
-	pending    <-chan historyResult[i18n.MessageID]
+	instrument      domain.Instrument
+	defaultCurrency domain.CurrencyCode
+	returnTo        *widget.Clickable
+	sheet           analysisSheet
+	overlay         ui.Overlay
+	archive         widget.Clickable
+	cancel          widget.Clickable
+	confirm         widget.Clickable
+	save            widget.Clickable
+	fields          [portfolioIdentityFieldCount]ui.TextField
+	config          portfolioInstrumentConfig
+	confirming      bool
+	external        bool
+	focusName       bool
+	opening         bool
+	issue           i18n.MessageID
+	pending         <-chan historyResult[i18n.MessageID]
 }
 
 func readPortfolioCatalog(ctx context.Context, service portfolioReader) (out portfolioRead, err error) {

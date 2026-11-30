@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image"
+	"strings"
 
 	"gioui.org/layout"
 
@@ -31,9 +32,21 @@ func (p *historyPage) layoutInvestmentAmendment(gtx layout.Context, view ui.View
 	if instrument == "" {
 		instrument = l.Text(i18n.HistoryInstrumentUnavailable)
 	}
+	contextLabel := account + " · " + instrument
+	if ordinary := investment.ordinary; ordinary != nil {
+		var names []string
+		for _, id := range ordinary.IDs {
+			name := record.Accounts[id]
+			if name == "" {
+				name = l.Text(i18n.AccountReferenceUnavailable)
+			}
+			names = append(names, name)
+		}
+		contextLabel = strings.Join(names, " · ")
+	}
 	rows := []layout.Widget{
 		tradeTitle(view, title),
-		view.Message(account+" · "+instrument, view.Colors.Ink),
+		view.Message(contextLabel, view.Colors.Ink),
 		view.Message(l.Text(i18n.HistoryOriginalMovement), view.Colors.SecondaryInk),
 		view.Message(tradeTimestamp(view, record.Activity.EffectiveAt, record.Location), view.Colors.SecondaryInk),
 	}
@@ -120,6 +133,31 @@ func investmentAmendmentFacts(view ui.View, record *history.Detail, activity dom
 	var rows []layout.Widget
 	for _, effect := range effects {
 		caption := effectCaption(view, effect, false, false, false, 0, account, instrument)
+		if effect.HoldingID != nil && effect.Quantity != nil && effect.InstrumentID != nil {
+			id := record.HoldingAccounts[*effect.HoldingID]
+			if id == "" {
+				for _, holding := range sources.Holdings {
+					if holding.Holding.ID == *effect.HoldingID {
+						id = holding.Account.ID
+						break
+					}
+				}
+			}
+			if id != "" {
+				label := i18n.HistoryAdded
+				if effect.Direction == domain.EffectRemoved {
+					label = i18n.HistoryRemoved
+				}
+				caption = fmt.Sprintf(l.Text(label), account(&id)+" · "+instrument(*effect.InstrumentID), effect.Quantity.Canonical())
+			}
+		}
+		if effect.Money != nil && effect.AccountID != nil && (effect.Role == domain.EffectRoleDebt || *effect.AccountID == record.LiabilityAccount) {
+			label := i18n.HistoryDebtIncreased
+			if effect.Direction == domain.EffectRemoved {
+				label = i18n.HistoryDebtReduced
+			}
+			caption = fmt.Sprintf(l.Text(label), account(effect.AccountID), movementMoney(effect))
+		}
 		if caption == "" {
 			continue
 		}
@@ -127,6 +165,13 @@ func investmentAmendmentFacts(view ui.View, record *history.Detail, activity dom
 			caption += " · " + l.Text(i18n.HistoryFee)
 		}
 		rows = append(rows, view.Message(caption, view.Colors.Ink))
+	}
+	if activity.Kind == domain.ActivityValueUpdate {
+		for _, endpoint := range activity.Resulting {
+			if endpoint.Target == domain.EffectTargetAccountValue && endpoint.Amount != "" {
+				rows = append(rows, view.Message(l.Text(i18n.AccountValueTarget)+" · "+historyDisplayMoney(view, endpoint.Amount, endpoint.Currency), view.Colors.Ink))
+			}
+		}
 	}
 	if trade := activity.TradeDetail; trade != nil {
 		price := portfolioDecimal(view, trade.UnitPrice.Canonical()) + " " + trade.Gross.Currency().String()
@@ -170,7 +215,10 @@ func investmentAmendmentResults(view ui.View, preview domain.ChangePreview, fix 
 	}
 	for _, endpoint := range preview.Resulting {
 		switch endpoint.Target {
-		case domain.EffectTargetAccountCash:
+		case domain.EffectTargetAccountCash, domain.EffectTargetAccountValue:
+			if len(preview.Resulting) > 1 && endpoint.Name != "" {
+				rows = append(rows, view.Message(endpoint.Name, view.Colors.SecondaryInk))
+			}
 			rows = append(rows, fact(balanceLabel, endpoint.Amount+" "+endpoint.Currency.String()))
 		case domain.EffectTargetHoldingQuantity:
 			rows = append(rows, fact(quantityLabel, portfolioDecimal(view, endpoint.Quantity)))

@@ -185,6 +185,9 @@ func (p *accountsPage) accountActionCancel() *widget.Clickable {
 	case p.balanceTarget != nil && p.balanceTarget.draft != nil:
 		return &p.balanceTarget.draft.cancel
 	case p.investment != nil && p.investment.draft != nil:
+		if p.investment.draft.inlineCatalog != nil {
+			return &p.investment.draft.inlineCatalog.cancel
+		}
 		return &p.investment.draft.cancel
 	case p.productSetup != nil:
 		return &p.productSetup.cancel

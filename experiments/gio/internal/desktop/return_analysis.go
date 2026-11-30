@@ -320,7 +320,13 @@ func (p *returnAnalysisPage) update(sunday bool) {
 		p.leave()
 		p.refs, p.err = result.value, result.err
 		if p.refs.origin != nil {
-			p.readMonth(returnMonth(p.clock().In(p.refs.origin.location)), sunday)
+			// A refreshed context (for example an MCP directory or quote
+			// mutation) must not move the current calendar to Today.
+			month := p.month
+			if month.IsZero() {
+				month = returnMonth(p.clock().In(p.refs.origin.location))
+			}
+			p.readMonth(month, sunday)
 		}
 	case result := <-p.request:
 		p.leave()

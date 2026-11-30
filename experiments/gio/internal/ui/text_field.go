@@ -56,6 +56,17 @@ func (f *TextField) LayoutCurrency(gtx layout.Context, view View, options FieldO
 
 func (f *TextField) layoutWithAccessories(gtx layout.Context, view View, options FieldOptions, leading, trailing layout.Widget) layout.Dimensions {
 	f.Editor.ReadOnly = options.ReadOnly
+	if accessibility.PageCaptureActive(gtx) && gtx.Enabled() && !options.Disabled && !options.ReadOnly && f.Editor.Mask == 0 {
+		accessibility.RegisterPageValue(gtx, &f.Editor, func(value string) bool {
+			if options.MaxBytes > 0 && len(value) > options.MaxBytes {
+				return false
+			}
+			f.Editor.SetText(value)
+			f.Editor.SetCaret(f.Editor.Len(), f.Editor.Len())
+			gtx.Execute(op.InvalidateCmd{})
+			return true
+		})
+	}
 	title := view.Language.Text(options.Label)
 	accessibleName := options.AccessibleName
 	if accessibleName == "" {

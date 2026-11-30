@@ -1,5 +1,10 @@
 package native
 
+import "errors"
+
+// An unsupported or failed picker is not a user cancellation.
+var ErrDialogUnavailable = errors.New("native desktop dialog unavailable")
+
 // Dialog text identifiers are resolved by the desktop platform at display time.
 const (
 	BackupTitle  = "backup"

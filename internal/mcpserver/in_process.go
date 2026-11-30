@@ -93,6 +93,12 @@ func NewInProcessSession(ctx context.Context, app *application.Service, director
 	return &InProcessSession{ctx: lifetime, cancel: cancel, service: service, registry: service.toolRegistry(mode), householdID: householdID, owner: owner}, nil
 }
 
+// SetReconciliationChanged is host-only workspace invalidation. It does not
+// change the session registry, authentication, or model permissions.
+func (s *InProcessSession) SetReconciliationChanged(fn func()) {
+	s.service.SetReconciliationChanged(fn)
+}
+
 func modelCallable(d agentcapability.Definition) bool {
 	return d.Effect != agentcapability.Write && d.Annotations != nil && d.Annotations.OpenWorldHint != nil && !*d.Annotations.OpenWorldHint
 }

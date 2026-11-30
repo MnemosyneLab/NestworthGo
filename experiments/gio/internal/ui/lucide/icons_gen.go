@@ -313,6 +313,14 @@ var Settings = &Icon{paths: [][]float32{
 	{0, 15, 12, 2, 15, 13.6569, 13.6569, 15, 12, 15, 2, 10.3431, 15, 9, 13.6569, 9, 12, 2, 9, 10.3431, 10.3431, 9, 12, 9, 2, 13.6569, 9, 15, 10.3431, 15, 12, 3},
 }}
 
+// Sparkles is the Lucide "sparkles" icon.
+var Sparkles = &Icon{paths: [][]float32{
+	{0, 11.017, 2.814, 2, 11.1054, 2.3407, 11.5185, 1.9976, 12, 1.9976, 2, 12.4815, 1.9976, 12.8946, 2.3407, 12.983, 2.814, 1, 14.034, 8.372, 2, 14.1868, 9.1807, 14.8193, 9.8132, 15.628, 9.966, 1, 21.186, 11.017, 2, 21.6593, 11.1054, 22.0024, 11.5185, 22.0024, 12, 2, 22.0024, 12.4815, 21.6593, 12.8946, 21.186, 12.983, 1, 15.628, 14.034, 2, 14.8193, 14.1868, 14.1868, 14.8193, 14.034, 15.628, 1, 12.983, 21.186, 2, 12.8946, 21.6593, 12.4815, 22.0024, 12, 22.0024, 2, 11.5185, 22.0024, 11.1054, 21.6593, 11.017, 21.186, 1, 9.966, 15.628, 2, 9.8132, 14.8193, 9.1807, 14.1868, 8.372, 14.034, 1, 2.814, 12.983, 2, 2.3407, 12.8946, 1.9976, 12.4815, 1.9976, 12, 2, 1.9976, 11.5185, 2.3407, 11.1054, 2.814, 11.017, 1, 8.372, 9.966, 2, 9.1807, 9.8132, 9.8132, 9.1807, 9.966, 8.372, 3},
+	{0, 20, 2, 1, 20, 6},
+	{0, 22, 4, 1, 18, 4},
+	{0, 6, 20, 2, 6, 21.1046, 5.1046, 22, 4, 22, 2, 2.8954, 22, 2, 21.1046, 2, 20, 2, 2, 18.8954, 2.8954, 18, 4, 18, 2, 5.1046, 18, 6, 18.8954, 6, 20, 3},
+}}
+
 // Sun is the Lucide "sun" icon.
 var Sun = &Icon{paths: [][]float32{
 	{0, 16, 12, 2, 16, 14.2091, 14.2091, 16, 12, 16, 2, 9.7909, 16, 8, 14.2091, 8, 12, 2, 8, 9.7909, 9.7909, 8, 12, 8, 2, 14.2091, 8, 16, 9.7909, 16, 12, 3},
@@ -372,5 +380,5 @@ var X = &Icon{paths: [][]float32{
 
 // All lists every generated icon, for galleries and tests.
 func All() []*Icon {
-	return []*Icon{Archive, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Banknote, Building2, Calendar, CalendarClock, ChartLine, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, ChevronsUpDown, CircleAlert, CircleCheck, ClipboardCheck, Clock, Coins, Ellipsis, Eye, FileText, GitCompareArrows, HeartPulse, History, House, Info, Landmark, Languages, Lock, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Pencil, PiggyBank, Plus, ReceiptText, RefreshCw, Search, Settings, Sun, TrendingDown, TrendingUp, TriangleAlert, Users, Wallet, Wrench, X}
+	return []*Icon{Archive, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Banknote, Building2, Calendar, CalendarClock, ChartLine, ChartPie, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight, ChevronsUpDown, CircleAlert, CircleCheck, ClipboardCheck, Clock, Coins, Ellipsis, Eye, FileText, GitCompareArrows, HeartPulse, History, House, Info, Landmark, Languages, Lock, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Pencil, PiggyBank, Plus, ReceiptText, RefreshCw, Search, Settings, Sparkles, Sun, TrendingDown, TrendingUp, TriangleAlert, Users, Wallet, Wrench, X}
 }

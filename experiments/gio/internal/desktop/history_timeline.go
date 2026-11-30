@@ -351,9 +351,10 @@ func (p *historyPage) pollPosted() {
 	if p.investment != nil {
 		p.investment.poll(p.investmentRuntime())
 	}
-	if p.cashMovements != nil {
+	if p.cashMovements != nil && p.cashMovements.draft != nil {
+		notice := p.cashMovements.formLabels().posted
 		if activity := p.cashMovements.update(); activity != nil {
-			p.recordPosted(*activity, i18n.NoMessage, &p.record.trigger)
+			p.recordPosted(*activity, notice, &p.record.trigger)
 		}
 	}
 }

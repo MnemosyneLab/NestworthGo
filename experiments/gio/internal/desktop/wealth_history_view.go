@@ -71,6 +71,9 @@ func (p *wealthHistoryPage) layout(gtx layout.Context, view ui.View) layout.Dime
 		return p.layoutWealthAccounts(gtx, view, now)
 	}
 	valid := p.origin.permits(p.draft, now)
+	if valid && (p.seriesRead == nil || p.requested != p.draft) {
+		accessibility.RegisterPageActivate(gtx, &p.load, func() { p.readSeries(p.draft); gtx.Execute(op.InvalidateCmd{}) })
+	}
 	if p.load.Clicked(gtx) && valid && (p.seriesRead == nil || p.requested != p.draft) {
 		p.readSeries(p.draft)
 		gtx.Execute(op.InvalidateCmd{})

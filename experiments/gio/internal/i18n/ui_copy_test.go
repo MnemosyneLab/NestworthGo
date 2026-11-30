@@ -133,6 +133,29 @@ func uncatalogedText(file *ast.File) []*ast.BasicLit {
 	return violations
 }
 
+// Host-only assistant protocol identifiers, never visible copy.
+var assistantProtocolTokens = map[string]string{
+	"assistantRuntimeUnavailable": "secure_runtime_unavailable", "assistantModeReadOnly": "readonly", "assistantModeReadWrite": "readwrite",
+	"assistantPageOverview": "overview", "assistantPageAccount": "account", "assistantPageAccounts": "accounts", "assistantPageUnsupported": "unsupported", "assistantPageModule": "page", "assistantRoleHeading": "heading",
+	"assistantRoleText":           "text",
+	"assistantRoleGroup":          "group",
+	"assistantRoleButton":         "button",
+	"assistantRoleCombo":          "combobox",
+	"assistantRoleTextbox":        "textbox",
+	"assistantRoleList":           "list",
+	"assistantRoleDialog":         "dialog",
+	"assistantRoleCheckbox":       "checkbox",
+	"assistantRoleRadio":          "radio",
+	"assistantDisabledState":      "disabled=true",
+	"assistantSelectedState":      "selected=true",
+	"assistantEffectPresentation": "presentation",
+	"assistantActivate":           "activate",
+	"assistantNotDispatched":      "not_dispatched",
+	"assistantDispatched":         "dispatched",
+	"assistantWAVFormat":          "wav",
+	"assistantRoleOption":         "option", "assistantSelectOption": "select_option", "assistantSetValue": "set_value", "pageInteractionKey": "nestworth.page-interaction",
+}
+
 // These exceptions describe where data identifiers and language-neutral formats
 // are used. The same strings still fail if written as a label or placeholder.
 func nonDisplayLiteral(lit *ast.BasicLit, value string, parents []ast.Node) bool {
@@ -151,6 +174,9 @@ func nonDisplayLiteral(lit *ast.BasicLit, value string, parents []ast.Node) bool
 				return value == "permanent"
 			case "taskReviewIgnoreDateMode":
 				return value == "until_date"
+			}
+			if token, ok := assistantProtocolTokens[n.Names[0].Name]; ok {
+				return value == token
 			}
 			if token, ok := reviewRuleProtocolTokens[n.Names[0].Name]; ok {
 				return value == token

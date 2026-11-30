@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"time"
 
 	"github.com/waltwang/nestworth-go/internal/domain"
@@ -78,12 +79,19 @@ func ReviewAmendment(ctx context.Context, ledger AmendmentLedger, action Amendme
 				return nil, &domain.Error{Code: domain.ErrInvalidChange, Field: "activityId"}
 			}
 			investment, isInvestment := InvestmentAmendment(original)
-			if explicitReplacement != nil && !isInvestment {
+			ordinary, isOrdinary := OrdinaryAmendmentOf(original)
+			if explicitReplacement != nil && !isInvestment && !isOrdinary {
 				return nil, &domain.Error{Code: domain.ErrInvalidChange, Field: "replacement"}
 			}
 			var replacement historyapi.ChangeCommandRequest
 			var position PositionHolding
-			if _, custody := CustodyAmendment(original); custody {
+			if _, custody := CustodyAmendment(original); custody && explicitReplacement == nil {
+				if !isOrdinary {
+					return nil, &domain.Error{Code: domain.ErrInvalidChange, Field: "activityId"}
+				}
+				if _, err := ordinaryAmendmentTarget(ctx, ledger, original, ordinary); err != nil {
+					return nil, err
+				}
 				replacement = custodyReplacement(amounts)
 			} else if isInvestment {
 				position, err = investmentAmendmentTarget(ctx, ledger, id, investment)
@@ -94,19 +102,32 @@ func ReviewAmendment(ctx context.Context, ledger AmendmentLedger, action Amendme
 				if explicitReplacement != nil {
 					replacement = *explicitReplacement
 				}
+			} else if isOrdinary && explicitReplacement != nil {
+				if _, err := ordinaryAmendmentTarget(ctx, ledger, original, ordinary); err != nil {
+					return nil, err
+				}
+				replacement = *explicitReplacement
 			} else {
 				movement, accounts, err := cashAmendmentTarget(ctx, ledger, id, original)
 				if err != nil {
-					return nil, err
+					var issue *domain.Error
+					if !isOrdinary || !errors.As(err, &issue) || issue.Code != domain.ErrInvalidChange {
+						return nil, err
+					}
+					if _, err := ordinaryAmendmentTarget(ctx, ledger, original, ordinary); err != nil {
+						return nil, err
+					}
+					replacement = ordinary.replacement(amounts)
+				} else {
+					replacement, err = movement.replacement(amounts, accounts)
+					if err != nil {
+						return nil, err
+					}
+					if movement.unchanged(replacement) {
+						return nil, &domain.Error{Code: domain.ErrNoChange, Field: "amount"}
+					}
+					replacement.Note = original.Note
 				}
-				replacement, err = movement.replacement(amounts, accounts)
-				if err != nil {
-					return nil, err
-				}
-				if movement.unchanged(replacement) {
-					return nil, &domain.Error{Code: domain.ErrNoChange, Field: "amount"}
-				}
-				replacement.Note = original.Note
 			}
 			replacement.EffectiveAt = original.EffectiveAt.UTC().Format(time.RFC3339Nano)
 			request = &replacement
@@ -128,6 +149,9 @@ func ReviewAmendment(ctx context.Context, ledger AmendmentLedger, action Amendme
 				if investment.unchanged(review.replacement, original.Note) {
 					return nil, &domain.Error{Code: domain.ErrNoChange, Field: "amount"}
 				}
+			}
+			if isOrdinary && ordinary.unchanged(review.replacement) {
+				return nil, &domain.Error{Code: domain.ErrNoChange, Field: "amount"}
 			}
 			return review.replacement, nil
 		})
@@ -151,12 +175,27 @@ func ReviewAmendment(ctx context.Context, ledger AmendmentLedger, action Amendme
 				if investment.restrictedTrade(position) {
 					return &domain.Error{Code: domain.ErrConflict, Field: "holdingId"}
 				}
-			} else if _, custody := CustodyAmendment(original); !custody {
-				_, accounts, err := cashAmendmentTarget(ctx, ledger, id, original)
+			} else if ordinary, ok := OrdinaryAmendmentOf(original); ok && len(ordinary.Holdings) != 0 {
+				active, err := ordinaryAmendmentTarget(ctx, ledger, original, ordinary)
 				if err != nil {
 					return err
 				}
-				if !accounts.active() {
+				if !active {
+					return &domain.Error{Code: domain.ErrConflict, Field: "holdingId"}
+				}
+			} else {
+				_, accounts, err := cashAmendmentTarget(ctx, ledger, id, original)
+				active := err == nil && accounts.active()
+				if err != nil {
+					var issue *domain.Error
+					if ordinary, ok := OrdinaryAmendmentOf(original); ok && errors.As(err, &issue) && issue.Code == domain.ErrInvalidChange {
+						active, err = ordinaryAmendmentTarget(ctx, ledger, original, ordinary)
+					}
+					if err != nil {
+						return err
+					}
+				}
+				if !active {
 					return &domain.Error{Code: domain.ErrConflict, Field: "accountId"}
 				}
 			}

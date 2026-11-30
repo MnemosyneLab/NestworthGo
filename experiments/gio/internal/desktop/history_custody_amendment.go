@@ -110,6 +110,9 @@ func (p *historyPage) layoutCustodyAmendment(gtx layout.Context, view ui.View, f
 			rows = append(rows, view.Message(*preview.Activity.Note, view.Colors.SecondaryInk))
 		}
 	} else if fix {
+		rows = append(rows, view.ButtonOf(&form.replacementType, ui.ButtonSpec{
+			Title: l.Text(i18n.HistoryChangeReplacementType), Variant: ui.ButtonOutline, Size: ui.ButtonSmall,
+		}))
 		rows = append(rows, custodyAmendmentFields(p.reads, form, view, &origin, busy)...)
 	}
 	if form.uncertain {

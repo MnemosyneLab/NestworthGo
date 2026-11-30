@@ -115,14 +115,24 @@ func (m AmendableCash) accounts(ctx context.Context, reader reconciliationActivi
 		if source.AccountType != domain.TypeBankAccount || source.TrackingMode != domain.TrackingBalance {
 			return amendmentAccounts{}, false, nil
 		}
-		linked, err := reader.HasReconciliationActivityLink(ctx, source.ID, id)
-		return amendmentAccounts{source: source}, err == nil && !linked, err
 	}
 	accounts := amendmentAccounts{source: source}
 	if m.Paired() {
 		accounts.destination, ok = eligibleAmendmentAccount(rows, m.Received)
 	}
-	return accounts, ok, nil
+	if !ok {
+		return accounts, false, nil
+	}
+	for _, account := range []domain.Account{accounts.source, accounts.destination} {
+		if account.ID == "" {
+			continue
+		}
+		linked, err := reader.HasReconciliationActivityLink(ctx, account.ID, id)
+		if err != nil || linked {
+			return accounts, false, err
+		}
+	}
+	return accounts, true, nil
 }
 
 func (m AmendableCash) replacement(amounts AmendmentInput, accounts amendmentAccounts) (historyapi.ChangeCommandRequest, error) {

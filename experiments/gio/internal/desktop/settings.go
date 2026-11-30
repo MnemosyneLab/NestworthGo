@@ -27,6 +27,11 @@ type settingsPage struct {
 	fxProvider, quoteTTL, log   ui.Select
 	credential                  settingsCredential
 	data                        settingsDataRebuild
+	backup                      settingsBackup
+	cloud                       settingsCloud
+	ai                          settingsAI
+	mcp                         settingsMCP
+	mobile                      settingsMobile
 	copyLogPath                 widget.Clickable
 	logPathCopied               bool
 	swatches                    [5]widget.Clickable
@@ -46,12 +51,14 @@ type settingsSection int
 const (
 	settingsAppearance settingsSection = iota
 	settingsMarket
+	settingsAgent
+	settingsMobileAccess
 	settingsData
 	settingsDiagnostics
 	settingsAbout
 )
 
-var settingsTabs = [...]i18n.MessageID{i18n.SettingsTab, i18n.SettingsMarketTab, i18n.SettingsDataTab, i18n.SettingsDiagnosticsTab, i18n.SettingsAboutTab}
+var settingsTabs = [...]i18n.MessageID{i18n.SettingsTab, i18n.SettingsMarketTab, i18n.SettingsAgentTab, i18n.SettingsMobileTab, i18n.SettingsDataTab, i18n.SettingsDiagnosticsTab, i18n.SettingsAboutTab}
 
 func newSettingsPage(prefs *preferenceState) *settingsPage {
 	p := &settingsPage{
@@ -115,7 +122,16 @@ func (p *settingsPage) edit(field i18n.MessageID, value string) {
 }
 
 func (p *settingsPage) layout(gtx layout.Context, view ui.View) layout.Dimensions {
+	wasBusy := p.integrationBusy()
 	p.data.update()
+	p.backup.update()
+	p.cloud.update()
+	p.ai.update()
+	p.mcp.update()
+	p.mobile.update()
+	if wasBusy && !p.integrationBusy() {
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	if !p.prefs.ready {
 		if p.prefs.err == nil {
 			return view.Message(view.Language.Text(i18n.SettingsLoading), view.Colors.SecondaryInk)(gtx)
@@ -132,6 +148,7 @@ func (p *settingsPage) layout(gtx layout.Context, view ui.View) layout.Dimension
 		gtx.Execute(key.FocusCmd{Tag: &p.reset})
 	}
 	p.updateTabs(gtx)
+	p.moveIntegrationFocus(gtx, view)
 	return p.content(gtx, view, p.draft())
 }
 
@@ -148,12 +165,52 @@ func (p *settingsPage) content(gtx layout.Context, view ui.View, draft preferenc
 		return p.tabStrip(gtx, view)
 	})
 	y += tab.Size.Y + gtx.Dp(12)
+	if p.integrationBusy() {
+		locked := ui.Place(gtx, view, image.Pt(0, y), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
+			return view.Body(ui.TextCaption, view.Language.Text(i18n.SettingsTabsLocked), view.Colors.SecondaryInk)(gtx)
+		})
+		y += locked.Size.Y + gtx.Dp(8)
+	}
 	dims := ui.Place(gtx, view, image.Pt(0, y), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
 		switch p.active {
 		case settingsMarket:
 			return p.marketCard(gtx, view, draft, viewport)
+		case settingsAgent:
+			return settingsStack(gtx, view,
+				func(gtx layout.Context, view ui.View) layout.Dimensions {
+					if p.mcp.busy() {
+						gtx = gtx.Disabled()
+					}
+					return p.ai.card(gtx, view, p.prefs)
+				},
+				func(gtx layout.Context, view ui.View) layout.Dimensions {
+					if p.ai.busy() {
+						gtx = gtx.Disabled()
+					}
+					return p.mcp.card(gtx, view, p.prefs)
+				})
+		case settingsMobileAccess:
+			return p.mobile.card(gtx, view, p.prefs)
 		case settingsData:
-			return p.data.card(gtx, view, p.prefs)
+			return settingsStack(gtx, view,
+				func(gtx layout.Context, view ui.View) layout.Dimensions {
+					if p.cloud.controlsBusy() || p.data.request != nil {
+						gtx = gtx.Disabled()
+					}
+					return p.backup.card(gtx, view, p.prefs)
+				},
+				func(gtx layout.Context, view ui.View) layout.Dimensions {
+					if p.backup.busy() || p.cloud.controlsBusy() {
+						gtx = gtx.Disabled()
+					}
+					return p.data.card(gtx, view, p.prefs)
+				},
+				func(gtx layout.Context, view ui.View) layout.Dimensions {
+					if p.backup.busy() || p.data.request != nil {
+						gtx = gtx.Disabled()
+					}
+					return p.cloud.card(gtx, view, p.prefs)
+				})
 		case settingsDiagnostics:
 			return p.diagnosticsCard(gtx, view, draft)
 		case settingsAbout:
@@ -162,14 +219,108 @@ func (p *settingsPage) content(gtx layout.Context, view ui.View, draft preferenc
 			return p.generalCard(gtx, view, draft)
 		}
 	})
-	y += dims.Size.Y + gtx.Dp(20)
+	y += dims.Size.Y
+	if p.active == settingsMobileAccess && draft == p.prefs.saved {
+		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, y)}
+	}
+	y += gtx.Dp(20)
 	footer := ui.Place(gtx, view, image.Pt(0, y), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
 		return p.footer(gtx, view, draft)
 	})
 	return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, y+footer.Size.Y)}
 }
 
+// Busy integrations own their own request state. Lock tab changes and
+// preference mutations while a sensitive operation is being submitted.
+func (p *settingsPage) integrationBusy() bool {
+	return p.backup.busy() || p.cloud.busy() || p.ai.busy() || p.mcp.busy() || p.mobile.busy()
+}
+
+func (p *settingsPage) blocking() bool { return p.confirming || p.integrationBusy() }
+
+func (p *settingsPage) leave() {
+	p.credential.clearInput()
+	p.ai.leave()
+	p.mcp.leave()
+	p.mobile.leave()
+	p.cloud.leave()
+}
+
+// Preserve the position of each section's popovers and focus anchors.
+func settingsStack(gtx layout.Context, view ui.View, cards ...func(layout.Context, ui.View) layout.Dimensions) layout.Dimensions {
+	return settingsFlow(gtx, view, 20, cards...)
+}
+
+func settingsFlow(gtx layout.Context, view ui.View, gap unit.Dp, cards ...func(layout.Context, ui.View) layout.Dimensions) layout.Dimensions {
+	width := gtx.Constraints.Max.X
+	y := 0
+	for _, card := range cards {
+		dims := ui.Place(gtx, view, image.Pt(0, y), width, card)
+		if dims.Size.Y > 0 {
+			y += dims.Size.Y + gtx.Dp(gap)
+		}
+	}
+	return layout.Dimensions{Size: image.Pt(width, max(0, y-gtx.Dp(gap)))}
+}
+
+// The selected settings tab is a single keyboard stop. Tab enters its
+// panel instead of stepping through every other tab; Shift+Tab returns to
+// that same tab. Arrow/Home/End are the tab navigation commands.
+func (p *settingsPage) moveIntegrationFocus(gtx layout.Context, view ui.View) {
+	if p.prefs.busy || p.integrationBusy() || !gtx.Enabled() || view.Overlay != nil && view.Overlay.Trigger != nil {
+		return
+	}
+	var first event.Tag
+	switch p.active {
+	case settingsAgent:
+		switch {
+		case p.ai.available() && p.ai.configured() && !p.ai.editing:
+			first = &p.ai.replace
+		case p.ai.available():
+			first = &p.ai.input.Editor
+		case p.ai.runtime != nil && p.ai.status != nil:
+			first = &p.ai.retry
+		default:
+			first = p.mcp.firstFocus()
+		}
+	case settingsMobileAccess:
+		p.mobile.moveFocus(gtx, &p.tabs[settingsMobileAccess])
+	case settingsData:
+		if p.backup.available() && !p.cloud.controlsBusy() && p.data.request == nil {
+			first = &p.backup.createButton
+			if p.backup.statusProblem {
+				first = &p.backup.retryStatus
+			}
+		} else if p.data.run != nil && p.data.request == nil && !p.cloud.controlsBusy() {
+			first = &p.data.rebuild
+		}
+	}
+	if first == nil {
+		return
+	}
+	tab := &p.tabs[p.active]
+	for _, move := range []struct {
+		from, to event.Tag
+		modifier key.Modifiers
+	}{
+		{tab, first, 0}, {first, tab, key.ModShift},
+	} {
+		for {
+			e, ok := gtx.Event(key.Filter{Focus: move.from, Name: key.NameTab, Required: move.modifier})
+			if !ok {
+				break
+			}
+			if e.(key.Event).State == key.Press {
+				gtx.Execute(key.FocusCmd{Tag: move.to})
+			}
+		}
+	}
+}
+
 func (p *settingsPage) updateTabs(gtx layout.Context) {
+	if p.integrationBusy() || p.confirming {
+		return
+	}
 	active := p.active
 	for i := range p.tabs {
 		button := &p.tabs[i]
@@ -192,7 +343,7 @@ func (p *settingsPage) updateTabs(gtx layout.Context) {
 		}
 	}
 	if active != p.active {
-		p.credential.clearInput()
+		p.leave()
 		p.logPathCopied = false
 		p.active = active
 		gtx.Execute(op.InvalidateCmd{})
@@ -201,6 +352,9 @@ func (p *settingsPage) updateTabs(gtx layout.Context) {
 
 func (p *settingsPage) tabStrip(gtx layout.Context, view ui.View) layout.Dimensions {
 	return view.TabTrack(gtx, len(p.tabs), func(gtx layout.Context, i int) layout.Dimensions {
+		if p.integrationBusy() && p.active != settingsSection(i) {
+			gtx = gtx.Disabled()
+		}
 		return view.TabSegment(&p.tabs[i], view.Language.Text(settingsTabs[i]), p.active == settingsSection(i))(gtx)
 	})
 }
@@ -384,18 +538,19 @@ func (p *settingsPage) hasZone(zone string) bool {
 
 func (p *settingsPage) footer(gtx layout.Context, view ui.View, draft preferences.Values) layout.Dimensions {
 	dirty := draft != p.prefs.saved
-	canSave := dirty && !settingsSeparatorConflict(draft) && !p.prefs.busy
+	busy := p.prefs.busy || p.integrationBusy()
+	canSave := dirty && !settingsSeparatorConflict(draft) && !busy
 	if canSave && p.save.Clicked(gtx) {
 		p.notice = i18n.NoMessage
 		p.prefs.save(p.prefs.saved, draft, func() { clear(p.edits); p.notice = i18n.SettingsSaved })
 	}
-	if !p.prefs.busy && p.discard.Clicked(gtx) {
+	if !busy && p.discard.Clicked(gtx) {
 		clear(p.edits)
 		p.prefs.err = nil
 		gtx.Execute(op.InvalidateCmd{})
 		p.notice = i18n.SettingsDiscarded
 	}
-	if !p.prefs.busy && p.reset.Clicked(gtx) {
+	if !busy && p.reset.Clicked(gtx) {
 		p.confirming = true
 		p.prefs.err = nil
 		p.confirmation.Open()
@@ -419,7 +574,7 @@ func (p *settingsPage) footer(gtx layout.Context, view ui.View, draft preference
 			message := view.Body(ui.TextCaption, view.Language.Text(status), ink)
 			actions := func(gtx layout.Context) layout.Dimensions { return p.actions(gtx, view, canSave, dirty) }
 			reset := func(gtx layout.Context) layout.Dimensions {
-				if p.prefs.busy {
+				if busy {
 					gtx = gtx.Disabled()
 				}
 				return view.ButtonOf(&p.reset, ui.ButtonSpec{Variant: ui.ButtonGhost, Title: view.Language.Text(i18n.SettingsReset)})(gtx)
@@ -454,7 +609,7 @@ func (p *settingsPage) actions(gtx layout.Context, view ui.View, canSave, dirty 
 			if !dirty {
 				return layout.Dimensions{}
 			}
-			if p.prefs.busy {
+			if p.prefs.busy || p.integrationBusy() {
 				gtx = gtx.Disabled()
 			}
 			return view.Button(&p.discard, view.Language.Text(i18n.SettingsDiscard))(gtx)

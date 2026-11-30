@@ -11,6 +11,7 @@ import (
 	"gioui.org/widget"
 	"github.com/shopspring/decimal"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/charts"
@@ -273,6 +274,7 @@ func (a *overviewAllocation) pathCell(view ui.View, index int) layout.Widget {
 		}
 		button := portfolioButton(a.buttons, string(row.id))
 		view.Focus.Watch(gtx, button)
+		accessibility.RegisterPageActivate(gtx, button, func() { a.openAccount(row.account.id, row.account.label, button); gtx.Execute(op.InvalidateCmd{}) })
 		if button.Clicked(gtx) {
 			a.openAccount(row.account.id, row.account.label, button)
 			gtx.Execute(op.InvalidateCmd{})

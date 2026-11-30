@@ -934,16 +934,7 @@ func buildMoneyChange(state ChangeState, input any, added bool) (ChangePreview, 
 	if err != nil {
 		return ChangePreview{}, err
 	}
-	classification := classifyMoney(reason, added)
-	if reason == ReasonCardPurchase {
-		classification = ClassificationExternalOutflow
-	}
-	if reason == ReasonCardRefund {
-		classification = ClassificationExternalInflow
-	}
-	if account.Liability && added && (reason == ReasonInterest || reason == ReasonFee) {
-		classification = ClassificationFee
-	}
+	classification := MoneyEffectClassification(reason, added, account.Liability)
 	direction := EffectRemoved
 	if added {
 		direction = EffectAdded
@@ -996,7 +987,20 @@ func activityKind(added bool) ActivityKind {
 	return ActivityCashOut
 }
 
-func classifyMoney(reason ActivityReason, added bool) ActivityClassification {
+// MoneyEffectClassification is the recorded classification of an ordinary
+// money change after its reason and account have been validated. Historical
+// editors can use it to recognize the exact recorded effect shape without
+// reimplementing the classification rules.
+func MoneyEffectClassification(reason ActivityReason, added, liability bool) ActivityClassification {
+	if reason == ReasonCardPurchase {
+		return ClassificationExternalOutflow
+	}
+	if reason == ReasonCardRefund {
+		return ClassificationExternalInflow
+	}
+	if liability && added && (reason == ReasonInterest || reason == ReasonFee) {
+		return ClassificationFee
+	}
 	if reason == ReasonReconciliation {
 		return ClassificationRemeasurement
 	}

@@ -2,6 +2,7 @@ package history
 
 import (
 	"context"
+	"slices"
 
 	"github.com/waltwang/nestworth-go/internal/domain"
 )
@@ -20,6 +21,21 @@ func LoadInvestmentReplacementSources(ctx context.Context, ledger PositionSource
 	if !ok {
 		return out, &domain.Error{Code: domain.ErrInvalidChange, Field: "activityId"}
 	}
+	return loadReplacementSources(ctx, ledger, &investment, nil)
+}
+
+// LoadOrdinaryReplacementSources reuses the historical replacement choices.
+// Only the original's own archived accounts remain selectable; new targets
+// still require the existing shared replay validation.
+func LoadOrdinaryReplacementSources(ctx context.Context, ledger PositionSourceReader, original domain.Activity) (out InvestmentReplacementSources, err error) {
+	ordinary, ok := OrdinaryAmendmentOf(original)
+	if !ok {
+		return out, &domain.Error{Code: domain.ErrInvalidChange, Field: "activityId"}
+	}
+	return loadReplacementSources(ctx, ledger, nil, &ordinary)
+}
+
+func loadReplacementSources(ctx context.Context, ledger PositionSourceReader, investment *AmendableInvestment, ordinary *OrdinaryAmendment) (out InvestmentReplacementSources, err error) {
 	err = ledger.WithRead(ctx, func(ctx context.Context) error {
 		rows, err := ledger.ListAccounts(ctx, domain.AccountFilter{IncludeArchived: true})
 		if err != nil {
@@ -29,14 +45,18 @@ func LoadInvestmentReplacementSources(ctx context.Context, ledger PositionSource
 		var ids []domain.AccountID
 		for _, row := range rows {
 			account := row.Account
-			if account.ArchivedAt == nil {
+			if account.ArchivedAt == nil || ordinary != nil && ordinary.Includes(account.ID) {
 				out.Accounts = append(out.Accounts, account)
 			}
-			if !TradeAccount(account) && account.ID != investment.Account {
+			if !TradeAccount(account) && (investment == nil || account.ID != investment.Account) &&
+				(ordinary == nil || len(ordinary.Holdings) == 0 || account.TrackingMode != domain.TrackingHoldings) {
 				continue
 			}
 			positionAccounts = append(positionAccounts, account)
 			ids = append(ids, account.ID)
+		}
+		if len(ids) == 0 && investment == nil {
+			return nil
 		}
 		holdings, err := ledger.HoldingsByAccounts(ctx, ids)
 		if err != nil {
@@ -50,21 +70,28 @@ func LoadInvestmentReplacementSources(ctx context.Context, ledger PositionSource
 		if err != nil {
 			return err
 		}
-		ordinary := make(map[domain.InstrumentID]domain.Instrument, len(instruments))
+		ordinaryInstruments := make(map[domain.InstrumentID]domain.Instrument, len(instruments))
 		for _, instrument := range instruments {
 			if ownership[instrument.ID.String()] == "" {
-				ordinary[instrument.ID] = instrument
+				ordinaryInstruments[instrument.ID] = instrument
 			}
 		}
-		foundOriginal := false
+		foundOriginal := investment == nil
 		for _, account := range positionAccounts {
 			for _, holding := range holdings[account.ID] {
-				instrument, ok := ordinary[holding.InstrumentID]
+				instrument, ok := ordinaryInstruments[holding.InstrumentID]
 				if !ok || holding.AccountID != account.ID {
 					continue
 				}
 				position := PositionHolding{Holding: holding, Account: account, Instrument: instrument}
-				if account.ID == investment.Account && holding.ID == investment.holding && instrument.ID == investment.Instrument {
+				if ordinary != nil && slices.Contains(ordinary.Holdings, holding.ID) {
+					out.Holdings = append(out.Holdings, position)
+					if !slices.ContainsFunc(out.Accounts, func(candidate domain.Account) bool { return candidate.ID == account.ID }) {
+						out.Accounts = append(out.Accounts, account)
+					}
+					continue
+				}
+				if investment != nil && account.ID == investment.Account && holding.ID == investment.holding && instrument.ID == investment.Instrument {
 					foundOriginal = true
 					out.OriginalTradeRestricted = investment.restrictedTrade(position)
 					if out.OriginalTradeRestricted {

@@ -9,6 +9,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/history"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
@@ -36,6 +37,13 @@ func (p *historyPage) updateRecordTrigger(gtx layout.Context) {
 	if !p.canRecord() || p.record.open || !p.record.trigger.Clicked(gtx) {
 		return
 	}
+	p.openRecord()
+}
+
+func (p *historyPage) openRecord() {
+	if !p.canRecord() || p.record.open {
+		return
+	}
 	p.record.open = true
 	p.record.sheet = newAnalysisSheet()
 	p.record.sheet.width, p.record.sheet.modal = 680, true
@@ -49,6 +57,9 @@ func (p *historyPage) layoutRecordTrigger(gtx layout.Context, view ui.View) layo
 		p.record.restoreFocus = false
 		gtx.Execute(key.FocusCmd{Tag: &p.record.trigger})
 	}
+	if p.canRecord() && !p.record.open {
+		accessibility.RegisterPageFullActivate(gtx, &p.record.trigger, p.openRecord)
+	}
 	return view.PrimaryButton(&p.record.trigger, view.Language.Text(i18n.HistoryRecordChange))(gtx)
 }
 
@@ -59,6 +70,10 @@ func (p *historyPage) closeRecord() {
 		p.cashMovements.discard()
 	}
 	if p.investment != nil {
+		if p.investment.draft != nil {
+			p.investment.draft.quote.stop()
+			p.investment.draft.retireInlineCatalog()
+		}
 		p.investment.draft, p.investment.restore = nil, nil
 	}
 }
@@ -87,8 +102,13 @@ func (p *historyPage) layoutRecord(gtx layout.Context, view ui.View) {
 			dismiss = dismiss || e.(key.Event).State == key.Press
 		}
 		if dismiss && canClose {
-			p.dismissRecord(gtx)
-			return
+			if investments != nil && investments.draft != nil && investments.draft.inlineCatalog != nil {
+				investments.draft.inlineCatalog.cancel.Click()
+				gtx.Execute(op.InvalidateCmd{})
+			} else {
+				p.dismissRecord(gtx)
+				return
+			}
 		}
 	}
 	title := view.Language.Text(i18n.HistoryRecordChange)
@@ -120,7 +140,7 @@ func (p *historyPage) layoutRecordForm(gtx layout.Context, view ui.View) layout.
 	if cash.draft != nil && cash.draft.review != nil {
 		return cash.layoutForm(gtx, view)
 	}
-	if investments != nil && investments.draft != nil && investments.draft.review != nil {
+	if investments != nil && investments.draft != nil && (investments.draft.review != nil || investments.draft.inlineCatalog != nil) {
 		return investments.layoutForm(gtx, view, p.investmentRuntime())
 	}
 	var choicesHeight int
@@ -158,6 +178,15 @@ func (p *historyPage) layoutRecordChoices(gtx layout.Context, view ui.View) layo
 		button := &p.record.actions[kind]
 		return func(gtx layout.Context) layout.Dimensions {
 			selected := cash.draft != nil && cash.draft.movement == kind
+			if kind == history.CashContribution || kind == history.CashWithdrawal {
+				accessibility.RegisterPageFullActivate(gtx, button, func() {
+					if cash.draft == nil || cash.draft.movement != kind {
+						p.replaceRecordDraft(gtx)
+						cash.start(kind)
+						gtx.Execute(op.InvalidateCmd{})
+					}
+				})
+			}
 			if button.Clicked(gtx) && !selected {
 				p.replaceRecordDraft(gtx)
 				cash.start(kind)
@@ -167,7 +196,7 @@ func (p *historyPage) layoutRecordChoices(gtx layout.Context, view ui.View) layo
 		}
 	}
 	groups := []layout.FlexChild{group(i18n.HistoryEntryCash, []layout.Widget{
-		movement(history.CashContribution), movement(history.CashWithdrawal), movement(history.CashTransfer), movement(history.CashConversion),
+		movement(history.CashContribution), movement(history.CashWithdrawal), movement(history.CashTransfer), movement(history.CashConversion), movement(history.CashValueUpdate),
 	})}
 	if p.positionActionsAvailable() {
 		position := func(button *widget.Clickable, label i18n.MessageID, start func(investmentRuntime, positionScope)) layout.Widget {
@@ -181,7 +210,15 @@ func (p *historyPage) layoutRecordChoices(gtx layout.Context, view ui.View) layo
 				return view.TabButton(button, view.Language.Text(label), selected)(gtx)
 			}
 		}
+		ledgerTrade := func(kind domain.ActivityKind) func(investmentRuntime, positionScope) {
+			return func(run investmentRuntime, _ positionScope) {
+				investments.startLedgerInvestment(run, kind)
+			}
+		}
 		groups = append(groups, group(i18n.HistoryEntryInvestments, []layout.Widget{
+			position(&investments.buy, i18n.BuyExistingOpen, ledgerTrade(domain.ActivityBuy)),
+			position(&investments.sell, i18n.SellOpen, ledgerTrade(domain.ActivitySell)),
+			position(&investments.dividend, i18n.DividendOpen, ledgerTrade(domain.ActivityCashDividend)),
 			position(&investments.custodyOpen, i18n.CustodyOpen, investments.startCustody),
 			position(&investments.adjustmentOpen, i18n.QuantityAdjustOpen, investments.startAdjustment),
 		}))
@@ -197,6 +234,10 @@ func (p *historyPage) replaceRecordDraft(gtx layout.Context) {
 		p.cashMovements.discard()
 	}
 	if p.investment != nil {
+		if p.investment.draft != nil {
+			p.investment.draft.quote.stop()
+			p.investment.draft.retireInlineCatalog()
+		}
 		p.investment.draft, p.investment.restore = nil, nil
 	}
 	p.record.overlay.Close()

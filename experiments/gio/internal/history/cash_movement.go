@@ -27,6 +27,14 @@ type CashMovementSources struct {
 	Origin   domain.HistoryOrigin
 	Location *time.Location
 	Accounts []domain.Account
+	// PreferredCashAccount retains the established unique cash-account
+	// default when the global Ledger picker also offers liability or
+	// manual-value endpoints. Expanded choices remain explicitly available.
+	PreferredCashAccount domain.AccountID
+	// CurrentValues is only populated for the value-update draft. It is a
+	// convenience for prefilling a target; guarded preview owns the value at
+	// the selected effective instant.
+	CurrentValues map[domain.AccountID]domain.Money
 }
 
 type CashMovement uint8
@@ -54,10 +62,35 @@ func acceptsHoldingsCash(account domain.Account) bool {
 }
 
 func LoadCashMovementSources(ctx context.Context, ledger cashMovementReader, movement CashMovement) (CashMovementSources, error) {
-	if movement.Debt() {
+	if movement.Debt() || movement == CashValueUpdate {
 		return loadCashMovementSources(ctx, ledger, movement, checkpointMovementAccounts(movement))
 	}
 	return loadCashMovementSources(ctx, ledger, movement, CanUseCashMovement)
+}
+
+// LoadLedgerCashMovementSources admits Wails' ordinary, active value
+// endpoints for global Money added/removed. Account-scoped cash tools and
+// repeat keep their existing cash-only scope; transfers never gain a liability.
+func LoadLedgerCashMovementSources(ctx context.Context, ledger cashMovementReader, movement CashMovement) (CashMovementSources, error) {
+	if movement == CashContribution || movement == CashWithdrawal {
+		return loadCashMovementSources(ctx, ledger, movement, ledgerOrdinaryMoneyAccount)
+	}
+	if movement == CashTransfer {
+		// Wails supports transfers to/from non-liability manual-value
+		// endpoints (e.g. pension contributions/withdrawals).
+		return loadCashMovementSources(ctx, ledger, movement, acceptsLinkedCashTransfer)
+	}
+	return LoadCashMovementSources(ctx, ledger, movement)
+}
+
+func ledgerOrdinaryMoneyAccount(row domain.AccountRecord) bool {
+	if CanUseCashMovement(row) {
+		return true
+	}
+	a := row.Account
+	return row.LatestValue != nil && (liabilityAccount(a) ||
+		a.ArchivedAt == nil && a.BalanceSheetRole == domain.RoleAsset &&
+			(a.TrackingMode == domain.TrackingBalance || a.TrackingMode == domain.TrackingManualValue))
 }
 
 func LoadCheckpointMovementSources(ctx context.Context, ledger cashMovementReader, movement CashMovement) (CashMovementSources, error) {
@@ -93,10 +126,24 @@ func loadCashMovementSources(ctx context.Context, ledger cashMovementReader, mov
 		return CashMovementSources{}, err
 	}
 	sources := CashMovementSources{Origin: origin, Location: location}
+	if movement == CashValueUpdate {
+		sources.CurrentValues = make(map[domain.AccountID]domain.Money)
+	}
+	cashCandidates := 0
 	for _, row := range rows {
 		if accepts(row) && (movement != CashConversion || acceptsHoldingsCash(row.Account)) {
 			sources.Accounts = append(sources.Accounts, row.Account)
+			if CanUseCashMovement(row) {
+				cashCandidates++
+				sources.PreferredCashAccount = row.Account.ID
+			}
+			if movement == CashValueUpdate && row.LatestValue != nil {
+				sources.CurrentValues[row.Account.ID] = row.LatestValue.Amount
+			}
 		}
+	}
+	if cashCandidates != 1 {
+		sources.PreferredCashAccount = ""
 	}
 	return sources, nil
 }
@@ -148,6 +195,7 @@ type CashMovementInput struct {
 	Reason      domain.ActivityReason
 	Note        string
 	Link        *domain.ReconciliationLink
+	LedgerEntry bool // global ordinary Ledger chooser, not a scoped cash tool
 }
 
 type ReviewedCashMovement struct {
@@ -176,10 +224,18 @@ func ReviewCashMovement(ctx context.Context, ledger CashMovementLedger, input Ca
 			return nil, err
 		}
 		accepts := CanUseCashMovement
-		if input.Link != nil || input.Movement.Debt() {
+		switch {
+		case input.Link != nil || input.Movement.Debt():
 			accepts = checkpointMovementAccounts(input.Movement)
-		} else if input.Movement == CashValueUpdate {
-			return nil, &domain.Error{Code: domain.ErrInvalidChange, Field: "kind"}
+		case input.Movement == CashValueUpdate:
+			if !input.LedgerEntry {
+				return nil, &domain.Error{Code: domain.ErrInvalidChange, Field: "kind"}
+			}
+			accepts = checkpointMovementAccounts(input.Movement)
+		case input.LedgerEntry && (input.Movement == CashContribution || input.Movement == CashWithdrawal):
+			accepts = ledgerOrdinaryMoneyAccount
+		case input.LedgerEntry && input.Movement == CashTransfer:
+			accepts = acceptsLinkedCashTransfer
 		}
 		account, err := cashMovementAccountMatching(ctx, ledger, input.Account, "accountId", accepts)
 		if err != nil {
@@ -203,7 +259,26 @@ func ReviewCashMovement(ctx context.Context, ledger CashMovementLedger, input Ca
 				return nil, &domain.Error{Code: domain.ErrValidation, Field: "counterparty"}
 			}
 		}
-		request, err := cashMovementRequest(input, account, destination, false)
+		var request historyapi.ChangeCommandRequest
+		if input.LedgerEntry && account.IsLiability() &&
+			(input.Movement == CashContribution || input.Movement == CashWithdrawal || input.Movement == CashValueUpdate) {
+			kind := historyapi.ChangeMoneyAdded
+			switch input.Movement {
+			case CashWithdrawal:
+				kind = historyapi.ChangeMoneyRemoved
+			case CashValueUpdate:
+				kind = historyapi.ChangeValueUpdate
+			}
+			// Reuse the account liability adapter's exact reason/currency
+			// validation and command construction; debt remains positive
+			// owed input and the shared review supplies signed endpoints.
+			request, err = liabilityRequest(LiabilitySources{Account: account}, LiabilityInput{
+				Kind: kind, Account: account.ID, Reason: input.Reason, Currency: input.Currency,
+				Amount: input.Amount, Note: input.Note, Date: input.Date, Time: input.Time, ExactTime: input.EffectiveAt,
+			})
+		} else {
+			request, err = cashMovementRequest(input, account, destination, false)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -281,7 +356,16 @@ func cashMovementRequest(input CashMovementInput, account, destination domain.Ac
 	case CashValueUpdate:
 		request.Kind, request.AccountID = historyapi.ChangeValueUpdate, account.ID.String()
 		request.NewValue, request.NewValueCurrency = amount.CanonicalAmount(), currency.String()
-		request.Reason = string(input.Reason)
+		reason := input.Reason
+		if reason == "" {
+			reason = domain.ReasonOther
+		}
+		if account.IsLiability() {
+			// Match the existing account target workflow's positive amount
+			// owed and the Wails liability value-correction reason.
+			reason = domain.ReasonReconciliation
+		}
+		request.Reason = string(reason)
 	case CashContribution, CashWithdrawal:
 		request.Kind, request.Reason = historyapi.ChangeMoneyAdded, string(domain.ReasonContribution)
 		if input.Movement == CashWithdrawal {

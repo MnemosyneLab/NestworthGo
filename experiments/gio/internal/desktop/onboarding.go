@@ -42,6 +42,7 @@ type onboardingPage struct {
 	invalidate func()
 	workers    sync.WaitGroup
 	results    chan onboardingResult
+	backup     *settingsBackup
 
 	reading, writing, readFailed, form, opened bool
 	attempted, confirmed                       bool

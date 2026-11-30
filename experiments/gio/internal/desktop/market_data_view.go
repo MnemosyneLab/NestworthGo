@@ -602,7 +602,10 @@ func marketQuoteRow(view ui.View, first, last bool, spec marketRowSpec, actions 
 								return line(ui.TextCaption, spec.evidence, colors.SecondaryInk)(gtx)
 							}))
 						}
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+						// Quote value and evidence share one intrinsic-width line.
+						// Top-align their distinct label/caption line boxes so an
+						// alternate system font cannot visibly stagger the evidence.
+						return layout.Flex{Alignment: layout.Start}.Layout(gtx, children...)
 					}
 					compactCatalog := func(gtx layout.Context) layout.Dimensions {
 						return (ui.Column{Gap: ui.Space4}).Layout(gtx,
