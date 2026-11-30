@@ -1467,6 +1467,8 @@ const (
 	LedgerQuantityAdjustment
 	LedgerPreview
 	LedgerConfirm
+	LedgerCapturedLocalTime
+	LedgerManualLocalTime
 	LedgerDescription
 	LedgerDetails
 	LedgerSummary

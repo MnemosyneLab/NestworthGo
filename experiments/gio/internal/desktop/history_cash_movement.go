@@ -15,28 +15,28 @@ import (
 )
 
 type cashMovementDraft struct {
-	movement                                          history.CashMovement
-	sources                                           *history.CashMovementSources
-	loading                                           <-chan historyResult[history.CashMovementSources]
-	sourceError                                       i18n.MessageID
-	account, destination                              domain.AccountID
-	currency, toCurrency                              domain.CurrencyCode
-	amount, received, fee, note                       ui.TextField
-	reason                                            domain.ActivityReason
-	reasonPicker                                      ui.Select
-	incoming                                          bool
-	send, receive                                     widget.Clickable
-	defaultTime                                       time.Time
-	timeEdited, secondsPicker                         bool
-	focusReview                                       bool
-	day, time                                         string
-	focusAmount, valueFromCurrent, ledgerEntry        bool
-	accountPicker, destinationPicker                  ui.Select
-	currencyPicker, toCurrencyPicker                  ui.Select
-	datePicker                                        ui.DatePicker
-	timePicker                                        ui.TimePicker
-	cancel, retrySources, preview, edit, post, useNow widget.Clickable
-	fx                                                transferQuote
+	movement                                            history.CashMovement
+	sources                                             *history.CashMovementSources
+	loading                                             <-chan historyResult[history.CashMovementSources]
+	sourceError                                         i18n.MessageID
+	account, destination                                domain.AccountID
+	currency, toCurrency                                domain.CurrencyCode
+	amount, received, receivedDisplay, fee, note        ui.TextField
+	reason                                              domain.ActivityReason
+	reasonPicker                                        ui.Select
+	incoming                                            bool
+	send, receive                                       widget.Clickable
+	defaultTime                                         time.Time
+	timeEdited, secondsPicker                           bool
+	focusReview                                         bool
+	day, time                                           string
+	focusAmount, valueFromCurrent, ledgerEntry          bool
+	accountPicker, destinationPicker                    ui.Select
+	currencyPicker, toCurrencyPicker, feeCurrencyPicker ui.Select
+	datePicker                                          ui.DatePicker
+	timePicker                                          ui.TimePicker
+	cancel, retrySources, preview, edit, post, useNow   widget.Clickable
+	fx                                                  transferQuote
 
 	previewing <-chan historyResult[history.ReviewedCashMovement]
 	review     *history.ReviewedCashMovement
@@ -68,7 +68,7 @@ func newHistoryCashMovements(ctx context.Context, service cashMovementService, c
 
 func (p *historyCashMovements) start(movement history.CashMovement) {
 	p.draft = &cashMovementDraft{
-		movement: movement, amount: ui.NewTextField(true), received: ui.NewTextField(true), fee: ui.NewTextField(true),
+		movement: movement, amount: ui.NewTextField(true), received: ui.NewTextField(true), receivedDisplay: ui.NewTextField(true), fee: ui.NewTextField(true),
 		note: ui.NewTextField(true), reason: domain.ReasonOther,
 		focusAmount:      movement == history.CashContribution || movement == history.CashWithdrawal,
 		valueFromCurrent: movement == history.CashValueUpdate && p.linked == nil,

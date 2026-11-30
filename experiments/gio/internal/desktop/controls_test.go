@@ -109,9 +109,9 @@ func (h *previewHarness) revealed(label string, field bool) image.Rectangle {
 	if h.drawn != h.size {
 		h.frame()
 	}
-	top := headerHeight + 8
+	top, bottom := headerHeight+8, h.size.Y
 	hidden := func(bounds image.Rectangle) bool {
-		return bounds.Max.Y > h.size.Y || bounds.Min.Y < top
+		return bounds.Max.Y > bottom || bounds.Min.Y < top
 	}
 	bounds := semanticBounds(h.t, &h.router, label, field)
 	center := h.shell.chrome.height / 2
@@ -120,7 +120,15 @@ func (h *previewHarness) revealed(label string, field bool) image.Rectangle {
 	}
 	inHeader := !field && absTitlebarPixel(bounds.Min.Y+bounds.Dy()/2-center) <= 1 &&
 		bounds.Min.Y >= 0 && bounds.Max.Y <= h.shell.chrome.height
-	if inHeader || !hidden(bounds) || !h.inPage(label, field) {
+	// The record sheet owns its own scroll list. When a control in that
+	// list is below the viewport, scroll inside the drawer rather than
+	// returning an offscreen coordinate or moving the background page.
+	recordSheet := h.shell.historyRecordOpen() && h.shell.historyPage != nil &&
+		bounds.Min.X >= h.size.X-int(h.shell.historyPage.record.sheet.width)
+	if recordSheet {
+		top, bottom = 68, h.size.Y-16
+	}
+	if inHeader || !hidden(bounds) || !recordSheet && !h.inPage(label, field) {
 		return bounds
 	}
 	for range 40 {
@@ -128,7 +136,11 @@ func (h *previewHarness) revealed(label string, field bool) image.Rectangle {
 		if bounds.Min.Y < top {
 			delta = -100
 		}
-		centre := f32.Pt(float32(h.size.X/2), float32(h.size.Y/2))
+		scrollX := h.size.X / 2
+		if recordSheet {
+			scrollX = h.size.X - int(h.shell.historyPage.record.sheet.width)/2
+		}
+		centre := f32.Pt(float32(scrollX), float32(h.size.Y/2))
 		h.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: centre, Scroll: f32.Pt(0, delta)})
 		h.frame()
 		moved := semanticBounds(h.t, &h.router, label, field)

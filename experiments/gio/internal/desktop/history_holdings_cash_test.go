@@ -131,9 +131,15 @@ func TestHoldingsCashTransferAndConversionMatchWails(t *testing.T) {
 	pickCurrency("Received currency", "EUR")
 	previousDay(2)
 	setBankField(h, "Sent amount · USD", &d.amount, "125.625")
+	if d.amount.Text() != "125.625" {
+		t.Fatalf("could not edit sent amount: bounds %v, scroll %+v, focus %v", semanticBounds(t, &h.router, "Sent amount · USD", true), timeline.record.sheet.list.Position, h.router.Source().Focused(&d.amount.Editor))
+	}
 	setBankField(h, "Received amount · EUR", &d.received, "100.5")
 	h.click("Preview transfer", false)
 	finish()
+	if d.review == nil {
+		t.Fatalf("visible transfer preview did not resolve (currency %s → %s, amount %q, received %q, problem %v)", d.currency, d.toCurrency, d.amount.Text(), d.received.Text(), d.problem)
+	}
 	label("Balance before · 0 EUR")
 	label("Resulting balance · 100.5 EUR")
 	transferPreview := wire.FromReviewedChangePreview(d.review.Preview)
