@@ -6,6 +6,7 @@
 #include "native_menu_darwin.h"
 
 extern void nestworthNativeDialogDone(uintptr_t token, int status, char *path);
+extern void nestworthNativeWindowClosed(uint64_t token);
 
 // All AppKit state below lives on the main thread. The Go view/frame owner and
 // background dialog workers enqueue work; none dispatch_sync or await AppKit
@@ -18,6 +19,10 @@ static NSWindow *activeDialogWindow;
 static id dialogEscapeMonitor;
 static id dialogEndObserver;
 static id quitSheetObserver;
+static id ownerCloseObserver;
+static __weak NSWindow *observedCloseWindow;
+static uint64_t ownerCloseGeneration;
+static BOOL ownerCloseObserved;
 static __weak NSWindow *activeDialogParent;
 static NSArray<NSString *> *menuLabels;
 static NSString *aboutName, *aboutVersion, *aboutBuild, *aboutCredits;
@@ -95,14 +100,60 @@ static void removeQuitSheetObserver(void) {
     }
 }
 
+static void removeOwnerCloseObserver(void) {
+    if (ownerCloseObserver) {
+        [NSNotificationCenter.defaultCenter removeObserver:ownerCloseObserver];
+        ownerCloseObserver = nil;
+    }
+}
+
+static void retireCloseOwner(void) {
+    removeOwnerCloseObserver();
+    observedCloseWindow = nil;
+    ownerCloseGeneration++;
+    ownerCloseObserved = NO;
+}
+
+// Gio's Darwin DestroyEvent is tied to GioView deallocation rather than
+// NSWindow closure. The window can actually close and its view detach while
+// AppKit or an accessibility client still retains the native objects. Observe
+// the real owning window, never a picker/About window or a mere view detach.
+static void observeCloseOwner(NSWindow *window) {
+    if (!window || observedCloseWindow == window) return;
+    retireCloseOwner();
+    observedCloseWindow = window;
+    uint64_t token = mainViewToken, generation = ownerCloseGeneration;
+    __weak NSWindow *expectedWindow = window;
+    // Do not hold the owner in the notification filter or closure. Notification
+    // delivery is synchronous on AppKit's main thread; defer the Go signal
+    // until a later main-queue turn, outside the native close callbacks.
+    ownerCloseObserver = [NSNotificationCenter.defaultCenter
+        addObserverForName:NSWindowWillCloseNotification object:nil
+        queue:nil usingBlock:^(NSNotification *note) {
+            NSWindow *owner = expectedWindow;
+            if (!owner || note.object != owner || observedCloseWindow != owner ||
+                token != mainViewToken || generation != ownerCloseGeneration || ownerCloseObserved) return;
+            ownerCloseObserved = YES;
+            removeOwnerCloseObserver();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (token == mainViewToken && generation == ownerCloseGeneration && ownerCloseObserved) {
+                    nestworthNativeWindowClosed(token);
+                }
+            });
+        }];
+}
+
 static void closeOwningWindow(void) {
     NSWindow *window = mainView.window;
     uint64_t ownerToken = mainViewToken;
     NSWindow *originalDialog = activeDialogWindow;
     cancelDialog();
     if (!window) return; // Startup may not have published its view yet.
+    observeCloseOwner(window);
+    if (ownerCloseObserved) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (ownerToken != mainViewToken || window != mainView.window) return;
+        if (ownerCloseObserved) return;
         removeQuitSheetObserver();
         if (!window.attachedSheet) {
             [window performClose:nil];
@@ -119,7 +170,7 @@ static void closeOwningWindow(void) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     NSWindow *owner = expectedWindow;
                     if (ownerToken == mainViewToken && owner && owner == mainView.window && !owner.attachedSheet) {
-                        [owner performClose:nil];
+                        if (!ownerCloseObserved) [owner performClose:nil];
                     }
                 });
             }];
@@ -346,8 +397,12 @@ void nestworthAttachNativeMenu(uint64_t token, uintptr_t viewRef) {
     dispatch_async(dispatch_get_main_queue(), ^{
         prepareQuitGuard();
         if (token < mainViewToken) return;
+        if (token != mainViewToken) retireCloseOwner();
         mainViewToken = token;
         mainView = view;
+        // A nil ViewEvent during teardown is not a new owner: preserve
+        // the latched actual close and its queued terminal signal.
+        if (view) observeCloseOwner(view.window);
         if (quitRequested) closeOwningWindow();
     });
 }
@@ -368,6 +423,7 @@ void nestworthDetachNativeMenu(uint64_t token) {
         if (mainViewToken != token) return;
         cancelDialog();
         removeQuitSheetObserver();
+        retireCloseOwner();
         mainView = nil;
     });
 }

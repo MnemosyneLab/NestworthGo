@@ -168,6 +168,16 @@ wails3 task build
    If a process remains alive after installed replacement, keep the
    lifecycle gate open; collect event/process diagnostics before any
    manual remediation, without using a forced exit as a passing result.
+   Previous `ccfe6de7` Mac evidence established actual ClosingEvent
+   followed by native window detachment but no Gio DestroyEvent. The
+   new owner-scoped WillClose handoff must release the application
+   owner without relying on deallocation while driver events drain.
+   Exercise both ordinary close and restore-triggered quit, including
+   when an AX inspection client is connected. Closing an About or
+   canceled file panel must not terminate the main-window owner. Verify
+   normal process disappearance and lock reacquisition, not merely
+   a closed window; watch for accidental new windows or duplicated
+   cleanup. The native result for the new SHA remains open.
 6. Run the compact/native light-dark variants with keyboard traversal.
    Repeat the affected controls side by side with Wails. Keep actual
    screenshots, status, safe file hashes and WAL-aware readbacks under the

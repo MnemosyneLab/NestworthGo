@@ -3518,10 +3518,18 @@ built the clean `aa2f5ee3` + `eca68d3` combination and passed three Mac
 runs of catalog and filename/output Go checks; the Accounts pointer test
 still failed, with precise clipping diagnostic that prompted a targeted
 test interaction correction. He also verified actual backup output and
-Verified UI, but the installed restore did not exit; the new combined
-candidate corrects unsafe in-frame native close ordering. Those source-
-combination results are not tests of the next PR head, clean native
-restore/quit/restart, or full interactive Mac acceptance.
+Verified UI, but the installed restore did not exit. The subsequent
+`ccfe6de7` + `eca68d3` native build passed the two targeted regressions
+three times, the full Gio Go suite and development packaging. The restore
+still did not exit. Saul's AppKit sample, Go goroutine dump and lifecycle
+trace independently localized the failure: successful restore result,
+acknowledged frame, owner-matched `performClose:` and Gio ClosingEvent,
+followed by window detachment but no DestroyEvent. The new candidate
+observes the owning AppKit window's actual WillClose, retires application
+UI ownership and keeps a single Gio event reader draining during normal
+Go shutdown, even if native view deallocation is delayed. These prior
+native results and portable regressions are not native clean restore,
+quit, restart or full interactive Mac acceptance of the new candidate.
 [Follow-up evidence](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30)
 distinguishes the previous candidate, updated cloud tests, required native
 re-run and still-open paired interactive QA. The bounded assistant

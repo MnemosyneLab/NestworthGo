@@ -463,6 +463,50 @@ restore and first launch, Accounts hit testing, catalog, native filename,
 and pending-worker drain; all passed (9.056 s).
 The final combined whole Gio module suite (`go -C experiments/gio test -mod=readonly -count=1 -p 2 ./...`) passed every package (desktop 120.295 s, History 3.468 s, Pilot 5.280 s, i18n 0.216 s); the full Gio vet passed. The Go source/driver checks do not establish new native AppKit compilation or normal native restore exit.
 
+#### Native ClosingEvent without DestroyEvent
+
+Saul's actual Mac mini 27.2/arm64/SDK 27.2 run of `ccfe6de74680` with
+main `eca68d3` passed native packaging, both targeted regressions three
+times, and the full Mac Gio suite. Backup wrote and verified the
+synthetic file. The confirmed replacement was installed, but the process
+again did not exit. The prior after-frame asynchronous close was
+necessary for safe frame ordering, but did not resolve this liveness
+failure.
+
+The native process sample (2,498 samples) showed the AppKit main thread
+idle in NSApplication.run's event wait, not in performClose or a
+synchronous delegate callback. The Go goroutine dump showed the UI owner
+parked in Gio eventLoop.Event with no restore worker or cleanup wait.
+Saul's additional isolated diagnostic build traced successful
+RestartRequired, the consumed result, close intent and frame completion,
+native token/owner matching, no attached sheet, performClose, and Gio
+ClosingEvent, followed by the view no longer having an owning window.
+There was still no DestroyEvent. This excludes the proposed lost-frame,
+missing-close, token/sheet and Go teardown explanations. Pinned Gio
+v0.10.3 emits its DestroyEvent from GioView.dealloc; which AppKit or AX
+reference delayed deallocation was not established.
+
+The new fix observes NSWindowWillClose for the actual main window (weak
+observer owner, token/attachment-generation check) and delivers an
+exactly-once Go close-completion channel. A ClosingEvent alone is not
+terminal, picker/About closures and view detachment are not terminal, and
+normal Gio DestroyEvent/error is still handled. In both normal and
+blocked hosts a single requested-event reader preserves the live
+frame/flush ordering. On confirmed native closure the UI owner returns
+through its existing shutdown defers; the reader drains driver-only
+events (including empty-frame acknowledgment), stopping at a real
+DestroyEvent or ordinary process exit. There is no timer, forced window
+release, fabricated DestroyEvent, forced process termination or new
+database operation. Non-Darwin retains direct driver Event polling.
+Tests model missing/delayed Destroy, aborted/not-yet-confirmed closure,
+frame ownership, real Destroy errors and late/duplicate owner callbacks.
+The portable close-event/worker regressions passed 20 runs (0.479 s);
+the combined native source-contract, driver, worker, synthetic backup/
+restore/first-launch, and prior Accounts/catalog focused tests passed
+three runs in the Linux Gio environment (6.645 s).
+Native clean exit is still **unverified** until Saul tests the exact next
+candidate combined with current main `6a5aec60`.
+
 For Saul, fetch and check out the **exact new PR head**, record its SHA,
 then use the established Mac development QA environment and repeat these
 focused tests with verbose output (including the full requested/actual
@@ -470,7 +514,7 @@ filter and route diagnostic if any failure occurs):
 
 ```sh
 go -C experiments/gio test -mod=readonly -count=3 -v ./internal/desktop \
-  -run '^(TestAccountPositionsFilterAndScopedInstrumentHistory|TestPortfolioCatalogActionsTrailAt900x600ShellViewport)$'
+  -run '^(TestAccountPositionsFilterAndScopedInstrumentHistory|TestPortfolioCatalogActionsTrailAt900x600ShellViewport|TestRestoreCloseWaitsForAcknowledgedFrame|TestNativeWindowClosure.*|TestWindowEventReaderPreservesFrameOwnerAndRealDestroy|TestNativeWindowCloseSignalCorrelatesOwner|TestNativeWindowCloseObservesOnlyActualOwningWindow)$'
 go -C experiments/gio test -mod=readonly -count=1 ./...
 go -C experiments/gio vet -mod=readonly ./...
 sh experiments/gio/preview-macos.sh --build-only

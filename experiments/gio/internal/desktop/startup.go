@@ -81,8 +81,13 @@ func ShowStartupBlocked(reason i18n.MessageID, foundSchema, supportedSchema int,
 	var closeButton, cloudButton widget.Clickable
 	list := widget.List{List: layout.List{Axis: layout.Vertical}}
 	firstFrame, cloudOpen := true, false
+	events := newWindowEvents(window.Event, menu.Closed())
 	for {
-		switch event := window.Event().(type) {
+		next, open := events.Next()
+		if !open {
+			return nil
+		}
+		switch event := next.(type) {
 		case app.DestroyEvent:
 			return event.Err
 		case app.ViewEvent:

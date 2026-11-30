@@ -18,7 +18,16 @@ import (
 	"gioui.org/app"
 )
 
+const nativeWindowCloseNotification = true
+
 func prepareNativeApplication() { C.nestworthPrepareNativeApplication() }
+
+//export nestworthNativeWindowClosed
+func nestworthNativeWindowClosed(token C.uint64_t) {
+	// The AppKit callback only latches the channel. It never calls back into
+	// Gio, blocks on Event(), or runs any database shutdown on the main queue.
+	reportNativeWindowClosed(uint64(token))
+}
 
 func nativeMenuView(event app.ViewEvent) (uintptr, bool) {
 	view, ok := event.(app.AppKitViewEvent)

@@ -219,8 +219,13 @@ func (s *shell) run(window *app.Window, prefs *preferences.Service, cancel conte
 	ax := accessibility.New(window)
 	defer ax.Close()
 	var ops op.Ops
+	events := newWindowEvents(window.Event, menu.Closed())
 	for {
-		switch event := window.Event().(type) {
+		next, open := events.Next()
+		if !open {
+			return nil
+		}
+		switch event := next.(type) {
 		case app.DestroyEvent:
 			return event.Err
 		case app.ViewEvent:

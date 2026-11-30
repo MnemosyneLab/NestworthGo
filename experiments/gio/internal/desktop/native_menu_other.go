@@ -7,6 +7,8 @@ import (
 	"gioui.org/io/system"
 )
 
+const nativeWindowCloseNotification = false
+
 func prepareNativeApplication()                                      {}
 func nativeMenuView(app.ViewEvent) (uintptr, bool)                   { return 0, false }
 func attachNativeMenu(uint64, uintptr)                               {}

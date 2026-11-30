@@ -226,8 +226,16 @@ Saul verified development packaging on Mac mini 27.2 for that SHA, but
 native Gio automation found two reproducible interaction regressions.
 On the later `aa2f5ee3` + main `eca68d3` combination, catalog and
 filename/output Go checks passed repeatedly; the Accounts pointer test
-still failed at its clipped action target. [Follow-up results and gates](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30)
-do not imply native paired interactive acceptance. Local test substitutes
+still failed at its clipped action target. On `ccfe6de7` + `eca68d3`, both
+focused regressions (three runs), the native Go suite and development
+packaging passed. Actual backup/Verify passed, but restore still did not
+exit: Mac AppKit and Go traces confirmed ClosingEvent and window
+detachment with no DestroyEvent. The new candidate uses an actual,
+owner-scoped AppKit close signal independently of delayed GioView
+deallocation, retaining driver-event draining and ordinary storage
+shutdown. [Follow-up results and gates](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30)
+require a fresh native restore, lock release, reopen and routine Quit
+pass; they do not imply native paired interactive acceptance. Local test substitutes
 and bounded assistant Full UI-control differences remain explicit.
 
 Release distribution, signing/notarization, real-dataset migration and

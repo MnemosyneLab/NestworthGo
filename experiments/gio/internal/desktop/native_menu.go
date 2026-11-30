@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"gioui.org/app"
@@ -13,6 +14,7 @@ import (
 )
 
 var nextNativeMenu atomic.Uint64
+var nativeCloseOwners sync.Map  // token -> *nativeMenu, accessed from native callbacks
 var nativeLanguage atomic.Value // i18n.Language, published by frame thread
 
 func currentNativeLanguage() i18n.Language {
@@ -27,31 +29,52 @@ func currentNativeLanguage() i18n.Language {
 func PrepareNativeApplication() { prepareNativeApplication() }
 
 type nativeMenu struct {
-	token    uint64
-	view     uintptr
-	language i18n.Language
+	token         uint64
+	language      i18n.Language
+	closed        chan struct{}
+	closeObserved atomic.Bool
 }
 
 func newNativeMenu(_ *app.Window) *nativeMenu {
 	menu := &nativeMenu{token: nextNativeMenu.Add(1)}
+	if nativeWindowCloseNotification {
+		menu.closed = make(chan struct{})
+		nativeCloseOwners.Store(menu.token, menu)
+	}
 	menu.Language(i18n.Language(preferences.SystemLanguage()))
 	return menu
 }
 
 func (m *nativeMenu) View(event app.ViewEvent) {
 	view, ok := nativeMenuView(event)
-	if !ok || view == m.view {
+	if ok {
+		// A ViewEvent can reattach the same view to a different native
+		// window. Let the AppKit owner check decide whether to rearm.
+		attachNativeMenu(m.token, view)
+	}
+}
+
+// Closed reports actual native window closure independently of Gio's
+// view-deallocation-based DestroyEvent. It is nil on other platforms. The
+// host still owns event draining and all storage shutdown.
+func (m *nativeMenu) Closed() <-chan struct{} { return m.closed }
+
+func reportNativeWindowClosed(token uint64) {
+	value, ok := nativeCloseOwners.Load(token)
+	if !ok {
 		return
 	}
-	m.view = view
-	attachNativeMenu(m.token, view)
+	m := value.(*nativeMenu)
+	if m.closeObserved.CompareAndSwap(false, true) {
+		close(m.closed)
+	}
 }
 
 func (m *nativeMenu) Close() {
 	// Do not remove the application termination guard here. The owning
 	// goroutine still needs to join its workers and close the database.
+	nativeCloseOwners.Delete(m.token)
 	detachNativeMenu(m.token)
-	m.view = 0
 }
 
 func (m *nativeMenu) Language(language i18n.Language) {
