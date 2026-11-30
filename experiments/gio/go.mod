@@ -131,3 +131,6 @@ require (
 replace github.com/waltwang/nestworth-go => ../..
 
 replace github.com/waltwang/nestworth-go/providers/einoopenai => ../../providers/einoopenai
+
+// Pinned go-text source with file-backed sbix for the macOS system emoji face.
+replace github.com/go-text/typesetting v0.3.5 => ./third_party/go-text-typesetting
