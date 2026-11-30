@@ -231,9 +231,9 @@ hit testing, window dragging, full-screen animations or VoiceOver.
 
 ### Native and launcher QA (isolated synthetic data)
 
-The Gio CI workflow has a separate Darwin build job on the trusted native
-runner. It builds and verifies the actual preview bundle without launching it,
-then runs the synthetic titlebar layout tests; it is not native GUI acceptance.
+Gio CI runs the full Linux unit suite only. Build and verify the macOS preview
+bundle locally with `sh experiments/gio/preview-macos.sh --build-only` and run
+the focused titlebar layout tests above on macOS when native evidence is needed.
 
 From the repository root on a Mac, use the existing Gio app ID and explicit
 disposable paths. The seed export requires a new empty directory and refuses
