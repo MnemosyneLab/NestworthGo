@@ -1,0 +1,570 @@
+--- a/font/bitmaps.go
++++ b/font/bitmaps.go
+@@ -16,3 +16,9 @@
+-type sbix []tables.Strike
+-
+-func newSbix(table tables.Sbix) sbix { return table.Strikes }
++type sbix []sbixStrike
++
++func newSbix(table tables.Sbix) sbix {
++	strikes := make(sbix, len(table.Strikes))
++	for i, strike := range table.Strikes {
++		strikes[i].Strike = strike
++	}
++	return strikes
++}
+@@ -22 +28 @@
+-func (sb sbix) chooseStrike(xPpem, yPpem uint16) *tables.Strike {
++func (sb sbix) chooseStrike(xPpem, yPpem uint16) *sbixStrike {
+@@ -49 +55 @@
+-		v := strikeSizeMetrics(size, horizontal, avgWidth, upem)
++		v := strikeSizeMetrics(&size, horizontal, avgWidth, upem)
+@@ -59 +65 @@
+-func strikeSizeMetrics(b tables.Strike, hori *tables.Hhea, avgWidth, upem uint16) (out BitmapSize) {
++func strikeSizeMetrics(b *sbixStrike, hori *tables.Hhea, avgWidth, upem uint16) (out BitmapSize) {
+--- a/font/font.go
++++ b/font/font.go
+@@ -199,0 +200,19 @@
++	return newFont(ld, nil)
++}
++
++// NewFontWithLazySbix reads the index of an uncompressed sbix table. If
++// usesResource is true, the caller must keep the loader resource open while the
++// returned Font is in use and allow concurrent ReadAt calls. Otherwise it may
++// close the resource as with NewFont. reportReadError is called at most once for
++// a failed bitmap read, including calls through APIs that only return a bool.
++func NewFontWithLazySbix(ld *ot.Loader, reportReadError func(error)) (ft *Font, usesResource bool, err error) {
++	table, ok := ld.UncompressedTable(ot.MustNewTag("sbix"))
++	if !ok {
++		ft, err = NewFont(ld)
++		return ft, false, err
++	}
++	ft, err = newFont(ld, &sbixSource{SectionReader: table, reportReadError: reportReadError})
++	return ft, err == nil, err
++}
++
++func newFont(ld *ot.Loader, source *sbixSource) (*Font, error) {
+@@ -265,3 +284,10 @@
+-	raw, _ = ld.RawTable(ot.MustNewTag("sbix"))
+-	sbix, _, _ := tables.ParseSbix(raw, out.nGlyphs)
+-	out.sbix = newSbix(sbix)
++	if source != nil {
++		out.sbix, err = loadSbixIndex(source, out.nGlyphs)
++		if err != nil {
++			return nil, fmt.Errorf("indexing sbix: %w", err)
++		}
++	} else {
++		raw, _ = ld.RawTable(ot.MustNewTag("sbix"))
++		sbix, _, _ := tables.ParseSbix(raw, out.nGlyphs)
++		out.sbix = newSbix(sbix)
++	}
+--- a/font/glyphs.go
++++ b/font/glyphs.go
+@@ -320 +320 @@
+-func strikeGlyph(b *tables.Strike, glyph gID, recursionLevel int) tables.BitmapGlyphData {
++func strikeGlyph(b *sbixStrike, glyph gID, recursionLevel int) (tables.BitmapGlyphData, error) {
+@@ -323,4 +323,4 @@
+-	if int(glyph) >= len(b.GlyphDatas) {
+-		return tables.BitmapGlyphData{}
+-	}
+-	out := b.GlyphDatas[glyph]
++	out, err := b.glyph(glyph)
++	if err != nil {
++		return out, err
++	}
+@@ -329 +329 @@
+-			return tables.BitmapGlyphData{}
++			return tables.BitmapGlyphData{}, nil
+@@ -334 +334 @@
+-	return out
++	return out, nil
+--- a/font/metrics.go
++++ b/font/metrics.go
+@@ -363,2 +363,2 @@
+-	data := strikeGlyph(strike, glyph, 0)
+-	if data.GraphicType == 0 {
++	data, err := strikeGlyph(strike, glyph, 0)
++	if err != nil || data.GraphicType == 0 {
+--- a/font/opentype/reader.go
++++ b/font/opentype/reader.go
+@@ -172,0 +173,9 @@
++// UncompressedTable returns a bounded view of an uncompressed table.
++func (pr *Loader) UncompressedTable(tag Tag) (*io.SectionReader, bool) {
++	t, ok := pr.tables[tag]
++	if !ok || t.length < t.zLength {
++		return nil, false
++	}
++	return io.NewSectionReader(pr.file, int64(t.offset), int64(t.length)), true
++}
++
+--- a/font/renderer.go
++++ b/font/renderer.go
+@@ -132 +132,4 @@
+-	glyph := strikeGlyph(st, gid, 0)
++	glyph, err := strikeGlyph(st, gid, 0)
++	if err != nil {
++		return GlyphBitmap{}, err
++	}
+@@ -138 +140,0 @@
+-	var err error
+--- /dev/null
++++ b/font/sbix_lazy.go
+@@ -0,0 +1,146 @@
++// SPDX-License-Identifier: Unlicense OR BSD-3-Clause
++
++package font
++
++import (
++	"encoding/binary"
++	"fmt"
++	"io"
++	"sync"
++
++	ot "github.com/go-text/typesetting/font/opentype"
++	"github.com/go-text/typesetting/font/opentype/tables"
++)
++
++// The offset index and encoded glyphs have distinct lifetimes. Reading a glyph
++// gives the caller owned bytes without pinning the rest of the font file.
++type sbixStrike struct {
++	tables.Strike
++	source  *sbixSource
++	base    int64
++	offsets []uint32
++}
++
++type sbixSource struct {
++	*io.SectionReader
++	reportReadError func(error)
++	reportOnce      sync.Once
++}
++
++func (s *sbixSource) readGlyph(dst []byte, offset int64) error {
++	if _, err := s.ReadAt(dst, offset); err != nil {
++		err = fmt.Errorf("reading sbix glyph at offset %d: %w", offset, err)
++		if s.reportReadError != nil {
++			s.reportOnce.Do(func() { s.reportReadError(err) })
++		}
++		return err
++	}
++	return nil
++}
++
++const maxSbixGlyphBytes = 16 << 20
++
++func loadSbixIndex(source *sbixSource, numGlyphs int) (sbix, error) {
++	var header [8]byte
++	if _, err := source.ReadAt(header[:], 0); err != nil {
++		return nil, err
++	}
++	count := int64(binary.BigEndian.Uint32(header[4:]))
++	if count == 0 || count > 256 || 8+count*4 > source.Size() {
++		return nil, fmt.Errorf("invalid sbix strike count %d", count)
++	}
++	// maxp stores a uint16 glyph count. Bound both the per-strike index
++	// and the combined index before allocating anything based on counts.
++	if numGlyphs < 0 || numGlyphs > 65535 || int64(numGlyphs+1)*4*count > 16<<20 {
++		return nil, fmt.Errorf("invalid sbix glyph count %d for %d strikes", numGlyphs, count)
++	}
++	directory := make([]byte, count*4)
++	if _, err := source.ReadAt(directory, 8); err != nil {
++		return nil, err
++	}
++	strikes := make(sbix, count)
++	index := make([]byte, 4+(numGlyphs+1)*4)
++	haveStrike := false
++	for i := range strikes {
++		offset := int64(binary.BigEndian.Uint32(directory[i*4:]))
++		if offset == 0 {
++			continue
++		}
++		end := source.Size()
++		for j := range strikes {
++			next := int64(binary.BigEndian.Uint32(directory[j*4:]))
++			if next > offset && next < end {
++				end = next
++			}
++		}
++		if offset < 8+count*4 || end-offset < int64(len(index)) {
++			return nil, fmt.Errorf("invalid sbix strike offset %d", offset)
++		}
++		if _, err := source.ReadAt(index, offset); err != nil {
++			return nil, err
++		}
++		s := &strikes[i]
++		s.Ppem = binary.BigEndian.Uint16(index)
++		s.Ppi = binary.BigEndian.Uint16(index[2:])
++		s.source, s.base = source, offset
++		s.offsets = make([]uint32, numGlyphs+1)
++		for j := range s.offsets {
++			off := binary.BigEndian.Uint32(index[4+j*4:])
++			if int64(off) < int64(len(index)) || int64(off) > end-offset {
++				return nil, fmt.Errorf("invalid sbix glyph offset %d", off)
++			}
++			if j != 0 {
++				prev := s.offsets[j-1]
++				if off < prev || (off != prev && (off-prev < 8 || off-prev > maxSbixGlyphBytes)) {
++					return nil, fmt.Errorf("invalid sbix glyph interval [%d,%d)", prev, off)
++				}
++			}
++			s.offsets[j] = off
++		}
++		haveStrike = true
++	}
++	if !haveStrike {
++		return nil, fmt.Errorf("empty sbix strike directory")
++	}
++	return strikes, nil
++}
++
++func (s *sbixStrike) glyph(g gID) (tables.BitmapGlyphData, error) {
++	if s.source == nil {
++		if int(g) >= len(s.GlyphDatas) {
++			return tables.BitmapGlyphData{}, nil
++		}
++		return s.GlyphDatas[g], nil
++	}
++	i := int(g)
++	if i+1 >= len(s.offsets) {
++		return tables.BitmapGlyphData{}, nil
++	}
++	start, end := s.offsets[i], s.offsets[i+1]
++	size := end - start
++	if size == 0 {
++		return tables.BitmapGlyphData{}, nil
++	}
++	var header [8]byte
++	if err := s.source.readGlyph(header[:], s.base+int64(start)); err != nil {
++		return tables.BitmapGlyphData{}, err
++	}
++	kind := ot.Tag(binary.BigEndian.Uint32(header[4:]))
++	payloadLength := size - 8
++	if kind == dupe {
++		if payloadLength < 2 {
++			return tables.BitmapGlyphData{}, nil
++		}
++		payloadLength = 2
++	}
++	data := make([]byte, payloadLength)
++	if err := s.source.readGlyph(data, s.base+int64(start)+8); err != nil {
++		return tables.BitmapGlyphData{}, err
++	}
++	return tables.BitmapGlyphData{
++		OriginOffsetX: int16(binary.BigEndian.Uint16(header[:])),
++		OriginOffsetY: int16(binary.BigEndian.Uint16(header[2:])),
++		GraphicType:   kind,
++		Data:          data,
++	}, nil
++}
+--- /dev/null
++++ b/font/sbix_lazy_test.go
+@@ -0,0 +1,149 @@
++package font
++
++import (
++	"bytes"
++	"encoding/binary"
++	"errors"
++	"image"
++	"image/color"
++	"image/png"
++	"io"
++	"os"
++	"sync"
++	"sync/atomic"
++	"testing"
++
++	"github.com/go-text/typesetting/font/opentype/tables"
++)
++
++func syntheticSbix(t *testing.T) []byte {
++	t.Helper()
++	img := image.NewNRGBA(image.Rect(0, 0, 2, 3))
++	img.Set(0, 0, color.NRGBA{R: 255, B: 100, A: 255})
++	var encoded bytes.Buffer
++	if err := png.Encode(&encoded, img); err != nil {
++		t.Fatal(err)
++	}
++	const strike, index = 12, 20
++	size := strike + index + 8 + encoded.Len() + 10
++	b := make([]byte, size)
++	be := binary.BigEndian
++	be.PutUint16(b, 1)
++	be.PutUint32(b[4:], 1)
++	be.PutUint32(b[8:], strike)
++	be.PutUint16(b[strike:], 32)
++	be.PutUint32(b[strike+4:], index)
++	be.PutUint32(b[strike+8:], uint32(index+8+encoded.Len()))
++	be.PutUint32(b[strike+12:], uint32(size-strike))
++	be.PutUint32(b[strike+16:], uint32(size-strike))
++	copy(b[strike+index+4:], "png ")
++	copy(b[strike+index+8:], encoded.Bytes())
++	copy(b[size-6:], "dupe")
++	return b
++}
++
++func openSbix(reader io.ReaderAt, size int, report func(error)) *sbixSource {
++	return &sbixSource{SectionReader: io.NewSectionReader(reader, 0, int64(size)), reportReadError: report}
++}
++
++func TestLazySbixMatchesEager(t *testing.T) {
++	b := syntheticSbix(t)
++	indexed, err := loadSbixIndex(openSbix(bytes.NewReader(b), len(b), nil), 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	eagerTable, _, err := tables.ParseSbix(b, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	eager := newSbix(eagerTable)
++	for _, gid := range []gID{0, 1, 2, 40} {
++		want, wantErr := eager.glyphData(gid, 22, 22)
++		got, gotErr := indexed.glyphData(gid, 22, 22)
++		if (gotErr == nil) != (wantErr == nil) || got.Width != want.Width ||
++			got.Height != want.Height || got.Format != want.Format || !bytes.Equal(got.Data, want.Data) {
++			t.Fatalf("glyph %d mismatched, indexed %v, eager %v", gid, gotErr, wantErr)
++		}
++		if gid == 1 && (gotErr != nil || got.Width != 2 || got.Height != 3) {
++			t.Fatalf("duplicate did not resolve to the bitmap: %v", gotErr)
++		}
++	}
++}
++
++func TestLazySbixRejectsBadIndex(t *testing.T) {
++	for name, change := range map[string]func([]byte) []byte{
++		"truncated header": func(b []byte) []byte { return b[:7] },
++		"out of bounds strike": func(b []byte) []byte {
++			binary.BigEndian.PutUint32(b[8:], 1<<31)
++			return b
++		},
++		"oversize count": func(b []byte) []byte {
++			binary.BigEndian.PutUint32(b[4:], 257)
++			return b
++		},
++		"descending glyph": func(b []byte) []byte {
++			binary.BigEndian.PutUint32(b[24:], 20)
++			return b
++		},
++		"short glyph": func(b []byte) []byte {
++			binary.BigEndian.PutUint32(b[20:], 21)
++			return b
++		},
++		"glyph outside table": func(b []byte) []byte {
++			binary.BigEndian.PutUint32(b[28:], uint32(len(b)))
++			return b
++		},
++	} {
++		t.Run(name, func(t *testing.T) {
++			b := change(syntheticSbix(t))
++			if _, err := loadSbixIndex(openSbix(bytes.NewReader(b), len(b), nil), 3); err == nil {
++				t.Fatal("accepted a bad index")
++			}
++		})
++	}
++}
++
++func TestLazySbixConcurrentReadAndTruncation(t *testing.T) {
++	f, err := os.CreateTemp(t.TempDir(), "sbix")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer f.Close()
++	b := syntheticSbix(t)
++	if _, err := f.Write(b); err != nil {
++		t.Fatal(err)
++	}
++	var reports atomic.Int32
++	source := openSbix(f, len(b), func(err error) {
++		if !errors.Is(err, io.EOF) {
++			t.Errorf("report did not preserve read error: %v", err)
++		}
++		reports.Add(1)
++	})
++	index, err := loadSbixIndex(source, 3)
++	if err != nil {
++		t.Fatal(err)
++	}
++	check := func(truncated bool) {
++		var wg sync.WaitGroup
++		for i := 0; i < 12; i++ {
++			wg.Add(1)
++			go func() {
++				defer wg.Done()
++				_, err := index.glyphData(1, 32, 32)
++				if (!truncated && err != nil) || (truncated && !errors.Is(err, io.EOF)) {
++					t.Errorf("truncated=%t, got %v", truncated, err)
++				}
++			}()
++		}
++		wg.Wait()
++	}
++	check(false)
++	if err := f.Truncate(int64(len(b) - 1)); err != nil {
++		t.Fatal(err)
++	}
++	check(true)
++	if n := reports.Load(); n != 1 {
++		t.Fatalf("reported read error %d times", n)
++	}
++}
+--- a/fontscan/fontmap.go
++++ b/fontscan/fontmap.go
+@@ -605 +605 @@
+-	face, err := fp.loadFromDisk()
++	face, err := fp.loadFromDiskWithLogger(fm.logger)
+--- a/fontscan/footprint.go
++++ b/fontscan/footprint.go
+@@ -6,0 +7 @@
++	"runtime"
+@@ -121 +122,2 @@
+-	location := fp.Location
++	return fp.loadFromDiskWithLogger(nil)
++}
+@@ -123 +125,2 @@
+-	file, err := os.Open(location.File)
++func (fp *Footprint) loadFromDiskWithLogger(logger Logger) (*font.Face, error) {
++	file, err := os.Open(fp.Location.File)
+@@ -127 +130,12 @@
+-	defer file.Close()
++	return loadFaceFile(file, fp.Location, logger)
++}
++
++// loadFaceFile owns file. It closes it unless a lazy face needs the same open
++// file for subsequent ReadAt calls.
++func loadFaceFile(file *os.File, location Location, logger Logger) (*font.Face, error) {
++	keepOpen := false
++	defer func() {
++		if !keepOpen {
++			file.Close()
++		}
++	}()
+@@ -140 +154,14 @@
+-	ft, err := font.NewFont(loaders[location.Index])
++	loader := loaders[location.Index]
++	var ft *font.Font
++	if logger != nil && isSystemEmoji(location.File) {
++		ft, keepOpen, err = font.NewFontWithLazySbix(loader, func(err error) {
++			logger.Printf("reading bitmap from %s: %v", location.File, err)
++		})
++		if err != nil {
++			logger.Printf("could not index sbix in %s, trying the regular font loader: %v", location.File, err)
++		}
++	}
++	if ft == nil {
++		ft, err = font.NewFont(loader)
++	}
++
+@@ -146,0 +174,7 @@
++
++// Only opt the sealed macOS system font into the open-resource path. The
++// SectionReader keeps the original file alive for the cached face. Ordinary
++// fonts and the fallback loader still close the descriptor on return.
++func isSystemEmoji(path string) bool {
++	return runtime.GOOS == "darwin" && path == "/System/Library/Fonts/Apple Color Emoji.ttc"
++}
+--- /dev/null
++++ b/fontscan/sbix_file_darwin_test.go
+@@ -0,0 +1,67 @@
++// SPDX-License-Identifier: Unlicense OR BSD-3-Clause
++
++package fontscan
++
++import (
++	"bytes"
++	"log"
++	"os"
++	"testing"
++
++	"github.com/go-text/typesetting/font"
++	ot "github.com/go-text/typesetting/font/opentype"
++)
++
++func TestSystemEmojiRetainsFileAndMatchesEager(t *testing.T) {
++	const path = "/System/Library/Fonts/Apple Color Emoji.ttc"
++	file, err := os.Open(path)
++	if os.IsNotExist(err) {
++		t.Skip("macOS system emoji font unavailable")
++	}
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer file.Close()
++
++	var warnings bytes.Buffer
++	lazy, err := loadFaceFile(file, Location{File: path}, log.New(&warnings, "", 0))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := file.Stat(); err != nil {
++		t.Fatalf("system emoji face lost its source: %v (%s)", err, warnings.String())
++	}
++	loaders, err := ot.NewLoaders(file)
++	if err != nil {
++		t.Fatal(err)
++	}
++	eagerFont, err := font.NewFont(loaders[0])
++	if err != nil {
++		t.Fatal(err)
++	}
++	eager := font.NewFace(eagerFont)
++	for _, ppem := range []uint16{16, 32, 64} {
++		lazy.SetPpem(ppem, ppem)
++		eager.SetPpem(ppem, ppem)
++		gid, ok := lazy.NominalGlyph('💵')
++		if !ok {
++			t.Fatal("system emoji font has no dollar banknote glyph")
++		}
++		if eagerGID, ok := eager.NominalGlyph('💵'); !ok || eagerGID != gid {
++			t.Fatalf("ppem %d: glyph ID differs", ppem)
++		}
++		a, aOK := lazy.GlyphDataBitmap(gid)
++		b, bOK := eager.GlyphDataBitmap(gid)
++		if !aOK || !bOK || a.Width != b.Width || a.Height != b.Height || a.Format != b.Format || !bytes.Equal(a.Data, b.Data) {
++			t.Fatalf("ppem %d: bitmap differs (%v, %v), %s", ppem, aOK, bOK, warnings.String())
++		}
++		aExtents, aOK := lazy.GlyphExtents(gid)
++		bExtents, bOK := eager.GlyphExtents(gid)
++		if !aOK || !bOK || aExtents != bExtents || lazy.HorizontalAdvance(gid) != eager.HorizontalAdvance(gid) {
++			t.Fatalf("ppem %d: glyph metrics differ", ppem)
++		}
++	}
++	if warnings.Len() != 0 {
++		t.Fatal(warnings.String())
++	}
++}
+--- /dev/null
++++ b/fontscan/sbix_file_test.go
+@@ -0,0 +1,32 @@
++package fontscan
++
++import (
++	"errors"
++	"io"
++	"log"
++	"os"
++	"testing"
++
++	"golang.org/x/image/font/gofont/goregular"
++)
++
++func TestOrdinaryFaceClosesFile(t *testing.T) {
++	file, err := os.CreateTemp(t.TempDir(), "font")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := file.Write(goregular.TTF); err != nil {
++		file.Close()
++		t.Fatal(err)
++	}
++	face, err := loadFaceFile(file, Location{File: file.Name()}, log.New(io.Discard, "", 0))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := file.Stat(); !errors.Is(err, os.ErrClosed) {
++		t.Fatalf("ordinary font descriptor remains open: %v", err)
++	}
++	if gid, ok := face.NominalGlyph('A'); !ok || face.HorizontalAdvance(gid) == 0 {
++		t.Fatal("ordinary face was unusable after closing")
++	}
++}
