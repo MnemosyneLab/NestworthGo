@@ -91,6 +91,31 @@ beforeEach(() => {
 });
 
 describe("InstrumentManagement", () => {
+  it.each(["market-data", "portfolio"])("returns focus to the %s row that opened the editor", async pageId => {
+    listInstruments.mockResolvedValue([{ id: "i1", name: "Synthetic fund", type: "stock", quoteCurrency: "USD", quoteSource: "manual" }]);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <InstrumentManagement pageId={pageId} active enableSearch browseAll={pageId === "portfolio"} />
+      </QueryClientProvider>,
+    );
+
+    const edit = await screen.findByRole("button", { name: "Edit Synthetic fund" });
+    screen.getByRole("textbox", { name: "Search instruments" }).focus();
+    // WebKit can click a button without moving DOM focus to it.
+    fireEvent.click(edit);
+    const editor = await screen.findByRole("dialog", { name: "Edit instrument" });
+    await user.click(within(editor).getByRole("tab", { name: "Set price" }));
+    await user.click(within(editor).getByLabelText("Unit price (USD)"));
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(edit).toHaveFocus());
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog", { name: "Edit instrument" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Set price" })).toHaveAttribute("aria-selected", "false");
+    expect(appendManualQuote).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["market-data", "data"],
     ["portfolio", "holdings"],

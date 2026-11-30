@@ -112,7 +112,7 @@ function InstrumentRow({
   instrument: InstrumentDTO;
   editName: string;
   groupTestId: string;
-  onEdit: () => void;
+  onEdit: (trigger: HTMLButtonElement) => void;
   onView?: () => void;
   productKind?: string;
 }) {
@@ -163,7 +163,7 @@ function InstrumentRow({
         {onView && <Button type="button" variant="ghost" size="sm" aria-label={t("investmentAssets.openInstrument", { name: instrument.name })} onClick={onView}>
           {t("investmentAssets.details")}
         </Button>}
-        <Button type="button" variant="outline" size="sm" aria-label={t("investmentAssets.editInstrument", { name: editName })} onClick={onEdit}>
+        <Button type="button" variant="outline" size="sm" aria-label={t("investmentAssets.editInstrument", { name: editName })} onClick={(event) => onEdit(event.currentTarget)}>
           {t("common.edit")}
         </Button>
       </span>
@@ -226,6 +226,7 @@ export function InstrumentManagement({
   const [open, setOpen] = useState(false);
   const [editOverrides, setEditOverrides] = useState<ReadonlyMap<number, InstrumentDTO | null>>(() => new Map());
   const [editorTabOverrides, setEditorTabOverrides] = useState<ReadonlyMap<number, string>>(() => new Map());
+  const editOrigin = useRef<{ requestId: number; button: HTMLButtonElement } | null>(null);
   const focusOpensEditor = (openManualEditor && focus?.action === "manual_entry") || focus?.action === "instrument_editor";
   const focusedInstrument = focusOpensEditor ? instruments.data?.find(item => item.id === focus.instrumentId) ?? null : null;
   const editTarget = active
@@ -356,7 +357,8 @@ export function InstrumentManagement({
                       to: focus?.rangeEnd,
                       healthFocus: focus,
                     }) : undefined}
-                    onEdit={() => {
+                    onEdit={(button) => {
+                      editOrigin.current = { requestId: focusRequestId, button };
                       setEditorTab("details");
                       setEditTarget(instrument);
                     }}
@@ -377,7 +379,11 @@ export function InstrumentManagement({
           }
         }}
       >
-        <SheetContent size="lg" className="overflow-y-auto overscroll-contain">
+        <SheetContent size="lg" className="overflow-y-auto overscroll-contain" finalFocus={() => {
+          if (!active) return false;
+          const origin = editOrigin.current;
+          return origin?.requestId === focusRequestId && origin.button.isConnected ? origin.button : null;
+        }}>
           <SheetHeader className="shrink-0">
             <SheetTitle>{t("portfolio.editInstrument")}</SheetTitle>
             {focus && <p className="text-sm">{focus.label} {focus.rangeStart ? formatCivilDateRange(focus.rangeStart, focus.rangeEnd || focus.rangeStart) : ""}</p>}
@@ -387,6 +393,7 @@ export function InstrumentManagement({
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border pb-4">
               {onViewHistory && (
                 <Button type="button" variant="outline" size="sm" onClick={() => {
+                    editOrigin.current = null;
                     setEditTarget(null);
                     onViewHistory(editTarget);
                   }}>
@@ -433,6 +440,7 @@ export function InstrumentManagement({
               <p className="text-muted-foreground">{t("availableFunds.managedInstrumentHint")}</p>
               {navigation && (
                 <Button type="button" onClick={() => {
+                  editOrigin.current = null;
                   setEditTarget(null);
                   navigation.open({ page: "available-funds", productId: managedProduct.id });
                 }}>{t("availableFunds.openPage")}</Button>
