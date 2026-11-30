@@ -52,6 +52,7 @@ export function AvailableFundsPage({
   const [policySource, setPolicySource] = useState<LiquiditySourceDTO | null>(null);
   const [manageReservations,setManageReservations] = useState(false);
   const [reservationSource, setReservationSource] = useState<LiquiditySourceDTO | null>(null);
+  const addProductTrigger = useRef<HTMLButtonElement>(null);
   const [chooseAccount, setChooseAccount] = useState(false);
   const [productFormAccountId, setProductFormAccountId] = useState<string | null>(accountId ?? null);
   const [detailProductId, setDetailProductId] = useState<string | null>(productId ?? null);
@@ -158,7 +159,7 @@ export function AvailableFundsPage({
       actions={
         <>
           {eligibleAccounts.length > 0 && (
-            <Button type="button" onClick={() => { if (eligibleAccounts.length === 1) setProductFormAccountId(eligibleAccounts[0].account.id); else setChooseAccount(true); }}>
+            <Button ref={addProductTrigger} type="button" onClick={() => { if (eligibleAccounts.length === 1) setProductFormAccountId(eligibleAccounts[0].account.id); else setChooseAccount(true); }}>
               {t("availableFunds.addProduct")}
             </Button>
           )}
@@ -289,9 +290,13 @@ export function AvailableFundsPage({
 
       <PolicySheet key={policySource?.sourceKey ?? "policy"} source={policySource} open={isActive && Boolean(policySource)} onOpenChange={(open) => { if (!open) setPolicySource(null); }} />
       {manageReservations && <ReservationManager key={reservationSource?.sourceKey ?? "reservation"} source={reservationSource} focusReservationId={focusReservationId} sources={sources} accountNames={Object.fromEntries(accountNames)} open={isActive && manageReservations} onOpenChange={(open) => { setManageReservations(open); if (!open) setReservationSource(null); }} />}
-      <Sheet open={isActive && chooseAccount} onOpenChange={setChooseAccount}><SheetContent><SheetHeader><SheetTitle>{t("availableFunds.chooseAccount")}</SheetTitle></SheetHeader>
-        {eligibleAccounts.map(({ account }) => <Button key={account.id} variant="outline" onClick={() => { setChooseAccount(false); setProductFormAccountId(account.id); }}>{account.name}</Button>)}
-      </SheetContent></Sheet>
+      <Sheet open={isActive && chooseAccount} onOpenChange={setChooseAccount}>
+        {/* Choosing an account lets the product form take focus directly. */}
+        <SheetContent finalFocus={() => isActive && !productFormAccountId ? addProductTrigger.current : false}>
+          <SheetHeader><SheetTitle>{t("availableFunds.chooseAccount")}</SheetTitle></SheetHeader>
+          {eligibleAccounts.map(({ account }) => <Button key={account.id} variant="outline" onClick={() => { setChooseAccount(false); setProductFormAccountId(account.id); }}>{account.name}</Button>)}
+        </SheetContent>
+      </Sheet>
       {productFormAccountId && (
         <ProductFormSheet
           key={productFormAccountId}
@@ -299,6 +304,7 @@ export function AvailableFundsPage({
           accountId={productFormAccountId}
           currency={(accounts.data ?? []).find((record) => record.account.id === productFormAccountId)?.account.defaultCurrency ?? data.baseCurrency}
           open={isActive && Boolean(productFormAccountId)}
+          finalFocus={isActive ? addProductTrigger : false}
           onOpenChange={(open) => { if (!open) setProductFormAccountId(null); }}
         />
       )}

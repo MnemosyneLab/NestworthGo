@@ -18,7 +18,7 @@ import {
   useRecordProductOperation
 } from "@/queries/liquidity";
 import { useSupportedCurrencies } from "@/queries/settings";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ProductPolicyInput, ProductTermsInput } from "../../../bindings/github.com/waltwang/nestworth-go/internal/application/models";
 import type { ProductCommandRequest } from "../../../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/liquidity/models";
@@ -35,6 +35,7 @@ export function ProductFormSheet({
   cashAmount,
   open,
   onOpenChange,
+  finalFocus,
   reconciliationLink,
   onReconciliationPreview,
 }: {
@@ -46,6 +47,7 @@ export function ProductFormSheet({
   accountName?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  finalFocus?: ComponentProps<typeof SheetContent>["finalFocus"];
 }) {
   const { t } = useTranslation();
   const preview = usePreviewProductOperation();
@@ -114,7 +116,7 @@ export function ProductFormSheet({
       if (!next) { linkedPreviewSequence.current += 1; setLinkedPreviewPending(false); setReviewed(null); }
       onOpenChange(next);
     }}>
-      <SheetContent size="lg" onChangeCapture={() => setReviewed(null)}>
+      <SheetContent size="lg" finalFocus={finalFocus} onChangeCapture={() => setReviewed(null)}>
         <SheetHeader>
           <SheetTitle>{t("availableFunds.addProduct")}</SheetTitle>
         </SheetHeader>

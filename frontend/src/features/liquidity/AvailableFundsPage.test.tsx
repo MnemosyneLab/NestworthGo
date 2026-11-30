@@ -5,7 +5,7 @@ import { NavigationContext, type ObjectNavigation } from "@/app/NavigationContex
 import i18n from "@/i18n";
 import { upcomingData } from "@/test/upcomingActions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "@/test/queryClient";
@@ -137,6 +137,32 @@ describe("AvailableFundsPage", () => {
     await userEvent.click(screen.getByRole("button", {name: "Bank B"}));
     expect(await screen.findByText("Account: Bank B")).toBeVisible();
     expect(screen.getByLabelText("Principal")).toBeVisible();
+  });
+
+  it.each([1, 2])("returns to Add product when closing with %i eligible account(s)", async (accountCount) => {
+    overview.mockResolvedValue(fixtureOverview());
+    listAccounts.mockResolvedValue(Array.from({ length: accountCount }, (_, index) => ({ account: {
+      id: `acc-${index + 1}`, name: `Bank ${index + 1}`, defaultCurrency: "USD", trackingMode: "holdings", balanceSheetRole: "asset", accountType: "bank", archivedAt: null,
+    } })));
+    const user = userEvent.setup();
+    renderPage();
+    const opener = await screen.findByRole("button", { name: "Add product" });
+    const date = screen.getByLabelText("Custom date");
+    // A WebKit pointer activation can leave focus on the previous control.
+    date.focus();
+    fireEvent.click(opener);
+    if (accountCount === 2) {
+      await screen.findByRole("dialog", { name: "Choose an account" });
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(opener).toHaveFocus());
+      date.focus();
+      fireEvent.click(opener);
+      await user.click(await screen.findByRole("button", { name: "Bank 2" }));
+    }
+    const form = await screen.findByRole("dialog", { name: "Add product" });
+    await waitFor(() => expect(form.contains(document.activeElement)).toBe(true));
+    await user.click(within(form).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 
   it("renders the empty state without inventing zero totals", async () => {

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createTestQueryClient } from "@/test/queryClient";
+import { AccountProductsSection } from "./AccountProductsSection";
 import { ReservationManager } from "./ReservationManager";
 import { ReservationSheet, PolicySheet, ProductDetailSheet, ProductFormSheet } from "./ProductSheets";
 import type { LiquiditySourceDTO, ProductDTO, ProductOperationPreviewDTO } from "../../../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/liquidity/models";
@@ -12,7 +13,7 @@ vi.mock("@/components/ui/date-picker", () => ({ DatePicker: (props: { id?: strin
 vi.mock("@/components/ui/time-picker", () => ({ TimePicker: (props: { id?: string; value: string; disabled?: boolean; onChange: (value: string) => void }) => <input id={props.id} value={props.value} disabled={props.disabled} type="time" onChange={(event) => props.onChange(event.target.value)} /> }));
 const reconciliationPreview=vi.hoisted(()=>vi.fn());
 vi.mock("../../../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/reconciliation",()=>({Service:{PreviewProductOperation:reconciliationPreview}}));
-const api = vi.hoisted(() => ({ Product: vi.fn(), ListOperations: vi.fn(), PreviewProductOperation: vi.fn(), RecordProductOperation: vi.fn(), UpdateProductTerms: vi.fn(), AppendProductValuation: vi.fn(), SavePolicy: vi.fn(), ResetPolicy: vi.fn(), ListReservations:vi.fn(), SaveReservation:vi.fn(), ReleaseReservation:vi.fn() }));
+const api = vi.hoisted(() => ({ Product: vi.fn(), ListProducts: vi.fn(), ListOperations: vi.fn(), PreviewProductOperation: vi.fn(), RecordProductOperation: vi.fn(), UpdateProductTerms: vi.fn(), AppendProductValuation: vi.fn(), SavePolicy: vi.fn(), ResetPolicy: vi.fn(), ListReservations:vi.fn(), SaveReservation:vi.fn(), ReleaseReservation:vi.fn() }));
 vi.mock("../../../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/liquidity", () => ({ Service: api }));
 vi.mock("../../../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/history", () => ({ Service: { HistoryOrigin: () => Promise.resolve({ timezone: "Asia/Singapore" }) } }));
 vi.mock("../../../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/account", () => ({ Service: { AccountValuations: () => Promise.resolve([{account:{id:"account"}, components:[{nativeAmount:"777",nativeCurrency:"EUR"},{nativeAmount:"5000",nativeCurrency:"USD"}]}]) } }));
@@ -46,6 +47,7 @@ const preview: ProductOperationPreviewDTO = { effectiveAt: "2026-09-20T04:00:00Z
 
 beforeEach(() => {
   Object.values(api).forEach((mock) => mock.mockReset());
+  api.ListProducts.mockResolvedValue([]);
   api.Product.mockResolvedValue({ product: product(), reservations: [], permittedActions: ["settle", "renew", "receive_interest"], disabledReasons: {} });
   api.ListOperations.mockResolvedValue({ operations: [], next: null, latestRecordedOperationId: null, undo: { operation: null, allowed: false, reason: "no_active_operation" } });
   api.PreviewProductOperation.mockResolvedValue(preview);
@@ -55,6 +57,30 @@ beforeEach(() => {
   api.ListReservations.mockResolvedValue([]);
   api.SaveReservation.mockResolvedValue({});
   api.ReleaseReservation.mockResolvedValue({});
+});
+
+it("returns focus to the account Add product button after closing a reviewed draft", async () => {
+  const record = {
+    account: { id: "account", name: "Harbor Brokerage", defaultCurrency: "USD", trackingMode: "holdings", balanceSheetRole: "asset", accountType: "brokerage", archivedAt: null },
+  } as Parameters<typeof AccountProductsSection>[0]["record"];
+  show(<>
+    <button type="button">Open account reconciliation</button>
+    <AccountProductsSection record={record} />
+  </>);
+  const addProduct = await screen.findByRole("button", { name: "Add product" });
+  screen.getByRole("button", { name: "Open account reconciliation" }).focus();
+  // WebKit pointer activation can leave focus on the previous control.
+  fireEvent.click(addProduct);
+  const dialog = within(await screen.findByRole("dialog", { name: "Add product" }));
+  change("Principal", "50.1234");
+  change("Start date", "2026-11-30");
+  change("Maturity date", "2026-12-24");
+  await userEvent.click(dialog.getByRole("button", { name: "Preview" }));
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Confirm" })).toBeEnabled());
+  await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(() => expect(addProduct).toHaveFocus());
+  expect(api.RecordProductOperation).not.toHaveBeenCalled();
 });
 
 describe("product P1 regression flows", () => {
