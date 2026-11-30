@@ -1,0 +1,5 @@
+# Preserve the pinned upstream text in these files.
+app/wayland_text_input.c whitespace=-blank-at-eof
+app/wayland_xdg_decoration.c whitespace=-blank-at-eof
+app/wayland_xdg_shell.c whitespace=-blank-at-eof
+gpu/internal/metal/metal_darwin.go whitespace=-space-before-tab
