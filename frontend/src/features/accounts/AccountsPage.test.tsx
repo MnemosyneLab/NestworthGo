@@ -1982,21 +1982,35 @@ it.each(["en", "zh-CN", "zh-TW"])("records card purchase, refund and principal p
     const card = { ...emptyAccount, account: { ...emptyAccount.account, accountType: "credit_card", balanceSheetRole: "liability" } };
     const bank = { ...emptyAccount, account: { ...emptyAccount.account, id: "bank", name: "Synthetic bank" } };
     listAccounts.mockResolvedValue([card, bank]);
-    previewChange.mockResolvedValue({ resulting: [] });
     recordChange.mockResolvedValue({});
     const { queryClient } = renderPage({ selectedAccountId: "acc-1", onSelectAccount: vi.fn() });
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-    for (const [kind, reason] of [["money_added", "card_purchase"], ["money_removed", "card_refund"], ["debt_payment", "other"]]) {
+    const previewText: string[] = [];
+    for (const [kind, activityKind, reason] of [
+      ["money_added", "cash_in", "card_purchase"],
+      ["money_removed", "cash_out", "card_refund"],
+      ["debt_payment", "debt_payment", "other"],
+    ]) {
+      previewChange.mockResolvedValueOnce({
+        activity: { kind: activityKind, reason, effectiveAt: "2026-09-01T12:00:00Z" },
+        resulting: [],
+      });
       await userEvent.click(await screen.findByRole("button", { name: i18n.t("history.recordTitle") }));
       const form = await screen.findByRole("form", { name: i18n.t("history.formLabel") });
       if (kind !== "money_added") await userEvent.click(await within(form).findByRole("radio", { name: i18n.t(kind === "money_removed" ? "reconciliation.cardRefund" : "history.kind.debt_payment") }));
       if (kind === "debt_payment") await userEvent.selectOptions(within(form).getByLabelText(i18n.t("history.cashAccount")), "bank");
       await userEvent.type(within(form).getByLabelText(i18n.t(kind === "debt_payment" ? "history.principal" : "history.amount")), "20");
       await userEvent.click(within(form).getByRole("button", { name: i18n.t("common.preview") }));
+      previewText.push((await within(form).findByRole("status")).textContent ?? "");
       await userEvent.click(await within(form).findByRole("button", { name: i18n.t("common.confirm") }));
       await waitFor(() => expect(screen.queryByRole("form", { name: i18n.t("history.formLabel") })).not.toBeInTheDocument());
       expect(recordChange).toHaveBeenLastCalledWith(expect.objectContaining(kind === "debt_payment" ? { kind, debtAccountId: "acc-1", cashAccountId: "bank", principal: "20" } : { kind, reason, accountId: "acc-1", amount: "20", currency: "USD" }));
     }
+    expect(previewText).toEqual([
+      expect.stringContaining(i18n.t("history.reason.card_purchase")),
+      expect.stringContaining(i18n.t("history.reason.card_refund")),
+      expect.stringContaining(i18n.t("history.kind.debt_payment")),
+    ]);
     expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: queryKeys.accounts.all }));
     expect(recordChange).toHaveBeenCalledTimes(3);
   } finally { await i18n.changeLanguage("en"); }
