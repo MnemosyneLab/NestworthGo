@@ -161,6 +161,31 @@ const (
 	MarketWorkFailed
 	MarketWorkRateLimited
 	MarketWorkCancelled
+	MarketWorkPending
+	MarketSyncAttentionCount
+	MarketSyncSnapshotTarget
+	MarketSyncLatestTarget
+	MarketSyncUnknownInstrument
+	MarketSyncReasonUnknown
+	MarketSyncNoHistoricalClose
+	MarketSyncCoinGeckoLimit
+	MarketSyncSnapshotInputs
+	MarketSyncSnapshotCheck
+	MarketSyncSnapshotRebuild
+	MarketSyncWorkspaceUnavailable
+	MarketSyncProviderAuthentication
+	MarketSyncProviderUnavailable
+	MarketSyncProviderError
+	MarketSyncLatestPlanning
+	MarketSyncSaveFailed
+	MarketSyncInvalidProviderData
+	MarketSyncUnsupportedSymbol
+	MarketSyncHistoryUnsupported
+	MarketSyncSessionUnverified
+	MarketSyncProviderUnsupported
+	MarketSyncMetalFX
+	MarketSyncFXPlanning
+	MarketSyncInvalidRange
 
 	QuoteHistoryOpen
 	QuoteHistoryTitle
@@ -279,9 +304,7 @@ const (
 	HealthRepairRequestCount
 	HealthRepairTargetCount
 	HealthRepairSnapshotCount
-	HealthRepairBlockedCount
 	HealthRepairNoWork
-	HealthRepairBlocked
 	HealthRepairStarting
 	HealthRepairRunning
 	HealthRepairSucceeded

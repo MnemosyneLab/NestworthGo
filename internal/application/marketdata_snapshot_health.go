@@ -60,6 +60,11 @@ func (s *Service) incompleteSnapshotHealth(ctx context.Context, origin *domain.H
 			issues = append(issues, HealthIssue{ID: "snapshot-incomplete-" + snapshot.LocalDate, Kind: HealthKindSnapshotOutdated, Severity: HealthSeverityBlocking, TargetKey: "snapshot", GroupKey: "snapshot", RangeStart: snapshot.LocalDate, RangeEnd: snapshot.LocalDate, RangeCount: 1, Code: "snapshot_outdated", Reason: "snapshot_inputs_ready", Action: HealthActionRepair, Executable: true})
 			continue
 		}
+		if snapshotHolidayCoverageImproved(snapshot, fresh) {
+			issue := readyIssue(snapshot.LocalDate, HealthKindSnapshotOutdated, "snapshot_outdated")
+			issue.Reason = HealthKindSnapshotOutdated
+			issues = append(issues, issue)
+		}
 		before := len(issues)
 		for index, item := range fresh.Items {
 			if item.Complete {
@@ -117,15 +122,44 @@ func (s *Service) incompleteSnapshotHealth(ctx context.Context, origin *domain.H
 	return issues, nil
 }
 
+// The known exchange closure can resolve part of an old incomplete snapshot
+// without a quote write to dirty it. Rebuild only when a previously provisional
+// holding is now complete using the same quote and FX provenance.
+func snapshotHolidayCoverageImproved(stored, fresh domain.DailyValuationSnapshot) bool {
+	if stored.LocalDate != domain.USEquityThanksgiving2026 || fresh.MissingCount >= stored.MissingCount {
+		return false
+	}
+	provisional := make(map[domain.HoldingID]domain.DailyValuationSnapshotItem)
+	for _, item := range stored.Items {
+		if item.HoldingID != nil && item.InstrumentID != nil && item.QuoteID != nil && coverageOnlySnapshotItem(item) {
+			provisional[*item.HoldingID] = item
+		}
+	}
+	for _, item := range fresh.Items {
+		if !item.Complete || item.HoldingID == nil || item.QuoteID == nil {
+			continue
+		}
+		prior, exists := provisional[*item.HoldingID]
+		if exists && *prior.QuoteID == *item.QuoteID && snapshotItemFXQuoteIDString(prior) == snapshotItemFXQuoteIDString(item) {
+			return true
+		}
+	}
+	return false
+}
+
 func readySnapshotDates(issues []HealthIssue) []string {
 	seen := map[string]bool{}
 	var dates []string
 	for _, issue := range issues {
-		if issue.Reason == "snapshot_inputs_ready" && !seen[issue.RangeStart] {
+		if snapshotRepairReady(issue) && !seen[issue.RangeStart] {
 			seen[issue.RangeStart] = true
 			dates = append(dates, issue.RangeStart)
 		}
 	}
 	sort.Strings(dates)
 	return dates
+}
+
+func snapshotRepairReady(issue HealthIssue) bool {
+	return issue.Reason == "snapshot_inputs_ready" || (issue.Executable && issue.Kind == HealthKindSnapshotOutdated && issue.Reason == HealthKindSnapshotOutdated)
 }

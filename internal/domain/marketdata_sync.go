@@ -103,7 +103,7 @@ func YahooEquityCloseMayBePending(kind InstrumentType, market, date, lastFinaliz
 	if kind != InstrumentStock && kind != InstrumentETF {
 		return false
 	}
-	if _, supported := EquitySessionScheduleForMarket(market); !supported || DefaultInstrumentClosedDate(kind, date) {
+	if _, supported := EquitySessionScheduleForMarket(market); !supported || DefaultInstrumentClosedDate(kind, date) || InstrumentExchangeHoliday(kind, market, date) {
 		return false
 	}
 	recent, err := DateInLastN(date, lastFinalized, RecentNoObservationWindow)

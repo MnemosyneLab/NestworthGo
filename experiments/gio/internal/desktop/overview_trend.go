@@ -54,6 +54,7 @@ type overviewTrend struct {
 	history, gaps, gap, retry widget.Clickable
 	dayGaps                   map[string]*widget.Clickable
 	chart                     charts.LineChart
+	chartPresentation         overviewTrendPresentation
 	table                     chartDataTable
 	selected                  charts.Selection
 }
@@ -220,6 +221,33 @@ func overviewTrendGaps(trend *domain.NetWorthTrend) (coverage, gaps int, first, 
 
 const overviewTrendSeries charts.ID = "overview-net-worth"
 
+// overviewTrendPresentation keeps only the current series. A trend returned by
+// the service is an immutable snapshot; refresh replaces the pointer.
+type overviewTrendPresentation struct {
+	trend  *domain.NetWorthTrend
+	format overviewTrendFormat
+	spec   charts.LineSpec
+}
+
+type overviewTrendFormat struct {
+	language                i18n.Language
+	date, decimal, grouping string
+}
+
+func (p *overviewTrendPresentation) lineSpec(view ui.View, trend *domain.NetWorthTrend) charts.LineSpec {
+	format := overviewTrendFormat{view.Language, view.DateFormat, view.DecimalSeparator, view.GroupingSeparator}
+	if p.trend != trend || p.format != format {
+		p.trend, p.format = trend, format
+		// Do not capture the frame's theme, motion, focus or overlay in the
+		// formatter closures: they only need presentation preferences.
+		p.spec = overviewTrendSpec(ui.View{
+			Language: format.language, DateFormat: format.date,
+			DecimalSeparator: format.decimal, GroupingSeparator: format.grouping,
+		}, trend)
+	}
+	return p.spec
+}
+
 func overviewTrendSpec(view ui.View, trend *domain.NetWorthTrend) charts.LineSpec {
 	l := view.Language
 	from, _ := ui.ParseCivilDay(trend.StartDate)
@@ -231,7 +259,7 @@ func overviewTrendSpec(view ui.View, trend *domain.NetWorthTrend) charts.LineSpe
 		FormatValue: func(value float64) string { return chartAxisNumber(view, value) },
 		Messages:    charts.Messages{Empty: l.Text(i18n.OverviewTrendEmpty), Missing: l.Text(i18n.OverviewNoValue), Selected: l.Text(i18n.ChartSelected)},
 	}
-	series := charts.LineSeries{ID: overviewTrendSeries, Name: l.Text(i18n.NetWorth)}
+	series := charts.LineSeries{ID: overviewTrendSeries, Name: l.Text(i18n.NetWorth), Points: make([]charts.LinePoint, 0, len(trend.Points))}
 	for _, raw := range trend.Points {
 		date, ok := ui.ParseCivilDay(raw.LocalDate)
 		if !ok {
@@ -350,7 +378,7 @@ func (p *overviewPage) overviewTrendRows(gtx layout.Context, view ui.View) []ui.
 				Variant: ui.ButtonLink, Size: ui.ButtonSmall, Title: caption,
 			}))
 		}))
-	rows = append(rows, ui.Rigid(analysisLineBody(view, &t.chart, overviewTrendSpec(view, trend), &t.selected)))
+	rows = append(rows, ui.Rigid(analysisLineBody(view, &t.chart, t.chartPresentation.lineSpec(view, trend), &t.selected)))
 	for _, point := range trend.Points {
 		if charts.ID(point.LocalDate) == t.selected.Item && !point.Current && overviewTrendTotal(point) == nil && p.openHealth != nil {
 			if t.gap.Clicked(gtx) {

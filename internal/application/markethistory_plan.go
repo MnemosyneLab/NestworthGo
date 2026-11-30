@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/waltwang/nestworth-go/internal/domain"
@@ -698,6 +699,9 @@ func instrumentKnownClosedDate(coverage domain.InstrumentHistoryCoverage, date s
 	}
 	if domain.DefaultInstrumentClosedDate(domain.InstrumentType(coverage.InstrumentType), date) {
 		return true
+	}
+	if domain.InstrumentExchangeHoliday(domain.InstrumentType(coverage.InstrumentType), coverage.Market, date) {
+		return !slices.Contains(coverage.CloseMarketDates, date)
 	}
 	if domain.InstrumentUsesCryptoDailyBar(coverage.InstrumentType, coverage.Market) {
 		return false

@@ -12,8 +12,9 @@ import (
 )
 
 type syncFakeProvider struct {
-	key string
-	now time.Time
+	key                 string
+	now                 time.Time
+	latestInstrumentErr error
 
 	mu           sync.Mutex
 	historyCalls int
@@ -28,6 +29,9 @@ func (p *syncFakeProvider) Capabilities() MarketDataCapabilities {
 }
 
 func (p *syncFakeProvider) LatestInstrument(_ context.Context, identity InstrumentMarketIdentity) (LatestInstrumentQuote, error) {
+	if p.latestInstrumentErr != nil {
+		return LatestInstrumentQuote{}, p.latestInstrumentErr
+	}
 	price, _ := domain.ParseUnitPrice("185.25")
 	quoted := p.now
 	if quoted.IsZero() {
@@ -209,7 +213,7 @@ func TestPreviewMarketDataSyncEstimatesRequestsAndPrerequisites(t *testing.T) {
 	t.Parallel()
 	equity := &syncFakeProvider{key: YahooFinanceProviderKey}
 	crypto := &syncFakeProvider{key: CoinGeckoProviderKey}
-	service, _, first, _ := newSyncFixture(t, equity, crypto)
+	service, _, first, second := newSyncFixture(t, equity, crypto)
 	preview, err := service.PreviewMarketDataSync(context.Background(), SyncRequest{Scope: SyncScopeRepairAll})
 	if err != nil {
 		t.Fatal(err)
@@ -227,6 +231,18 @@ func TestPreviewMarketDataSyncEstimatesRequestsAndPrerequisites(t *testing.T) {
 	if single.InstrumentTargets != 1 || single.LatestFXCount != 0 {
 		t.Fatalf("single-instrument preview = %+v", single)
 	}
+	service.SetMarketDataRegistry(NewMarketDataRegistry(equity))
+	blocked, err := service.PreviewMarketDataSync(t.Context(), SyncRequest{Scope: SyncScopeInstrument, InstrumentID: second.ID.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, blocker := range blocked.Unresolved {
+		if blocker.TargetKey == instrumentTargetKey(second.ID) && blocker.Reason == domain.HistoryCapabilityUnavailable &&
+			blocker.Label == second.DisplayLabel() && blocker.Provider == CoinGeckoProviderKey {
+			return
+		}
+	}
+	t.Fatalf("missing named unavailable provider prerequisite: %+v", blocked.Unresolved)
 }
 
 func TestStartMarketDataSyncAttachesEquivalentAndRejectsDifferentScope(t *testing.T) {
@@ -339,7 +355,7 @@ func TestSyncJobRateLimitStopsProviderAndRecordsEligibility(t *testing.T) {
 	frankfurter := &syncFakeProvider{key: FrankfurterProviderKey, fx: func(context.Context, FXMarketIdentity, DateRange) (MappingOutcome[FXDailyObservation], error) {
 		return mappedFXRate("2026-09-08", "1.35"), nil
 	}}
-	service, _, _, _ := newSyncFixture(t, equity, frankfurter)
+	service, _, instrument, _ := newSyncFixture(t, equity, frankfurter)
 	if err := service.SetFXProvider(FrankfurterProviderKey); err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +372,8 @@ func TestSyncJobRateLimitStopsProviderAndRecordsEligibility(t *testing.T) {
 	foundRate := false
 	foundFX := false
 	for _, blocker := range snap.Blockers {
-		if blocker.Code == string(domain.ErrProviderRateLimit) {
+		if blocker.Code == string(domain.ErrProviderRateLimit) && blocker.TargetKey == instrumentTargetKey(instrument.ID) &&
+			blocker.Label == instrument.DisplayLabel() && blocker.Provider == YahooFinanceProviderKey && blocker.StartDate != "" && blocker.EndDate != "" {
 			foundRate = true
 		}
 	}
@@ -510,9 +527,62 @@ func TestYahooSyncRetriesLegacyAbsenceAndReportsPendingDate(t *testing.T) {
 			pending = true
 		}
 	}
-	if job.Outcome != SyncOutcomePartial || !pending {
+	var namedBlocker bool
+	for _, blocker := range job.Blockers {
+		if blocker.TargetKey == instrumentTargetKey(instrument.ID) && blocker.Reason == HistoryPendingCloseReason &&
+			blocker.Label == instrument.DisplayLabel() && blocker.Provider == YahooFinanceProviderKey &&
+			blocker.StartDate == string(missing.Start) && blocker.EndDate == string(missing.End) {
+			namedBlocker = true
+		}
+	}
+	if job.Outcome != SyncOutcomePartial || !pending || !namedBlocker {
 		t.Fatalf("pending date not reported: %+v", job)
 	}
+}
+
+func TestSyncLatestFailureRetainsTargetEvidence(t *testing.T) {
+	t.Parallel()
+	provider := &syncFakeProvider{key: YahooFinanceProviderKey, latestInstrumentErr: &domain.Error{Code: domain.ErrProviderAuthentication}}
+	service, _, instrument, _ := newSyncFixture(t, provider)
+	if _, err := service.StartMarketDataSync(t.Context(), SyncRequest{Scope: SyncScopeInstrument, InstrumentID: instrument.ID.String()}); err != nil {
+		t.Fatal(err)
+	}
+	job := waitSyncTerminal(t, service)
+	for _, blocker := range job.Blockers {
+		if blocker.Reason != "latest_failed" {
+			continue
+		}
+		if blocker.TargetKey != instrumentTargetKey(instrument.ID) || blocker.Label != instrument.DisplayLabel() || blocker.Provider != YahooFinanceProviderKey ||
+			blocker.Code != string(domain.ErrProviderAuthentication) || blocker.StartDate != "" || blocker.EndDate != "" {
+			t.Fatalf("unexpected latest blocker: %+v", blocker)
+		}
+		return
+	}
+	t.Fatalf("missing latest blocker: %+v", job.Blockers)
+}
+
+func TestSyncFXFailureRetainsNormalizedPairAndDates(t *testing.T) {
+	t.Parallel()
+	frankfurter := &syncFakeProvider{key: FrankfurterProviderKey, fx: func(context.Context, FXMarketIdentity, DateRange) (MappingOutcome[FXDailyObservation], error) {
+		return MappingOutcome[FXDailyObservation]{}, &domain.Error{Code: domain.ErrProviderRateLimit}
+	}}
+	service, _, _, _ := newSyncFixture(t, frankfurter)
+	ctx := t.Context()
+	if _, err := service.fixtureSetFXPreference(ctx, "USD", "SGD", "provider"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartMarketDataSync(ctx, SyncRequest{Scope: SyncScopeFX, CurrencyA: "USD", CurrencyB: "SGD"}); err != nil {
+		t.Fatal(err)
+	}
+	job := waitSyncTerminal(t, service)
+	for _, blocker := range job.Blockers {
+		if blocker.TargetKey == "fx:SGD/USD" && blocker.Label == "SGD/USD" && blocker.Provider == FrankfurterProviderKey &&
+			blocker.Reason == "rate_limited" && blocker.Code == string(domain.ErrProviderRateLimit) &&
+			blocker.StartDate != "" && blocker.EndDate != "" {
+			return
+		}
+	}
+	t.Fatalf("missing named FX blocker: %+v", job.Blockers)
 }
 
 func TestTransientHistoryRetriesThenSucceeds(t *testing.T) {
@@ -609,7 +679,8 @@ func TestSyncReportsIncompleteSnapshotsAfterRebuild(t *testing.T) {
 	}
 	found := false
 	for _, blocker := range result.Blockers {
-		if blocker.Reason == "snapshot_incomplete" {
+		if blocker.Reason == "snapshot_incomplete" && blocker.TargetKey == "snapshots" &&
+			blocker.StartDate != "" && blocker.StartDate == blocker.EndDate {
 			found = true
 		}
 	}
