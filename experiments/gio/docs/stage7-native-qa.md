@@ -78,6 +78,14 @@ finding, not a confirmed picker or business-service root cause. The
 follow-up candidate's exact SHA and remaining native checks are tracked in
 [consolidated acceptance](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30).
 
+On a second isolated native run with `aa2f5ee3` combined with
+main `eca68d3`, Saul reported successful backup file creation and Verified
+UI, successful restore review/typed confirmation, replacement and old-copy
+installation (`state=replacement-installed`). However, the QA process
+remained alive and AX requests timed out. Normal quit and the subsequent
+clean restart/readback therefore remain open. File installation alone is
+not proof of process lifecycle success.
+
 ## Native candidate procedure
 
 Use [isolated native development QA](../../../docs/development/local-workflow.md#isolated-native-development-qa)
@@ -152,8 +160,14 @@ wails3 task build
    writes before database close; follow the integration-specific lifecycle
    tests. During a restore-triggered restart, verify the selected restored
    preference classes survive instead of being overwritten by the outgoing
-   window-size flush. Check authoritative rows after reopen, separately
-   accounting for permissible derived state.
+   window-size flush. For each normal, first-launch and blocked recovery
+   entry record the verified restore confirmation, file swap and retained
+   old copy, process exit (not merely disappearance of the review), lock
+   release, and reopening the same synthetic QA profile. Confirm the
+   restored authoritative rows separately from permissible derived state.
+   If a process remains alive after installed replacement, keep the
+   lifecycle gate open; collect event/process diagnostics before any
+   manual remediation, without using a forced exit as a passing result.
 6. Run the compact/native light-dark variants with keyboard traversal.
    Repeat the affected controls side by side with Wails. Keep actual
    screenshots, status, safe file hashes and WAL-aware readbacks under the

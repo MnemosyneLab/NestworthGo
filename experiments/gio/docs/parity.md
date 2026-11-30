@@ -223,8 +223,10 @@ paths. These are opt-in development workflows, not the official Wails
 replacement. The initial PR #313 cloud Gio suite and vet, shared Go tests,
 Wails frontend suite, and isolated packaged Linux launch smoke passed.
 Saul verified development packaging on Mac mini 27.2 for that SHA, but
-native Gio automation found two reproducible interaction regressions;
-[follow-up results and gates](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30)
+native Gio automation found two reproducible interaction regressions.
+On the later `aa2f5ee3` + main `eca68d3` combination, catalog and
+filename/output Go checks passed repeatedly; the Accounts pointer test
+still failed at its clipped action target. [Follow-up results and gates](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30)
 do not imply native paired interactive acceptance. Local test substitutes
 and bounded assistant Full UI-control differences remain explicit.
 

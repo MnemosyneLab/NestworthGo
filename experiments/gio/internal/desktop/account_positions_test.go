@@ -6,8 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/event"
+	"gioui.org/io/input"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"github.com/google/uuid"
 
@@ -165,13 +169,69 @@ func TestAccountPositionsFilterAndScopedInstrumentHistory(t *testing.T) {
 		requestedFocus = focus
 		open(instrument, account, name, focus)
 	}
+	// The loaded account detail has two empty toolbar/status rows separated
+	// by 12dp gaps above its list. The shell reserves its bottom page gutter
+	// outside the list too. Gio reports semantic bounds for clipped rows
+	// (including an extra invisible row for keyboard navigation).
+	viewport := func() image.Rectangle {
+		metric := h.metric()
+		return image.Rect(h.shell.chrome.split+metric.Dp(pageInset.Left),
+			h.shell.chrome.height+metric.Dp(pageInset.Top)+2*metric.Dp(12),
+			h.size.X-metric.Dp(pageInset.Right), h.size.Y-metric.Dp(pageInset.Bottom))
+	}
+	var includesSemanticID func(input.SemanticNode, input.SemanticID) bool
+	includesSemanticID = func(node input.SemanticNode, id input.SemanticID) bool {
+		if node.ID == id {
+			return true
+		}
+		return slices.ContainsFunc(node.Children, func(child input.SemanticNode) bool {
+			return includesSemanticID(child, id)
+		})
+	}
 	clickPositionAction := func(label string) (image.Rectangle, layout.Position) {
 		t.Helper()
-		bounds := h.revealed(label, false)
-		position := accounts.list.Position
-		h.clickAt(bounds.Min.Add(bounds.Max).Div(2))
-		settle()
-		return bounds, position
+		var bounds, previous image.Rectangle
+		// Real wheel events, not a direct list-position mutation or button
+		// invocation. Keep looking if virtualization temporarily drops the
+		// semantic node, and never click a clipped semantic rectangle.
+		for range 40 {
+			visible := viewport()
+			delta := h.metric().Dp(100)
+			if node := findPageLabel(&h.router, label); node != nil && node.Desc.Class == semantic.Button && !node.Desc.Disabled {
+				bounds = node.Desc.Bounds
+				centre := bounds.Min.Add(bounds.Max).Div(2)
+				ownsHit := func(y int) bool {
+					id, ok := h.router.SemanticAt(f32.Pt(float32(centre.X), float32(y)))
+					return ok && includesSemanticID(*node, id)
+				}
+				if bounds.In(visible) && ownsHit(bounds.Min.Y) && ownsHit(bounds.Max.Y-1) && ownsHit(centre.Y) {
+					if bounds == previous {
+						position := accounts.list.Position
+						h.clickAt(centre)
+						settle()
+						return bounds, position
+					}
+					previous = bounds
+					h.frame()
+					continue
+				}
+				if bounds.Min.Y < visible.Min.Y {
+					delta = -delta
+				}
+			} else {
+				toggle := &accounts.positions.actions[currentHolding].toggle
+				if row, tracked := accounts.detail.actionRows[toggle]; tracked && row < accounts.list.Position.First {
+					delta = -delta
+				}
+			}
+			previous = image.Rectangle{}
+			centre := visible.Min.Add(visible.Max).Div(2)
+			h.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse,
+				Position: f32.Pt(float32(centre.X), float32(centre.Y)), Scroll: f32.Pt(0, float32(delta))})
+			h.frame()
+		}
+		t.Fatalf("account action %q never became reachable: bounds=%v viewport=%v list=%+v", label, bounds, viewport(), accounts.list.Position)
+		return image.Rectangle{}, layout.Position{}
 	}
 	bounds, listPosition := clickPositionAction("Actions for " + current.DisplayLabel())
 	if accounts.positions.visit.openActions != currentHolding {
@@ -179,7 +239,37 @@ func TestAccountPositionsFilterAndScopedInstrumentHistory(t *testing.T) {
 			accounts.positions.visit.openActions, currentHolding, current.ID, closed.ID, bounds, listPosition)
 	}
 	toggle := &accounts.positions.actions[currentHolding].toggle
+
+	// Reproduce the clipped link independent of platform font metrics:
+	// the old generic helper used the window edge, not the list edge.
+	// Put the 32dp button's midpoint on the exclusive content bottom
+	// while its semantic bounds still fit the window.
+	originalSize := h.size
+	initial := semanticBounds(t, &h.router, "View instrument history", false)
+	h.size.Y = initial.Max.Y
+	settle()
+	clipped := semanticBounds(t, &h.router, "View instrument history", false)
+	oldCentre := clipped.Min.Add(clipped.Max).Div(2)
+	if clipped.Max.Y > h.size.Y || oldCentre.Y < viewport().Max.Y {
+		t.Fatalf("clipping fixture did not place the old click outside the list: bounds=%v viewport=%v window=%v", clipped, viewport(), h.size)
+	}
+	h.clickAt(oldCentre)
+	settle()
+	closedFilters := historyui.Filters{Account: fixture.account, Instrument: closed.ID}
+	if calls != 0 || !requestedFilters.Equal(historyui.Filters{}) || requestedFocus != nil ||
+		h.shell.activeRoute() != accountsRoute || accounts.positions.visit.openActions != currentHolding ||
+		!ledger.model.Filters().Equal(closedFilters) {
+		t.Fatalf("clipped pointer changed navigation: calls=%d route=%s got=%+v prior=%+v requested=%+v",
+			calls, h.shell.activeRoute(), ledger.model.Filters(), closedFilters, requestedFilters)
+	}
+	beforeScroll, accountViewport := accounts.list.Position, viewport()
 	bounds, listPosition = clickPositionAction("View instrument history")
+	if beforeScroll.First == listPosition.First && beforeScroll.Offset == listPosition.Offset || !bounds.In(accountViewport) {
+		t.Fatalf("clipped link was not revealed by scrolling: before=%+v after=%+v bounds=%v viewport=%v",
+			beforeScroll, listPosition, bounds, accountViewport)
+	}
+	t.Logf("clipped pointer bounds=%v list=%+v; wheel revealed bounds=%v list=%+v (viewport %v)",
+		clipped, beforeScroll, bounds, listPosition, accountViewport)
 	if calls != 1 || !requestedFilters.Equal(expectedFilters) || requestedFocus != toggle {
 		t.Fatalf("holding history action mismatch: calls=%d requested=%+v expected=%+v correctFocus=%v route=%s filters=%+v closed=%s bounds=%v list=%+v",
 			calls, requestedFilters, expectedFilters, requestedFocus == toggle, h.shell.activeRoute(), ledger.model.Filters(), closed.ID, bounds, listPosition)
@@ -188,6 +278,8 @@ func TestAccountPositionsFilterAndScopedInstrumentHistory(t *testing.T) {
 		t.Fatalf("account holding action lost scope: route=%s got=%+v want=%+v requested=%+v trail=%+v closed=%s",
 			h.shell.activeRoute(), filters, expectedFilters, requestedFilters, h.shell.trail.current().target, closed.ID)
 	}
+	h.size = originalSize
+	settle()
 	click("Back")
 	position = slices.IndexFunc(accounts.current.holdingGroups[0].Instruments, func(row domain.InstrumentHoldingsView) bool { return row.InstrumentID == current.ID })
 	if position < 0 {

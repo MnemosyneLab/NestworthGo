@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"gioui.org/app"
-	"gioui.org/io/system"
 	"gioui.org/op"
 	"gioui.org/unit"
 
@@ -103,7 +102,7 @@ func Run(ctx context.Context, service *application.Service, prefs *preferences.S
 	detachExternal := attachExternalIntegrations(shell, integrations, window.Invalidate)
 	defer detachExternal()
 	backup := &shell.settingsPage.backup
-	*backup = newSettingsBackup(service, integrations.Recovery, integrations.Store, window.Invalidate, func() { window.Perform(system.ActionClose) }, nil)
+	*backup = newSettingsBackup(service, integrations.Recovery, integrations.Store, window.Invalidate, nil, nil)
 	// Capture the current refresh's cancellation and completion channel on
 	// the frame thread, then call the shared refresh gate on the I/O worker
 	// only after a destination file is selected or restore is confirmed.
@@ -216,6 +215,7 @@ func (s *shell) run(window *app.Window, prefs *preferences.Service, cancel conte
 	defer chrome.Close()
 	menu := newNativeMenu(window)
 	defer menu.Close()
+	s.settingsPage.backup.quit = func() { menu.RequestClose(window) }
 	ax := accessibility.New(window)
 	defer ax.Close()
 	var ops op.Ops
@@ -254,9 +254,7 @@ func (s *shell) run(window *app.Window, prefs *preferences.Service, cancel conte
 			menu.Language(s.preferences.language)
 			// Queue the native hit regions before releasing this frame to AppKit.
 			chrome.Publish(s.onboarding == nil, s.preferences.dark, event.Size, event.Metric, s.titlebarDrags())
-			event.Frame(gtx.Ops)
-			ax.Publish(gtx)
-			chrome.AfterFrame()
+			s.settingsPage.backup.completeFrame(func() { event.Frame(gtx.Ops) }, func() { ax.Publish(gtx) }, chrome.AfterFrame)
 		}
 	}
 }

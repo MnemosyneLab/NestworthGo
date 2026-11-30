@@ -8,7 +8,6 @@ import (
 	"gioui.org/app"
 	"gioui.org/font"
 	"gioui.org/io/key"
-	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/paint"
@@ -51,7 +50,7 @@ func ShowStartupBlocked(reason i18n.MessageID, foundSchema, supportedSchema int,
 		DateFormat: state.saved.DateFormat, TimeFormat: state.saved.TimeFormat,
 		DecimalSeparator: state.saved.DecimalSeparator, GroupingSeparator: state.saved.GroupingSeparator,
 		WeekStart: state.saved.WeekStart, TimeLocation: state.displayLocation()}
-	storage := newSettingsBackup(nil, integrations.Recovery, integrations.Store, window.Invalidate, func() { window.Perform(system.ActionClose) }, nil)
+	storage := newSettingsBackup(nil, integrations.Recovery, integrations.Store, window.Invalidate, nil, nil)
 	cloud := settingsCloud{service: integrations.Cloud}
 	cloud.openRestore = func(preview recoveryapi.RestorePreviewDTO) {
 		storage.showPreview(preview, restoreCloudBlocked)
@@ -75,6 +74,7 @@ func ShowStartupBlocked(reason i18n.MessageID, foundSchema, supportedSchema int,
 	}()
 	menu := newNativeMenu(window)
 	defer menu.Close()
+	storage.quit = func() { menu.RequestClose(window) }
 	ax := accessibility.New(window)
 	defer ax.Close()
 	var ops op.Ops
@@ -96,8 +96,7 @@ func ShowStartupBlocked(reason i18n.MessageID, foundSchema, supportedSchema int,
 			paint.Fill(gtx.Ops, colors.PageBackground)
 			if storage.committing() {
 				storage.layoutReview(gtx, view)
-				event.Frame(gtx.Ops)
-				ax.Publish(gtx)
+				storage.completeFrame(func() { event.Frame(gtx.Ops) }, func() { ax.Publish(gtx) }, nil)
 				continue
 			}
 			cloud.update()
@@ -106,7 +105,7 @@ func ShowStartupBlocked(reason i18n.MessageID, foundSchema, supportedSchema int,
 				gtx = gtx.Disabled()
 			}
 			if !storage.busy() && !cloud.busy() && closeButton.Clicked(gtx) {
-				window.Perform(system.ActionClose)
+				storage.requestQuit()
 			}
 			if firstFrame {
 				gtx.Execute(key.FocusCmd{Tag: &closeButton})
@@ -177,8 +176,7 @@ func ShowStartupBlocked(reason i18n.MessageID, foundSchema, supportedSchema int,
 			} else {
 				layoutContent(gtx)
 			}
-			event.Frame(gtx.Ops)
-			ax.Publish(windowContext)
+			storage.completeFrame(func() { event.Frame(gtx.Ops) }, func() { ax.Publish(windowContext) }, nil)
 		}
 	}
 }

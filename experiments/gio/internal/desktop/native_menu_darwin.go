@@ -31,6 +31,13 @@ func attachNativeMenu(token uint64, view uintptr) {
 
 func detachNativeMenu(token uint64) { C.nestworthDetachNativeMenu(C.uint64_t(token)) }
 
+// RequestClose is called only after the frame is submitted. The Darwin
+// bridge enqueues the ordinary AppKit window close rather than synchronously
+// entering Gio's native event driver with another event still in flight.
+func (m *nativeMenu) RequestClose(_ *app.Window) {
+	C.nestworthRequestNativeClose(C.uint64_t(m.token))
+}
+
 func cStrings(values ...string) ([]*C.char, func()) {
 	result := make([]*C.char, len(values))
 	for i, value := range values {

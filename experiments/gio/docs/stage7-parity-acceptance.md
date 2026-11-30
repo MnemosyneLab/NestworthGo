@@ -354,6 +354,115 @@ nested Gio suite (`go -C experiments/gio test -mod=readonly -count=1 -p 2 ./...`
 passed every package: desktop 123.723 s, History 3.244 s, Pilot 5.826 s,
 i18n 0.212 s. New native Objective-C compilation remains a Mac gate.
 
+#### Saul's subsequent native evidence: aa2f5ee3 + main eca68d3
+
+Saul built a clean three-way combination of the unpublished follow-up
+`aa2f5ee326635aa0760958955289ba1d5fe99fe2` and main
+`eca68d3ac9bb1b735d6e91e2f94aa6017332c768` on the same Mac mini.
+Native packaging passed. The 900×600 catalog and default filename/output
+Go tests passed three times each. These facts are not an interactive Mac
+backup/restore or Quit pass.
+
+The original Accounts filter test still failed 3/3, consistently:
+`calls=0`, requested filter empty, `route=accounts`, Ledger filters retained the
+previous **closed** holding's instrument ID, `correctFocus=false`.
+The semantic rectangle for **View instrument history** was
+`(264,1368)-(418,1400)` and the actual list position was
+`{BeforeEnd:true First:0 Offset:0 OffsetLast:-16 Count:13 Length:1562}`.
+This narrows the failure to the action being clicked before any navigation or
+filter application. The shell reserves a 16 dp bottom content inset at this
+scale, so its list clip ends no later than y=1384 and the old semantic
+rectangle's midpoint was exactly y=1384, outside the half-open clip.
+Gio records extra invisible list children for focus traversal: their semantic
+bounds are not evidence that a mouse click is reachable. The old test helper
+treated `Max.Y == window height` as visible and did not scroll.
+
+The next follow-up develops on the exact `aa2f5ee3` parent without
+rewriting either previous commit or merging main. Only the account test's
+interaction helper changes: it sends real pointer Scroll events inside
+the current account list, reacquires the enabled named button after
+virtualization, and requires its entire rectangle and top/centre/bottom
+hit-test points to be owned by the intended semantic button (or its
+children), with stable consecutive frames, before physical click.
+No product menu, navigation, filtering or business logic is changed.
+
+A platform-independent clipped-target regression dynamically positions
+the old click on the list's exclusive bottom edge. On all three cloud runs
+the clipped button bounds were `(264,1365)-(423,1397)`, list
+`First:0 Offset:0 OffsetLast:-16 Count:13 Length:1556`, window height 1397,
+clip bottom 1381. Intentionally clicking the old midpoint correctly
+produced **zero** callbacks, left the requested scope empty, Accounts
+active, and retained the previous full closed-holding Ledger filter.
+A real 100px wheel event moved the button to `(264,1265)-(423,1297)` with
+list `First:0 Offset:100 OffsetLast:-28 Count:15 Length:1577`.
+Then the actual pointer clicked the reachable button, exact callback/focus
+and complete Account/Instrument/Kind/Kinds/From/To equality passed,
+and Back restored the original holding. High-density and compact repeats
+with actual clicks also passed. This independently reproduces the reported
+Mac failure mechanism; there is no evidence of an unreachable product
+menu or a wrong scope after a reachable click. The earlier independently
+reproduced Back-focus fix stays in place.
+
+Three consecutive runs of the enhanced scope test, exact holding dividend,
+900×600 catalog, and native Save filename test passed (3.007 s total).
+Before the subsequent restore-exit change, the complete Gio suite passed
+(desktop 115.871 s) and vet was clean. The final combined candidate has
+separate test results below; Mac-specific rerun of its exact SHA is required.
+
+#### Subsequent native restore-exit finding (same source combination)
+
+Saul reported isolated native GUI backup actually wrote the file and Data
+showed Verified. Restore correctly opened the preview; after acknowledgment
+and typing RESTORE, Replace and quit wrote the replacement and retained
+old-database copy, with `state=replacement-installed` in recovery logs.
+The QA process remained alive, AX calls timed out, and the normal exit gate
+did not pass. These are separate data-file and process-state observations,
+not native restore/quit/restart acceptance.
+
+Static tracing of the pinned Gio 0.10.3 event loop found the two restore UI
+owners supplied a callback directly invoking `Window.Perform(ActionClose)`.
+The successful result is polled in frame layout (as is the explicit Quit
+button on blocked startup). `Window.Perform` synchronously uses
+`Window.Run`; the driver's delivery loop can service that call while the
+current FrameEvent is still awaiting `Frame`. The Darwin driver calls
+AppKit `performClose:` synchronously, triggering Closing/Destroy processing
+that can retire the GPU and driver before the pending frame completes.
+The nested FlushEvents guard also prevents immediate normal event delivery
+in that state. Installation precedes this close request; the source does
+not show an inherent post-install shared recovery/write lock cycle.
+This is a concrete unsafe ordering, consistent with the observation; no
+native hang stack was provided, so do not treat it as a proven sole cause.
+
+The combined follow-up replaces in-layout native closure with a one-shot
+frame-owned close intent. Successful confirmed restore, explicit Quit
+after a fenced failed restore and the ordinary blocked-startup Quit
+record the intent, without requesting native close in layout. Both window
+owners submit/acknowledge Frame, publish accessibility and (in the main
+window) finish titlebar publication, then dispatch the pending intent
+once. Darwin queues the normal sheet-aware owner close on AppKit's main
+queue, verifies the live window/token, rechecks ownership through
+detachment and calls the existing `performClose:` route; the Go owner
+continues Event polling for Closing/Destroy. No terminate/force/timeout
+kill or new recovery writes are introduced. The replacement/restart fence
+and skipped outgoing preference flush remain intact.
+
+`TestRestoreCloseWaitsForAcknowledgedFrame` models a driver with
+an outstanding Frame: normal and blocked successful restores, failed
+restore requiring an explicit Quit on both hosts, and ordinary blocked
+Quit all enqueue ClosingEvent then DestroyEvent only after acknowledgment
+and the required native publication. Duplicate frames/requests do not
+dispatch another close. `TestNativeProgrammaticCloseQueuesOwnedWindow`
+is a source contract guard on async owner-scoped Darwin dispatch. The
+actual Settings and first-launch restore frame regressions still verify
+synthetic replacement and reopening. These are Go driver/event and
+source checks, not native shutdown evidence.
+
+Final combined focused checks ran ten selected functions three times,
+including both new driver/source regressions, real synthetic backup/
+restore and first launch, Accounts hit testing, catalog, native filename,
+and pending-worker drain; all passed (9.056 s).
+The final combined whole Gio module suite (`go -C experiments/gio test -mod=readonly -count=1 -p 2 ./...`) passed every package (desktop 120.295 s, History 3.468 s, Pilot 5.280 s, i18n 0.216 s); the full Gio vet passed. The Go source/driver checks do not establish new native AppKit compilation or normal native restore exit.
+
 For Saul, fetch and check out the **exact new PR head**, record its SHA,
 then use the established Mac development QA environment and repeat these
 focused tests with verbose output (including the full requested/actual

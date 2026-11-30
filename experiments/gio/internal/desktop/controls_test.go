@@ -75,7 +75,7 @@ func (h *previewHarness) frame() {
 		Ops: &h.ops, Source: h.router.Source(), Now: h.now,
 		Metric: h.metric(), Locale: h.locale, Constraints: layout.Exact(h.size),
 	})
-	h.router.Frame(&h.ops)
+	h.shell.settingsPage.backup.completeFrame(func() { h.router.Frame(&h.ops) }, nil, nil)
 }
 
 func (h *previewHarness) metric() unit.Metric {

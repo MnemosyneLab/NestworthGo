@@ -82,8 +82,12 @@ Stage 6 includes the [read-only Wealth History table](#read-only-wealth-history)
 and the [Return Analysis calendar](#read-only-return-analysis-calendar).
 Stage 7 is implemented in the opt-in development candidate. The initial
 PR #313 cloud suites and isolated launch passed, and Saul reported successful
-native Mac development packaging. Two native Gio automated interaction
-regressions and native backup Save/quit findings are under follow-up; see the
+native Mac development packaging. On the later `aa2f5ee3` + main
+`eca68d3` combination, native catalog and default filename/output Go tests
+passed repeatedly; the Accounts held-instrument History pointer test still
+failed at a clipped semantic hit target. Native backup output/Verified was observed subsequently, but installed
+restore did not exit the native process; the follow-up defers close until
+the current frame is acknowledged. Native quit/restart remains open. See the
 [entry inventory and acceptance](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30).
 Native compilation, native function automation, paired interactive acceptance
 and formal distribution/default-shell cutover remain separate gates. Use [navigation history](../../../docs/design/navigation-history.md),
@@ -3509,7 +3513,15 @@ suites, Wails frontend (2,322 tests), fixed Linux preview build and isolated
 actual launch, duplicate-lock, close and reopen smoke passed. On Mac mini
 27.2 (arm64, SDK 27.2), the same SHA compiled and packaged successfully;
 the native Go suite reported two reproducible interaction regressions,
-and an isolated native backup Save/quit finding remains open.
+and native backup Save/quit findings remained open. Saul subsequently
+built the clean `aa2f5ee3` + `eca68d3` combination and passed three Mac
+runs of catalog and filename/output Go checks; the Accounts pointer test
+still failed, with precise clipping diagnostic that prompted a targeted
+test interaction correction. He also verified actual backup output and
+Verified UI, but the installed restore did not exit; the new combined
+candidate corrects unsafe in-frame native close ordering. Those source-
+combination results are not tests of the next PR head, clean native
+restore/quit/restart, or full interactive Mac acceptance.
 [Follow-up evidence](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30)
 distinguishes the previous candidate, updated cloud tests, required native
 re-run and still-open paired interactive QA. The bounded assistant

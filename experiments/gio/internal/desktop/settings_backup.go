@@ -82,6 +82,7 @@ type settingsBackup struct {
 	onCloudError                                                            func(i18n.MessageID)
 	restartFailed                                                           bool
 	restartFocus                                                            bool
+	closePending, closeDispatched                                           bool
 }
 
 func newSettingsBackup(service *application.Service, recovery *application.Recovery, store *settings.Store, invalidate, quit func(), refresh native.RefreshGate) settingsBackup {
@@ -96,6 +97,32 @@ func (b *settingsBackup) available() bool  { return b.recovery != nil }
 func (b *settingsBackup) busy() bool       { return b.request != nil || b.preview != nil || b.committing() }
 func (b *settingsBackup) committing() bool { return b.commit != nil || b.restart }
 func (b *settingsBackup) wait()            { b.workers.Wait() }
+
+// Restore and blocked-startup Quit are frame-owned close intents. Calling a
+// driver's close action from layout can destroy the native view/GPU while Gio
+// is still waiting for the current FrameEvent.Frame acknowledgement.
+func (b *settingsBackup) requestQuit() {
+	if !b.closeDispatched {
+		b.closePending = true
+	}
+}
+
+// completeFrame is the sole window-owner boundary for the intent: acknowledge
+// the frame and publish all native state before scheduling one normal close.
+// The native host must arrange asynchronous closing and continue Event polling.
+func (b *settingsBackup) completeFrame(present, publish, after func()) {
+	present()
+	if publish != nil {
+		publish()
+	}
+	if after != nil {
+		after()
+	}
+	if b.closePending && !b.closeDispatched && b.quit != nil {
+		b.closePending, b.closeDispatched = false, true
+		b.quit()
+	}
+}
 
 func (b *settingsBackup) readStatus() {
 	if b.service == nil || b.statusRequest != nil {
@@ -194,8 +221,8 @@ func (b *settingsBackup) update() {
 			if response.err != nil {
 				b.restartFailed = true
 				b.restartFocus = true
-			} else if b.quit != nil {
-				b.quit()
+			} else {
+				b.requestQuit()
 			}
 			return
 		}
@@ -381,8 +408,8 @@ func (b *settingsBackup) layoutReview(gtx layout.Context, view ui.View) {
 		b.restartFocus = false
 		gtx.Execute(key.FocusCmd{Tag: &b.cancel})
 	}
-	if b.restartFailed && b.cancel.Clicked(gtx) && b.quit != nil {
-		b.quit()
+	if b.restartFailed && b.cancel.Clicked(gtx) {
+		b.requestQuit()
 	}
 	if b.sheet.dismissed(gtx, &b.confirmation.Editor, &b.acknowledged, &b.chrome, &b.format, &b.cancel, &b.confirm) && !pending {
 		b.cancelReview()

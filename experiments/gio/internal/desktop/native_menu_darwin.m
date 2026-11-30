@@ -97,11 +97,12 @@ static void removeQuitSheetObserver(void) {
 
 static void closeOwningWindow(void) {
     NSWindow *window = mainView.window;
+    uint64_t ownerToken = mainViewToken;
     NSWindow *originalDialog = activeDialogWindow;
     cancelDialog();
     if (!window) return; // Startup may not have published its view yet.
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (window != mainView.window) return;
+        if (ownerToken != mainViewToken || window != mainView.window) return;
         removeQuitSheetObserver();
         if (!window.attachedSheet) {
             [window performClose:nil];
@@ -117,7 +118,7 @@ static void closeOwningWindow(void) {
                 removeQuitSheetObserver();
                 dispatch_async(dispatch_get_main_queue(), ^{
                     NSWindow *owner = expectedWindow;
-                    if (owner && owner == mainView.window && !owner.attachedSheet) {
+                    if (ownerToken == mainViewToken && owner && owner == mainView.window && !owner.attachedSheet) {
                         [owner performClose:nil];
                     }
                 });
@@ -348,6 +349,17 @@ void nestworthAttachNativeMenu(uint64_t token, uintptr_t viewRef) {
         mainViewToken = token;
         mainView = view;
         if (quitRequested) closeOwningWindow();
+    });
+}
+
+void nestworthRequestNativeClose(uint64_t token) {
+    // The Gio event loop must return to Event() before AppKit enters
+    // the synchronous windowShouldClose/Gio ClosingEvent callback.
+    // Never perform or terminate directly from the Go frame handler.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (mainViewToken != token || !mainView) return;
+        quitRequested = YES;
+        closeOwningWindow();
     });
 }
 
