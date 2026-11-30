@@ -495,6 +495,8 @@ func (p *overviewPage) totals(gtx layout.Context, view ui.View) layout.Dimension
 	status, tone := i18n.OverviewCurrentEstimate, ui.BadgeSuccess
 	if !result.Complete || values.NetWorth.Quality.Availability != domain.ValuationFull {
 		status, tone = i18n.OverviewIncomplete, ui.BadgeWarning
+	} else if values.NetWorth.Quality.StaleCount == 0 {
+		status = i18n.OverviewCoverageComplete
 	}
 	l, colors := view.Language, view.Colors
 	caption, hero := overviewMoneyText(view, i18n.NetWorth, values.NetWorth)

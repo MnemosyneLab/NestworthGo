@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"image"
 	"testing"
 	"time"
 
@@ -89,5 +90,66 @@ func TestHistoryRowActionsReuseDraftsAndCheckEligibilityAgain(t *testing.T) {
 	record := detail.record
 	if record == nil || record.Activity.ReversesActivityID == nil || *record.Activity.ReversesActivityID != activity {
 		t.Fatal("confirmation did not open the exact reversal receipt")
+	}
+}
+
+func TestHistorySameCurrencyTransferRowOpensFullFixDraft(t *testing.T) {
+	ctx := t.Context()
+	service, _ := openBankFixture(t, createFixtureRoot(t))
+	_, _, _, transfer := seedAmendmentTimeline(t, service)
+	adapter := historyapi.NewService(service)
+	page, h, settle := repeatHarness(t, service, adapter, accountTestClock)
+	h.size = image.Pt(1280, 800)
+	h.frame()
+	h.click("Kind", true)
+	h.click("Cash transfer", false)
+	settle()
+	h.click("More actions", false)
+	settle()
+	h.click("Correct amount", false)
+	settle()
+	d := page.reads.detail
+	if d == nil || d.id != transfer || !d.contextual || d.amendment == nil || d.amendment.investment == nil {
+		t.Fatal("row Fix did not open full same-transfer draft")
+	}
+	f := d.amendment
+	request, ready := investmentReplacementRequest(f)
+	if !ready || request.Kind != historyapi.ChangeCashTransfer || request.Sent != "4" || request.Received != "4" || request.FromAccountID == "" || request.ToAccountID == "" || request.SentCurrency != "USD" || request.ReceivedCurrency != "USD" {
+		t.Fatalf("incorrect original transfer draft: %+v", request)
+	}
+	before, err := service.ListActivityPage(ctx, domain.ActivityQuery{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setBankField(h, "Sent amount · USD", &f.amount, "5")
+	h.click("Preview correction", false)
+	settle()
+	if f.review == nil {
+		t.Fatalf("transfer fix preview unavailable: %v", f.problem)
+	}
+	h.click("Confirm correction", false)
+	settle()
+	fixed := page.reads.detail
+	if fixed == nil || fixed.id == transfer {
+		t.Fatal("confirmation did not open replacement")
+	}
+	after, err := service.ListActivityPage(ctx, domain.ActivityQuery{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Activities) != len(before.Activities)+2 {
+		t.Fatalf("correction did not append exactly one reversal and replacement: %d -> %d", len(before.Activities), len(after.Activities))
+	}
+	got, err := history.LoadDetail(ctx, service, transfer)
+	if err != nil || got.Links.Replacement != fixed.id || got.Links.Reversal == "" {
+		t.Fatalf("original links: %+v / %v", got.Links, err)
+	}
+	replacement, err := service.Activity(ctx, fixed.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	movement, ok := history.CashAmendment(replacement)
+	if !ok || movement.Principal.Money.CanonicalAmount() != "5" || movement.Received.Money.CanonicalAmount() != "5" {
+		t.Fatalf("replacement did not preserve exact transfer: %+v", replacement)
 	}
 }

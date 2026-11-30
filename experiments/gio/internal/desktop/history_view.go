@@ -96,6 +96,7 @@ func (p *historyPage) layout(gtx layout.Context, view ui.View) layout.Dimensions
 // list takes the height left in the window, never less than its minimum.
 func (p *historyPage) layoutActivity(gtx layout.Context, view ui.View) layout.Dimensions {
 	return ui.Column{Gap: 12, MinFill: historyListMinHeight}.Layout(gtx,
+		ui.Rigid(view.Message(view.Language.Text(i18n.LedgerDescription), view.Colors.SecondaryInk)),
 		ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutFilters(gtx, view) }),
 		ui.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(12)}.Layout(gtx,
@@ -220,7 +221,7 @@ func (p *historyPage) layoutActivityRow(gtx layout.Context, view ui.View, row hi
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return historyEntry(gtx, view, row.Kind, summary, row.Note)
 			}),
-			layout.Rigid(view.ButtonOf(button, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Title: view.Language.Text(i18n.DirectoryView), Name: name})),
+			layout.Rigid(view.ButtonOf(button, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Title: view.Language.Text(i18n.LedgerDetails), Name: name, ShortName: view.Language.Text(i18n.DirectoryView)})),
 		}
 		if toggle != nil {
 			controls = append(controls, layout.Rigid(func(gtx layout.Context) layout.Dimensions {

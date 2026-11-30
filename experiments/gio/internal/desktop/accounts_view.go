@@ -623,6 +623,7 @@ func (p *accountsPage) detailRows(view ui.View) []layout.Widget {
 	}
 	debt := p.accountDebtShortcut(view)
 	if a.TrackingMode != domain.TrackingHoldings {
+		rows = p.appendProducts(rows, view, a)
 		var actions []layout.Widget
 		if p.canUpdateBalanceTarget() {
 			copy := balanceTargetCopyFor(a)
@@ -630,7 +631,7 @@ func (p *accountsPage) detailRows(view ui.View) []layout.Widget {
 			p.trackDetailActionRow(button, len(rows))
 			actions = append(actions, func(gtx layout.Context) layout.Dimensions {
 				view.Focus.Watch(gtx, button)
-				return view.ButtonOf(button, ui.ButtonSpec{Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: l.Text(copy.action)})(gtx)
+				return view.ButtonOf(button, ui.ButtonSpec{Variant: ui.ButtonPrimary, Size: ui.ButtonSmall, Title: l.Text(copy.action)})(gtx)
 			})
 		}
 		actions = append(actions, p.cashMovementActions(view)...)
@@ -650,7 +651,9 @@ func (p *accountsPage) detailRows(view ui.View) []layout.Widget {
 	if a.TrackingMode == domain.TrackingHoldings && a.AccountType != domain.TypeCashOnHand {
 		rows = append(rows, p.accountPositionRows(view, a, len(rows))...)
 	}
-	rows = p.appendProducts(rows, view, a)
+	if a.TrackingMode == domain.TrackingHoldings {
+		rows = p.appendProducts(rows, view, a)
+	}
 	if history := p.accountCashHistory(view); history != nil {
 		rows = append(rows, accountSectionGap(history))
 	}

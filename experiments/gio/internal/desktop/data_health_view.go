@@ -84,6 +84,7 @@ func (p *dataHealthPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 			rows = append(rows, ui.Rigid(returnMonthButton(view, &p.clear, i18n.HealthShowAll, nil, true)))
 		}
 	}
+	healthyCard := p.report != nil && p.report.Healthy && !healthReportProvisional(p.report) && !p.focus.active() && p.err == nil
 	if report := p.report; report != nil && !p.focus.active() {
 		var repair layout.Widget
 		reason := i18n.NoMessage
@@ -91,20 +92,49 @@ func (p *dataHealthPage) layout(gtx layout.Context, view ui.View) layout.Dimensi
 			repair = func(gtx layout.Context) layout.Dimensions { return p.repairAction(gtx, view) }
 			reason = p.repairUnavailableReason()
 		}
-		rows = append(rows, ui.Rigid(healthSummary(view, *report, repair, reason)))
+		if healthyCard {
+			rows = append(rows, ui.Rigid(func(g layout.Context) layout.Dimensions {
+				return view.CardPadded(g, func(g layout.Context) layout.Dimensions {
+					return layout.Center.Layout(g, func(g layout.Context) layout.Dimensions {
+						g = ui.LimitWidth(g, 450)
+						g.Constraints.Min.Y = 0
+						text := l.Text(i18n.HealthHealthyEvidence)
+						if report.CoverageThrough != "" {
+							text = fmt.Sprintf(l.Text(i18n.HealthHealthyThrough), wealthDay(view, report.CoverageThrough))
+						}
+						return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle, Gap: g.Dp(10)}.Layout(g,
+							layout.Rigid(func(g layout.Context) layout.Dimensions {
+								return view.IconTile(g, lucide.CircleCheck, 40, ui.Mix(view.Colors.Surface, view.Colors.Success, .16), view.Colors.Success)
+							}),
+							layout.Rigid(view.Body(ui.TextHeading, l.Text(i18n.HealthHealthyTitle), view.Colors.Ink)),
+							layout.Rigid(view.Message(text, view.Colors.SecondaryInk)),
+							layout.Rigid(func(g layout.Context) layout.Dimensions {
+								if p.request != nil {
+									g = g.Disabled()
+								}
+								return view.ButtonOf(&p.recheck, ui.ButtonSpec{Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: l.Text(i18n.HealthCheckAgain), Name: l.Text(i18n.HealthRecheck), ShortName: l.Text(i18n.HealthRecheck)})(g)
+							}))
+					})
+				})
+			}))
+		} else {
+			rows = append(rows, ui.Rigid(healthSummary(view, *report, repair, reason)))
+		}
 	}
 	recheck := i18n.HealthRecheck
 	if p.err != nil {
 		recheck = i18n.HistoryRetry
 	}
-	rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-		if p.request != nil {
-			gtx = gtx.Disabled()
-		}
-		view.Focus.Watch(gtx, &p.recheck)
-		label := l.Text(recheck)
-		return view.ButtonOf(&p.recheck, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Title: label, Name: label})(gtx)
-	}))
+	if !healthyCard {
+		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if p.request != nil {
+				gtx = gtx.Disabled()
+			}
+			view.Focus.Watch(gtx, &p.recheck)
+			label := l.Text(recheck)
+			return view.ButtonOf(&p.recheck, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Title: label, Name: label})(gtx)
+		}))
+	}
 	if repair := p.repair; repair != nil && (repair.job.JobID != "" || repair.problem != i18n.NoMessage || repair.startRead != nil) {
 		rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.repairProgress(gtx, view)

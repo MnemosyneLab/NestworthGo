@@ -1467,6 +1467,17 @@ const (
 	LedgerQuantityAdjustment
 	LedgerPreview
 	LedgerConfirm
+	LedgerDescription
+	LedgerDetails
+	LedgerSummary
+	LedgerFixChange
+	LedgerFix
+	LedgerUndo
+	HealthHealthyTitle
+	HealthHealthyEvidence
+	HealthHealthyThrough
+	HealthCheckAgain
+	OverviewCoverageComplete
 	HistoryEntryCash
 	HistoryEntryInvestments
 	HistoryEntryDebt

@@ -115,6 +115,10 @@ func (r *historyReads) startAmendment(action history.AmendmentAction) {
 			form.fee.Editor.SetText(movement.Fee.Money.CanonicalAmount())
 		}
 	}
+	if action == history.CorrectActivity && d.contextual && d.record.Reversible && supported && movement.Paired() &&
+		d.record.Activity.Kind == domain.ActivityCashTransfer && movement.Principal.Money.Currency() == movement.Received.Money.Currency() {
+		r.useGenericReplacement()
+	}
 	if action == history.ReverseActivity {
 		r.previewAmendment()
 	}
