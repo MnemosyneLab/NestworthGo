@@ -287,10 +287,25 @@ func mcpButton(button *widget.Clickable, id i18n.MessageID, variant ui.ButtonVar
 
 func (m *settingsMCP) localConnection(gtx layout.Context, view ui.View, enabled bool) layout.Dimensions {
 	l := view.Language
+	if !m.status.Running && ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 580) {
+		return view.Card(gtx, func(g layout.Context) layout.Dimensions {
+			return layout.UniformInset(16).Layout(g, func(g layout.Context) layout.Dimensions {
+				if g.Constraints.Max.X < g.Dp(310) {
+					return mcpStack(g, view, mcpText(i18n.MCPLocalConnection), mcpText(i18n.MCPStopped), mcpButton(&m.enable, i18n.MCPEnable, ui.ButtonPrimary, enabled))
+				}
+				return layout.Flex{Alignment: layout.Middle, Gap: g.Dp(12)}.Layout(g,
+					layout.Flexed(1, func(g layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Vertical, Gap: g.Dp(4)}.Layout(g, layout.Rigid(view.Body(ui.TextHeading, l.Text(i18n.MCPLocalConnection), view.Colors.Ink)), layout.Rigid(view.Message(l.Text(i18n.MCPStopped), view.Colors.SecondaryInk)))
+					}),
+					layout.Rigid(func(g layout.Context) layout.Dimensions {
+						return mcpButton(&m.enable, i18n.MCPEnable, ui.ButtonPrimary, enabled)(g, view)
+					}))
+			})
+		})
+	}
 	return settingsParityCard(gtx, view, l.Text(i18n.MCPLocalConnection), func(gtx layout.Context, view ui.View) layout.Dimensions {
 		if !m.status.Running {
-			return mcpStack(gtx, view,
-				mcpText(i18n.MCPStopped), mcpButton(&m.enable, i18n.MCPEnable, ui.ButtonPrimary, enabled))
+			return mcpStack(gtx, view, mcpText(i18n.MCPStopped), mcpButton(&m.enable, i18n.MCPEnable, ui.ButtonPrimary, enabled))
 		}
 		rows := []mcpSettingsRow{
 			func(gtx layout.Context, view ui.View) layout.Dimensions {

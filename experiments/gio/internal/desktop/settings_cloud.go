@@ -499,27 +499,38 @@ func (c *settingsCloud) form(gtx layout.Context, view ui.View, prefs *preference
 		disabled = true
 	}
 	secretField := func(field *ui.TextField, show *widget.Clickable, revealed bool, label i18n.MessageID) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions {
+		return func(g layout.Context) layout.Dimensions {
 			field.Editor.Mask = '•'
 			title := i18n.SettingsSecretShow
 			if revealed {
 				field.Editor.Mask = 0
 				title = i18n.SettingsSecretHide
 			}
-			children := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return field.Layout(gtx, view, ui.FieldOptions{Label: label, Disabled: disabled})
-			}),
-				cloudButton(view, show, title, disabled)}
+			children := []layout.FlexChild{
+				layout.Rigid(view.Body(ui.TextLabel, l.Text(label), view.Colors.Ink)),
+				layout.Rigid(func(g layout.Context) layout.Dimensions {
+					if g.Constraints.Max.X < g.Dp(220) {
+						return layout.Flex{Axis: layout.Vertical, Gap: g.Dp(4)}.Layout(g, layout.Rigid(func(g layout.Context) layout.Dimensions {
+							return field.Layout(g, view, ui.FieldOptions{AccessibleName: l.Text(label), Disabled: disabled})
+						}), layout.Rigid(view.Button(show, l.Text(title))))
+					}
+					return layout.Flex{Alignment: layout.Middle, Gap: g.Dp(6)}.Layout(g,
+						layout.Flexed(1, func(g layout.Context) layout.Dimensions {
+							return field.Layout(g, view, ui.FieldOptions{AccessibleName: l.Text(label), Disabled: disabled})
+						}),
+						layout.Rigid(view.ButtonOf(show, ui.ButtonSpec{Title: l.Text(title), Variant: ui.ButtonOutline, Toggle: true, Selected: revealed})))
+				})}
 			if current.CredentialsConfigured {
-				children = append(children, ui.Rigid(view.Message(l.Text(i18n.CloudCredentialConfigured), view.Colors.Success)))
+				children = append(children, layout.Rigid(view.Message(l.Text(i18n.CloudCredentialConfigured), view.Colors.Success)))
 			}
-			return (ui.Column{Gap: ui.Space4}).Layout(gtx, children...)
+			return layout.Flex{Axis: layout.Vertical, Gap: g.Dp(6)}.Layout(g, children...)
 		}
 	}
+
 	// Evaluate submit after the fields have consumed this frame's edit events.
 	// This makes an edit and click in one frame act on the visible draft.
-	action := func(button *widget.Clickable, label i18n.MessageID, allowed func() bool, apply func()) ui.ColumnChild {
-		return ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+	action := func(button *widget.Clickable, label i18n.MessageID, allowed func() bool, apply func()) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions {
 			if disabled || c.controlsBusy() || !allowed() {
 				gtx = gtx.Disabled()
 			}
@@ -530,8 +541,12 @@ func (c *settingsCloud) form(gtx layout.Context, view ui.View, prefs *preference
 					gtx = gtx.Disabled()
 				}
 			}
-			return layout.W.Layout(gtx, view.Button(button, l.Text(label)))
-		})
+			variant := ui.ButtonOutline
+			if button == &c.save {
+				variant = ui.ButtonPrimary
+			}
+			return view.ButtonOf(button, ui.ButtonSpec{Title: l.Text(label), Variant: variant})(gtx)
+		}
 	}
 	rows := []ui.ColumnChild{
 		ui.Rigid(view.Checkbox(&c.enabled, l.Text(i18n.CloudEnable))),
@@ -544,24 +559,36 @@ func (c *settingsCloud) form(gtx layout.Context, view ui.View, prefs *preference
 				return field.Layout(gtx, view, ui.FieldOptions{Label: id, Disabled: disabled})
 			})
 		}),
-		ui.Rigid(secretField(&c.access, &c.showAccess, c.revealAccess, i18n.CloudAccess)),
-		ui.Rigid(secretField(&c.secret, &c.showSecret, c.revealSecret, i18n.CloudSecret)),
+		ui.Rigid(func(g layout.Context) layout.Dimensions {
+			return (ui.Grid{MinColumn: settingsMinColumn, Gap: settingsGap, MaxColumns: 2}).Layout(g, view, 2, func(g layout.Context, v ui.View, i int) layout.Dimensions {
+				if i == 0 {
+					return secretField(&c.access, &c.showAccess, c.revealAccess, i18n.CloudAccess)(g)
+				}
+				return secretField(&c.secret, &c.showSecret, c.revealSecret, i18n.CloudSecret)(g)
+			})
+		}),
 		ui.Rigid(view.Message(l.Text(i18n.CloudPairHelp), view.Colors.SecondaryInk)),
+	}
+	actions := []layout.Widget{
 		action(&c.save, i18n.CloudSave, func() bool { return c.dirty() && !c.partialPair() }, func() { c.configure(prefs, false) }),
 		action(&c.discard, i18n.SettingsCancel, c.dirty, func() { c.resetForm(); c.problem, c.notice = i18n.NoMessage, i18n.NoMessage }),
 	}
 	if current.CredentialsConfigured {
-		rows = append(rows, action(&c.remove, i18n.CloudRemovePair, func() bool { return true }, func() { c.configure(prefs, true) }),
+		actions = append(actions, action(&c.remove, i18n.CloudRemovePair, func() bool { return true }, func() { c.configure(prefs, true) }),
 			action(&c.test, i18n.CloudTest, func() bool { return !c.dirty() }, func() {
 				c.start(prefs, cloudTest, func(ctx context.Context) (cloudActionResult, error) {
 					return cloudActionResult{}, c.service.TestConnection(ctx)
 				})
 			}))
 	}
-	rows = append(rows, action(&c.backup, i18n.CloudNow, func() bool { return current.Enabled && !c.dirty() }, func() {
+	actions = append(actions, action(&c.backup, i18n.CloudNow, func() bool { return current.Enabled && !c.dirty() }, func() {
 		c.start(prefs, cloudBackup, func(ctx context.Context) (cloudActionResult, error) {
 			return cloudActionResult{}, c.service.BackupNow(ctx)
 		})
+	}))
+
+	rows = append(rows, ui.Rigid(func(g layout.Context) layout.Dimensions {
+		return ui.Wrap{Gap: ui.Space8}.Layout(g, len(actions), func(g layout.Context, i int) layout.Dimensions { return actions[i](g) })
 	}))
 
 	return (ui.Column{Gap: ui.Space8}).Layout(gtx, rows...)
