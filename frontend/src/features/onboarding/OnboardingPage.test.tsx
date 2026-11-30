@@ -34,13 +34,14 @@ const defaultSettings = {
   windowHeight: 720,
   fxProvider: "frankfurter",
 };
+const loadSettings = vi.fn().mockResolvedValue(defaultSettings);
 
 vi.mock("../../../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/household", () => ({
   Service: { CompleteOnboarding: (request: unknown) => completeOnboarding(request) },
 }));
 vi.mock("../../../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/settings", () => ({
   Service: {
-    Load: () => Promise.resolve(defaultSettings),
+    Load: () => loadSettings(),
     Save: (value: unknown) => saveSettings(value),
     SupportedCurrencies: () => supportedCurrencies(),
   },
@@ -65,6 +66,7 @@ beforeEach(async () => {
   confirmRestore.mockReset().mockResolvedValue({ restartRequired: true });
   completeOnboarding.mockClear();
   saveSettings.mockClear();
+  loadSettings.mockReset().mockResolvedValue(defaultSettings);
   await i18n.changeLanguage("en");
 });
 
@@ -134,6 +136,24 @@ describe("OnboardingPage", () => {
       timezone,
       historyStartDate: selected,
     }));
+  });
+
+  it("marks today in the History timezone and disables the next civil date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T04:30:00Z"));
+    loadSettings.mockResolvedValue({ ...defaultSettings, timezone: "Pacific/Honolulu" });
+    try {
+      renderPage();
+      await screen.findByText(/Pacific\/Honolulu/);
+      await userEvent.click(screen.getByRole("button", { name: "Choose an earlier start date" }));
+      await userEvent.click(screen.getByLabelText("Start date"));
+
+      expect(screen.getByRole("button", { name: /today.*November 29th.*selected/i })).toBeEnabled();
+      expect(screen.getByRole("button", { name: /November 30th/i })).toBeDisabled();
+      expect(screen.queryByRole("button", { name: /today.*November 30th/i })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("allows removing a member row once more than one exists", async () => {

@@ -195,7 +195,7 @@ export function OnboardingPage({ onCompleted }: { onCompleted?: () => void } = {
                 {showHistoryDate && (
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="onboarding-history-date">{t("history.startDate")}</Label>
-                    <DatePicker id="onboarding-history-date" value={historyDate || today || ""} max={today} onChange={setHistoryDate} />
+                    <DatePicker id="onboarding-history-date" value={historyDate || today || ""} today={today} onChange={setHistoryDate} />
                   </div>
                 )}
               </div>
