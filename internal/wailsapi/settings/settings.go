@@ -97,8 +97,7 @@ func (s *Service) Load() (SettingsDTO, error) {
 
 // Save validates the submitted preferences, applies an FX provider change
 // through application.Service.SetFXProvider first (so a rejected provider
-// choice never gets persisted), and only then writes the file — the same
-// ordering used by the application service.
+// choice never gets persisted), and only then saves the preferences.
 
 func (s *Service) Save(value SettingsDTO) error {
 	persisted := value.toSettings()
@@ -115,9 +114,6 @@ func (s *Service) Save(value SettingsDTO) error {
 				return err
 			}
 		}
-		if s.app != nil {
-			s.app.SetQuoteCacheTTL(persisted.QuoteCacheTTLDuration())
-		}
 		// SettingsDTO deliberately omits provider secrets. General preference
 		// saves must preserve separately managed credentials instead of clearing them.
 		persisted.CoinGeckoAPIKey = current.CoinGeckoAPIKey
@@ -126,6 +122,7 @@ func (s *Service) Save(value SettingsDTO) error {
 		}
 		language := settings.ResolveLanguage(persisted.Language, string(s.systemLanguage))
 		if s.app != nil {
+			s.app.SetQuoteCacheTTL(persisted.QuoteCacheTTLDuration())
 			s.app.SetUILanguage(string(language))
 		}
 		if s.languageChanged != nil && language != settings.ResolveLanguage(current.Language, string(s.systemLanguage)) {

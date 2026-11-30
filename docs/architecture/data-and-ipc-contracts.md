@@ -716,6 +716,12 @@ separately managed provider credentials. This ordering covers the desktop's
 shared query client, not independent external processes writing the settings
 file.
 
+If writing the presentation settings file returns a failure after a durable
+change, the desktop settings store restores the exact prior SQLite document
+under its save lock if SQLite remains writable. Wails applies the runtime
+quote cache duration after a successful save. The stored provider
+configuration remains independent of general preference edits.
+
 ## Retired provider data compatibility
 
 Selectable instrument providers are Yahoo Finance and CoinGecko. Unknown or
