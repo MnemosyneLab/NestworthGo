@@ -1,0 +1,134 @@
+{
+  "A1": {
+    "window_pixels": [
+      1800,
+      1200
+    ],
+    "px_per_dp": 2.0,
+    "overall": {
+      "elapsed_ms": 23576.332,
+      "allocated_bytes": 328131608,
+      "frames": 94,
+      "alloc_bytes_per_frame": 3490762,
+      "render_path_total_ms": 722.200632,
+      "first_start_to_last_finish_ms": 23296.008,
+      "mean_render_path_ms": 7.6829854468085115
+    },
+    "scroll": {
+      "elapsed_ms": 14191.429,
+      "allocated_bytes": 293681208,
+      "frames": 84,
+      "alloc_bytes_per_frame": 3496205,
+      "render_path_total_ms": 623.49809,
+      "first_start_to_last_finish_ms": 13125.675,
+      "mean_render_path_ms": 7.42259630952381
+    },
+    "mac_footprint": {
+      "sample_count": 228,
+      "frames_in_last_two_idle_seconds": 2,
+      "idle_peak_to_peak_footprint_bytes": 32768,
+      "sampled_interval_peak_bytes": 661800568,
+      "process_lifetime_peak_at_end_bytes": 663553656,
+      "median_last_two_idle_seconds_bytes": 661784184
+    }
+  },
+  "B1": {
+    "window_pixels": [
+      1800,
+      1200
+    ],
+    "px_per_dp": 2.0,
+    "overall": {
+      "elapsed_ms": 24865.603,
+      "allocated_bytes": 250027808,
+      "frames": 93,
+      "alloc_bytes_per_frame": 2688471,
+      "render_path_total_ms": 614.856876,
+      "first_start_to_last_finish_ms": 23544.19,
+      "mean_render_path_ms": 6.611364258064516
+    },
+    "scroll": {
+      "elapsed_ms": 13931.434,
+      "allocated_bytes": 222967320,
+      "frames": 83,
+      "alloc_bytes_per_frame": 2686353,
+      "render_path_total_ms": 522.101459,
+      "first_start_to_last_finish_ms": 13375.184,
+      "mean_render_path_ms": 6.290379024096385
+    },
+    "mac_footprint": {
+      "sample_count": 241,
+      "frames_in_last_two_idle_seconds": 2,
+      "idle_peak_to_peak_footprint_bytes": 5439488,
+      "sampled_interval_peak_bytes": 649610848,
+      "process_lifetime_peak_at_end_bytes": 649889376,
+      "median_last_two_idle_seconds_bytes": 647005792
+    }
+  },
+  "A2": {
+    "window_pixels": [
+      1800,
+      1200
+    ],
+    "px_per_dp": 2.0,
+    "overall": {
+      "elapsed_ms": 27577.858,
+      "allocated_bytes": 359454424,
+      "frames": 103,
+      "alloc_bytes_per_frame": 3489849,
+      "render_path_total_ms": 738.744709,
+      "first_start_to_last_finish_ms": 26741.781,
+      "mean_render_path_ms": 7.172278728155339
+    },
+    "scroll": {
+      "elapsed_ms": 13985.794,
+      "allocated_bytes": 314253504,
+      "frames": 90,
+      "alloc_bytes_per_frame": 3491706,
+      "render_path_total_ms": 621.81829,
+      "first_start_to_last_finish_ms": 13526.465,
+      "mean_render_path_ms": 6.909092111111112
+    },
+    "mac_footprint": {
+      "sample_count": 268,
+      "frames_in_last_two_idle_seconds": 2,
+      "idle_peak_to_peak_footprint_bytes": 32768,
+      "sampled_interval_peak_bytes": 662390416,
+      "process_lifetime_peak_at_end_bytes": 664553104,
+      "median_last_two_idle_seconds_bytes": 662374032
+    }
+  },
+  "B2": {
+    "window_pixels": [
+      1800,
+      1200
+    ],
+    "px_per_dp": 2.0,
+    "overall": {
+      "elapsed_ms": 22327.729,
+      "allocated_bytes": 249757040,
+      "frames": 93,
+      "alloc_bytes_per_frame": 2685560,
+      "render_path_total_ms": 605.356167,
+      "first_start_to_last_finish_ms": 20691.46,
+      "mean_render_path_ms": 6.509206096774194
+    },
+    "scroll": {
+      "elapsed_ms": 11649.993,
+      "allocated_bytes": 222343792,
+      "frames": 83,
+      "alloc_bytes_per_frame": 2678841,
+      "render_path_total_ms": 513.160332,
+      "first_start_to_last_finish_ms": 10525.408,
+      "mean_render_path_ms": 6.182654602409639
+    },
+    "mac_footprint": {
+      "sample_count": 217,
+      "frames_in_last_two_idle_seconds": 2,
+      "idle_peak_to_peak_footprint_bytes": 5619712,
+      "sampled_interval_peak_bytes": 650364560,
+      "process_lifetime_peak_at_end_bytes": 650495632,
+      "median_last_two_idle_seconds_bytes": 647513744
+    }
+  }
+}
