@@ -255,6 +255,44 @@ func (p *historyCashMovements) layoutDraft(gtx layout.Context, view ui.View, fro
 	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
 }
 
+func (p *historyCashMovements) layoutLedgerDebtFields(view ui.View, at *image.Point) []layout.FlexChild {
+	d := p.draft
+	var debts, cash []ui.Choice
+	for _, account := range d.sources.Accounts {
+		choice := ui.Choice{ID: account.ID.String(), Label: account.Name + " · " + account.DefaultCurrency.String(), SearchText: account.Name}
+		if account.IsLiability() {
+			debts = append(debts, choice)
+		} else {
+			cash = append(cash, choice)
+		}
+	}
+	return []layout.FlexChild{
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, at, func(g layout.Context) layout.Dimensions {
+				field := ui.PickerField{Label: i18n.LiabilityChooseDebt, Origin: *at, Disabled: !g.Enabled(), Next: &d.accountPicker.Trigger}
+				d.destinationPicker.Layout(g, view, field, ui.SelectOptions{Items: debts, Searchable: true}, d.destination.String(), func(value string) {
+					if d.destination != domain.AccountID(value) {
+						d.destination, d.problem = domain.AccountID(value), i18n.NoMessage
+						d.amount.Editor.SetText("")
+						d.fee.Editor.SetText("")
+						g.Execute(op.InvalidateCmd{})
+					}
+				})
+				return layout.Dimensions{Size: image.Pt(g.Constraints.Max.X, g.Dp(ui.PickerHeight))}
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, at, func(g layout.Context) layout.Dimensions {
+				field := ui.PickerField{Label: i18n.LiabilityChooseCash, Origin: *at, Disabled: !g.Enabled(), Previous: &d.destinationPicker.Trigger, Next: &d.amount.Editor}
+				d.accountPicker.Layout(g, view, field, ui.SelectOptions{Items: cash, Searchable: true}, d.account.String(), func(value string) {
+					d.chooseSource(domain.AccountID(value))
+				})
+				return layout.Dimensions{Size: image.Pt(g.Constraints.Max.X, g.Dp(ui.PickerHeight))}
+			})
+		}),
+	}
+}
+
 func (p *historyCashMovements) layoutMovementFields(gtx layout.Context, view ui.View, origin image.Point, now time.Time) layout.Dimensions {
 	const pickerHeight = 60
 	d := p.draft
@@ -280,7 +318,12 @@ func (p *historyCashMovements) layoutMovementFields(gtx layout.Context, view ui.
 		at := origin
 		var children []layout.FlexChild
 		var destinations []ui.Choice
-		if linkedTransfer {
+		if standalone && debt {
+			// The global Wails record form has two independent endpoints,
+			// starting with the debt account. Scoped entries still keep
+			// their fixed source and counterparty picker below.
+			children = p.layoutLedgerDebtFields(view, &at)
+		} else if linkedTransfer {
 			children = p.layoutCheckpointTransferFields(view, &at)
 		} else {
 			var items []ui.Choice
@@ -328,7 +371,7 @@ func (p *historyCashMovements) layoutMovementFields(gtx layout.Context, view ui.
 				}))
 			}
 		}
-		if debt {
+		if debt && !standalone {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return fieldPosition(gtx, &at, p.checkpointDebtPeer(view, at, account))
 			}))

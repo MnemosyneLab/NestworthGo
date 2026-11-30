@@ -195,3 +195,77 @@ func TestLedgerDebtPaymentUsesWailsPreviewAndPosting(t *testing.T) {
 	}
 	assertLiabilityPosting(t, app, id, adapter, request)
 }
+
+func TestLedgerDebtSelectDebtFirstAndPostLikeWails(t *testing.T) {
+	for _, tc := range []struct {
+		name, principal, fee, wantDebt string
+		kind                           historyapi.ChangeCommandKind
+		movement                       history.CashMovement
+	}{
+		{"Debt draw", "30.125", "", "110.125", historyapi.ChangeDebtDraw, history.CashDebtDraw},
+		{"Debt payment", "10.1234", "0.0567", "69.8766", historyapi.ChangeDebtPayment, history.CashDebtPayment},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, _, _, seeded := openExistingBuyFixture(t)
+			ref, _, _, refSeeded := openExistingBuyFixture(t)
+			ids := seedReconciliationDebtAccounts(t, app, seeded.account)
+			refIDs := seedReconciliationDebtAccounts(t, ref, refSeeded.account)
+			clock := func() time.Time { return time.Date(2026, 11, 23, 4, 0, 0, 0, time.UTC) }
+			testfixture.SetClock(app, clock)
+			testfixture.SetClock(ref, clock)
+			cash, timeline, h, finish := cashMovementHarness(t, app)
+			cash.clock, timeline.reads.clock = clock, clock
+			click := func(name string) { h.click(name, false); finish() }
+			adapter := historyapi.NewService(ref)
+			before := len(openingActivity(t, app, ids.loan))
+			for _, confirm := range []bool{false, true} {
+				click("Record change")
+				click(tc.name)
+				d := cash.draft
+				if d == nil || d.movement != tc.movement || d.account != "" {
+					t.Fatal("two eligible cash endpoints must allow independent selection")
+				}
+				debtBounds := semanticBounds(t, &h.router, "Debt account", true)
+				cashBounds := semanticBounds(t, &h.router, "Cash account", true)
+				if debtBounds.Min.Y >= cashBounds.Min.Y || debtBounds.Dx() != cashBounds.Dx() {
+					t.Fatalf("debt/cash picker order or width: %v / %v", debtBounds, cashBounds)
+				}
+				pickAccountReference(h, "Debt account", "Synthetic Fixed Loan", "Synthetic Fixed Loan · USD")
+				if d.destination != ids.loan || d.account != "" {
+					t.Fatalf("debt selection must not require or select cash: %s / %s", d.destination, d.account)
+				}
+				pickAccountReference(h, "Cash account", "Harbor Brokerage", "Harbor Brokerage · USD")
+				if d.destination != ids.loan || d.account != ids.holdings {
+					t.Fatal("cash selection must preserve the chosen loan")
+				}
+				setBankField(h, "Debt principal · USD", &d.amount, tc.principal)
+				if tc.fee != "" {
+					setBankField(h, "Interest or fee (optional) · USD", &d.fee, tc.fee)
+				}
+				click("Preview change")
+				if d.review == nil || len(openingActivity(t, app, ids.loan)) != before {
+					t.Fatalf("preview did not complete without writing: %v", d.problem)
+				}
+				request := historyapi.ChangeCommandRequest{Kind: tc.kind, DebtAccountID: refIDs.loan.String(), CashAccountID: refIDs.holdings.String(),
+					Principal: tc.principal, PrincipalCurrency: "USD", InterestOrFee: tc.fee, InterestOrFeeCurrency: "USD",
+					EffectiveLocalDate: d.day, EffectiveLocalTime: d.time}
+				compareLiabilityReview(t, d.review.Preview, adapter, request)
+				if !confirm {
+					click("Cancel")
+					if timeline.record.open || cash.draft != nil || len(openingActivity(t, app, ids.loan)) != before {
+						t.Fatal("cancel changed the ledger or retained the draft")
+					}
+					continue
+				}
+				click("Confirm posting")
+				if timeline.reads.detail.id == "" || timeline.record.open {
+					t.Fatal("confirmation did not open the posted activity")
+				}
+				assertLiabilityPosting(t, app, timeline.reads.detail.id, adapter, request)
+				if got := readBankRecord(t, app, ids.loan).LatestValue.Amount.CanonicalAmount(); got != tc.wantDebt {
+					t.Fatalf("loan balance = %s; want %s", got, tc.wantDebt)
+				}
+			}
+		})
+	}
+}
