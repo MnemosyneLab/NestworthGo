@@ -10,6 +10,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
@@ -21,6 +22,8 @@ type FieldOptions struct {
 	Label, Hint, Help  i18n.MessageID
 	AccessibleName     string
 	MaxBytes           int
+	Height             unit.Dp // Optional compact editor height.
+	HideByteCount      bool    // Show only when the draft exceeds MaxBytes.
 	Disabled, ReadOnly bool
 	Problem            func(string) string
 }
@@ -130,6 +133,9 @@ func (f *TextField) layoutWithAccessories(gtx layout.Context, view View, options
 	if !f.Editor.SingleLine {
 		height = 120
 	}
+	if options.Height > 0 {
+		height = options.Height
+	}
 	layoutEditor := func(gtx layout.Context) layout.Dimensions {
 		size := image.Pt(gtx.Constraints.Max.X, min(gtx.Constraints.Max.Y, gtx.Dp(height)))
 		gtx.Constraints = layout.Exact(size)
@@ -193,7 +199,7 @@ func (f *TextField) layoutWithAccessories(gtx layout.Context, view View, options
 	if problem != "" {
 		children = append(children, layout.Rigid(view.Body(TextCaption, problem, colors.ErrorInk)))
 	}
-	if options.MaxBytes > 0 {
+	if options.MaxBytes > 0 && (!options.HideByteCount || overLimit) {
 		message, fg := i18n.FieldByteCount, colors.SecondaryInk
 		if overLimit {
 			message, fg = i18n.FieldByteExceeded, colors.ErrorInk

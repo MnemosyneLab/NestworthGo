@@ -23,6 +23,7 @@ import (
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/lucide"
 	"github.com/waltwang/nestworth-go/internal/application"
+	"github.com/waltwang/nestworth-go/internal/assistant"
 	"github.com/waltwang/nestworth-go/internal/domain"
 )
 
@@ -896,12 +897,19 @@ func (s *shell) layout(gtx layout.Context) layout.Dimensions {
 	}
 	s.assistantWindowWidth = windowContext.Constraints.Max.X
 	assistantOpen := s.assistantPanel != nil && s.assistantPanel.open && !s.assistantBlocked()
-	assistantDock := assistantOpen && ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 1280) && !s.assistantPanel.expanded
+	assistantDock := assistantOpen && ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 1280)
+	assistantExpanded := assistantDock && s.assistantPanel.expanded
 	background := func(gtx layout.Context) layout.Dimensions {
 		pageView := view.WithTextSelection(&s.textSelection)
 		children := []layout.FlexChild{
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return s.sidebar(gtx, view) }),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if assistantExpanded {
+					s.assistantPanel.pageCapture = assistant.PageContent{}
+					s.assistantPanel.controlRefs = nil
+					s.assistantPanel.pageControls = nil
+					return s.page(gtx, pageView)
+				}
 				if s.assistantPanel != nil && s.assistantPanel.open && !s.assistantBlocked() && s.activeRoute() != settingsRoute {
 					dims, elements := accessibility.CapturePage(gtx, func(gtx layout.Context) layout.Dimensions { return s.page(gtx, pageView) })
 					s.assistantPanel.capturePage(s, elements, gtx.Enabled(), false)
@@ -910,7 +918,7 @@ func (s *shell) layout(gtx layout.Context) layout.Dimensions {
 				return s.page(gtx, pageView)
 			}),
 		}
-		if assistantDock {
+		if assistantDock && !assistantExpanded {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return s.assistantPanel.dock(gtx, view, s) }))
 		}
 		dims := layout.Flex{}.Layout(gtx, children...)
@@ -1485,6 +1493,9 @@ func (s *shell) page(gtx layout.Context, view ui.View) layout.Dimensions {
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			view.Focus = &focus
+			if a := s.assistantPanel; a != nil && a.open && a.expanded && ui.WidthAtLeast(gtx, s.assistantWindowWidth, 1280) && !s.assistantBlocked() {
+				return a.dock(gtx, view, s)
+			}
 			return s.pageBody(gtx, view, body)
 		}),
 	)

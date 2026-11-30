@@ -29,6 +29,9 @@ type desktopAssistant struct {
 	toolDetails                                                                                                                      map[assistantToolKey]*assistantToolDisclosure
 	usageOpen                                                                                                                        bool
 	usageButton                                                                                                                      widget.Clickable
+	more, info                                                                                                                       widget.Clickable
+	moreOpen, infoOpen                                                                                                               bool
+	suggestions                                                                                                                      [3]widget.Clickable
 	usageTotal, usageCurrent                                                                                                         *assistant.UsageReport
 	usageStamp                                                                                                                       string
 	voice                                                                                                                            assistantVoiceState
@@ -397,6 +400,7 @@ func (a *desktopAssistant) close() {
 	a.cancelVoice()
 	a.open, a.expanded, a.restoreFocus, a.renameOpen, a.deleteOpen = false, false, true, false, false
 	a.name.Editor.SetText("")
+	a.moreOpen, a.infoOpen = false, false
 	a.overlay.Close()
 	a.clearNavigation()
 }
@@ -445,9 +449,7 @@ func (a *desktopAssistant) layoutPanel(gtx layout.Context, view ui.View, s *shel
 		}
 	}
 	a.sheet.width = 520
-	if a.expanded {
-		a.sheet.width = gtx.Metric.PxToDp(gtx.Constraints.Max.X)
-	}
+
 	a.sheet.layoutPanel(gtx, view, view.Language.Text(i18n.AssistantTitle), func(gtx layout.Context, view ui.View) layout.Dimensions { return a.body(gtx, view, s) }, nil, true)
 	a.overlay.Layout(gtx, view)
 }
@@ -470,41 +472,83 @@ func (a *desktopAssistant) body(gtx layout.Context, v ui.View, s *shell) layout.
 		}
 	}
 	busy := a.pending != nil
-	if a.runtime == nil || !a.loaded || a.status.Epoch == "" || a.status.Reason == assistantRuntimeUnavailable {
-		message := i18n.AssistantLoading
-		switch {
-		case a.runtime == nil || a.loaded && a.status.Reason == "secure_runtime_unavailable":
-			message = i18n.AssistantUnavailable
-		case a.loaded && a.status.Reason == "credentials_unavailable":
-			message = i18n.AssistantSetup
-		case a.loaded && a.status.Reason == "disabled":
-			message = i18n.AssistantDisabled
+	ready := a.runtime != nil && a.loaded && a.status.Epoch != "" && a.status.Reason != "secure_runtime_unavailable"
+	models := make([]ui.Choice, 0, len(a.status.Config.Models()))
+	for _, id := range a.status.Config.Models() {
+		models = append(models, ui.Choice{ID: id, Label: id})
+	}
+	conversations := make([]ui.Choice, 0, len(a.list))
+	for _, c := range a.list {
+		title := c.Title
+		if title == "" {
+			title = l.Text(i18n.AssistantUntitled)
 		}
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(12)}.Layout(gtx,
-			layout.Rigid(text(message)), layout.Rigid(button(&a.settings, i18n.AssistantOpenSettings, true, func() {
-				a.close()
-				s.pendingNavigation = &navigationRequest{target: navigationTarget{route: settingsRoute}, assistantSettings: true}
-			})),
-			layout.Rigid(button(&a.refresh, i18n.AssistantRefresh, a.runtime != nil && !busy, a.read)))
+		conversations = append(conversations, ui.Choice{ID: c.ID, Label: title})
 	}
-	controls := []layout.Widget{
-		button(&a.create, i18n.AssistantNewConversation, !busy, func() {
-			a.action(func(ctx context.Context, status assistant.Snapshot, id string) (string, error) {
-				c, e := a.runtime.Create(ctx, status.Epoch)
-				return c.ID, e
-			})
-		}),
-		button(&a.rename, i18n.AssistantRename, !busy && a.selected != "" && !a.running(), func() { a.renameOpen, a.deleteOpen = true, false; a.name.Editor.SetText(a.latest.Title) }),
-		button(&a.remove, i18n.AssistantDelete, !busy && a.selected != "" && !a.running(), func() { a.deleteOpen, a.renameOpen = true, false }),
-		button(&a.refresh, i18n.AssistantRefresh, !busy, a.read),
+	efforts := []ui.Choice{{ID: "", Label: l.Text(i18n.AssistantDefaultEffort)}}
+	for _, id := range assistant.ReasoningEfforts(a.status.Selection.Model) {
+		efforts = append(efforts, ui.Choice{ID: id, Label: l.Text(assistantEffortLabel(id))})
 	}
-	if a.expanded {
-		controls = append(controls, button(&a.expand, i18n.AssistantCollapse, true, func() { a.expanded = false }))
-	} else {
-		controls = append(controls, button(&a.expand, i18n.AssistantExpand, true, func() { a.expanded = true }))
+	mode := assistantModeReadOnly
+	if a.status.FullAccess {
+		mode = assistantModeReadWrite
 	}
-	controlView := func(gtx layout.Context) layout.Dimensions {
-		return ui.Wrap{Gap: ui.Space8}.Layout(gtx, len(controls), func(gtx layout.Context, i int) layout.Dimensions { return controls[i](gtx) })
+	modeChoices := []ui.Choice{{ID: "readonly", Label: l.Text(i18n.AssistantReadOnly)}, {ID: "readwrite", Label: l.Text(i18n.AssistantReadWrite)}}
+	picker := func(g layout.Context, v ui.View, selectField *ui.Select, id i18n.MessageID, choices []ui.Choice, selected, placeholder string, disabled bool, change func(string)) layout.Dimensions {
+		selectField.Layout(g, v, ui.PickerField{Label: id, HideLabel: true, Origin: v.Origin, Disabled: disabled}, ui.SelectOptions{Items: choices, ValueLabel: placeholder}, selected, change)
+		return layout.Dimensions{Size: image.Pt(g.Constraints.Max.X, g.Dp(ui.ControlDefault))}
+	}
+	iconButton := func(c *widget.Clickable, id i18n.MessageID, glyph ui.Glyph, variant ui.ButtonVariant, enabled bool, action func()) layout.Widget {
+		return func(g layout.Context) layout.Dimensions {
+			if !enabled {
+				g = g.Disabled()
+			}
+			if c.Clicked(g) {
+				action()
+				g.Execute(op.InvalidateCmd{})
+			}
+			return v.ButtonOf(c, ui.ButtonSpec{Variant: variant, Size: ui.ButtonDefault, Name: l.Text(id), Icon: glyph})(g)
+		}
+	}
+	openSettings := func() {
+		a.close()
+		s.pendingNavigation = &navigationRequest{target: navigationTarget{route: settingsRoute}, assistantSettings: true}
+	}
+	// The switcher is independent of the transcript and the pinned composer.
+	header := func(g layout.Context, v ui.View) layout.Dimensions {
+		return settingsFlow(g, v, 6, func(g layout.Context, v ui.View) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle, Gap: g.Dp(6)}.Layout(g,
+				layout.Flexed(1, func(g layout.Context) layout.Dimensions {
+					placeholder := ""
+					if a.selected == "" {
+						placeholder = l.Text(i18n.AssistantConversations)
+					}
+					return picker(g, v, &a.conversation, i18n.AssistantConversation, conversations, a.selected, placeholder, !ready || busy || len(conversations) == 0, func(id string) {
+						a.action(func(context.Context, assistant.Snapshot, string) (string, error) { return id, nil })
+					})
+				}),
+				layout.Rigid(iconButton(&a.create, i18n.AssistantNewConversation, lucide.Plus, ui.ButtonOutline, ready && !busy, func() {
+					a.action(func(ctx context.Context, status assistant.Snapshot, id string) (string, error) {
+						c, e := a.runtime.Create(ctx, status.Epoch)
+						return c.ID, e
+					})
+				})),
+				layout.Rigid(iconButton(&a.more, i18n.AssistantConversationActions, lucide.Ellipsis, ui.ButtonGhost, ready, func() { a.moreOpen = !a.moreOpen })),
+			)
+		}, func(g layout.Context, v ui.View) layout.Dimensions {
+			if !a.moreOpen {
+				return layout.Dimensions{}
+			}
+			controls := []layout.Widget{
+				button(&a.rename, i18n.AssistantRename, !busy && a.selected != "" && !a.running(), func() {
+					a.moreOpen, a.renameOpen, a.deleteOpen = false, true, false
+					a.name.Editor.SetText(a.latest.Title)
+				}),
+				button(&a.remove, i18n.AssistantDelete, !busy && a.selected != "" && !a.running(), func() { a.moreOpen, a.deleteOpen, a.renameOpen = false, true, false }),
+				button(&a.refresh, i18n.AssistantRefresh, !busy, a.read),
+			}
+			return ui.Wrap{Gap: ui.Space8}.Layout(g, len(controls), func(g layout.Context, i int) layout.Dimensions { return controls[i](g) })
+		})
 	}
 	if a.deleteOpen {
 		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(12)}.Layout(gtx, layout.Rigid(text(i18n.AssistantDeleteHelp)),
@@ -517,8 +561,8 @@ func (a *desktopAssistant) body(gtx layout.Context, v ui.View, s *shell) layout.
 			})))
 	}
 	if a.renameOpen {
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(12)}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return a.name.Layout(gtx, v, ui.FieldOptions{Label: i18n.AssistantTitleField, MaxBytes: 120, Disabled: busy})
+		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(12)}.Layout(gtx, layout.Rigid(func(g layout.Context) layout.Dimensions {
+			return a.name.Layout(g, v, ui.FieldOptions{Label: i18n.AssistantTitleField, MaxBytes: 120, Disabled: busy})
 		}),
 			layout.Rigid(button(&a.cancelName, i18n.FieldDismiss, true, func() { a.renameOpen = false; a.name.Editor.SetText("") })),
 			layout.Rigid(button(&a.saveName, i18n.AssistantRename, !busy && strings.TrimSpace(a.name.Text()) != "", func() {
@@ -530,155 +574,222 @@ func (a *desktopAssistant) body(gtx layout.Context, v ui.View, s *shell) layout.
 				})
 			})))
 	}
-	picker := func(selectField *ui.Select, id i18n.MessageID, choices []ui.Choice, selected string, disabled bool, change func(string)) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions {
-			if disabled {
-				gtx = gtx.Disabled()
+	// A status notice has exactly one primary explanation, sourced from the
+	// runtime snapshot rather than inferred from an empty model dropdown.
+	notice := a.statusNotice()
+	top := func(g layout.Context, v ui.View) layout.Dimensions {
+		return settingsFlow(g, v, 8, header, func(g layout.Context, v ui.View) layout.Dimensions {
+			if notice == i18n.NoMessage {
+				return layout.Dimensions{}
 			}
-			selectField.Layout(gtx, v, ui.PickerField{Label: id, Origin: v.Origin, Disabled: disabled}, ui.SelectOptions{Items: choices}, selected, change)
-			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(ui.PickerHeight))}
-		}
-	}
-	conversations := make([]ui.Choice, 0, len(a.list))
-	for _, c := range a.list {
-		title := c.Title
-		if title == "" {
-			title = l.Text(i18n.AssistantUntitled)
-		}
-		conversations = append(conversations, ui.Choice{ID: c.ID, Label: title})
-	}
-	models := make([]ui.Choice, 0, len(a.status.Config.Models()))
-	for _, id := range a.status.Config.Models() {
-		models = append(models, ui.Choice{ID: id, Label: id})
-	}
-	efforts := []ui.Choice{{ID: "", Label: l.Text(i18n.AssistantDefaultEffort)}}
-	for _, id := range assistant.ReasoningEfforts(a.status.Selection.Model) {
-		efforts = append(efforts, ui.Choice{ID: id, Label: l.Text(assistantEffortLabel(id))})
-	}
-	mode := assistantModeReadOnly
-	if a.status.FullAccess {
-		mode = assistantModeReadWrite
-	}
-	modeChoices := []ui.Choice{{ID: "readonly", Label: l.Text(i18n.AssistantReadOnly)}, {ID: "readwrite", Label: l.Text(i18n.AssistantReadWrite)}}
-	pickers := func(gtx layout.Context, parent ui.View) layout.Dimensions {
-		outer := v
-		v = parent
-		defer func() { v = outer }()
-		grid := ui.Grid{MinColumn: 145, Gap: ui.Space8, MaxColumns: 2}
-		return grid.Layout(gtx, v, 4, func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
-			old := v
-			v = view
-			defer func() { v = old }()
-			switch i {
-			case 0:
-				return picker(&a.conversation, i18n.AssistantConversation, conversations, a.selected, busy, func(id string) {
-					a.action(func(context.Context, assistant.Snapshot, string) (string, error) { return id, nil })
-				})(gtx)
-			case 1:
-				return picker(&a.model, i18n.AssistantModel, models, a.status.Selection.Model, busy || a.running() || len(models) == 0, func(id string) {
-					a.action(func(ctx context.Context, s assistant.Snapshot, selected string) (string, error) {
-						return selected, a.runtime.SelectModel(ctx, s.Epoch, s.Revision, assistant.ModelSelection{Model: id})
-					})
-				})(gtx)
-			case 2:
-				return picker(&a.effort, i18n.AssistantEffort, efforts, a.status.Selection.ReasoningEffort, busy || a.running(), func(id string) {
-					a.action(func(ctx context.Context, s assistant.Snapshot, selected string) (string, error) {
-						return selected, a.runtime.SelectModel(ctx, s.Epoch, s.Revision, assistant.ModelSelection{Model: s.Selection.Model, ReasoningEffort: id})
-					})
-				})(gtx)
-			default:
-				return picker(&a.permission, i18n.AssistantPermission, modeChoices, mode, busy || (!a.status.Available || a.running()) && !a.status.FullAccess, func(id string) {
-					a.action(func(ctx context.Context, s assistant.Snapshot, selected string) (string, error) {
-						return selected, a.runtime.SetFullAccess(ctx, s.Epoch, s.Revision, id == "readwrite")
-					})
-				})(gtx)
-			}
+			return v.Surface(g, ui.SurfaceSpec{Fill: v.Colors.HoverSurface}, func(g layout.Context) layout.Dimensions {
+				return layout.UniformInset(10).Layout(g, func(g layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical, Gap: g.Dp(6)}.Layout(g,
+						layout.Rigid(text(notice)),
+						layout.Rigid(func(g layout.Context) layout.Dimensions {
+							if notice == i18n.AssistantLoading {
+								return layout.Dimensions{}
+							}
+							return button(&a.settings, i18n.AssistantOpenSettings, true, openSettings)(g)
+						}))
+				})
+			})
 		})
 	}
-	// Keep the composer pinned while the conversation controls, history and
-	// tool evidence scroll independently. A 665×480 sheet can still type and
-	// submit without scrolling through its conversation history.
-	scroll := func(gtx layout.Context) layout.Dimensions {
+	scroll := func(g layout.Context, v ui.View) layout.Dimensions {
 		list := &a.sheet.list
-		bounds := image.Rectangle{Min: v.Origin, Max: v.Origin.Add(gtx.Constraints.Max)}
-		scrollView := v.WithScrollAnchors(list)
-		a.overlay.ScrollOutsidePanel(gtx, list, bounds)
-		dims := scrollView.List(list).Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+		turns := append(slices.Clone(a.earlier), a.latest.Runs...)
+		bounds := image.Rectangle{Min: v.Origin, Max: v.Origin.Add(g.Constraints.Max)}
+		viewportHeight := g.Constraints.Max.Y
+		a.overlay.ScrollOutsidePanel(g, list, bounds)
+		dims := v.List(list).Layout(g, 1, func(g layout.Context, _ int) layout.Dimensions {
+			rows := []func(layout.Context, ui.View) layout.Dimensions{}
 			plain := func(w layout.Widget) func(layout.Context, ui.View) layout.Dimensions {
 				return func(g layout.Context, _ ui.View) layout.Dimensions { return w(g) }
 			}
-			rows := []func(layout.Context, ui.View) layout.Dimensions{plain(controlView), pickers, plain(text(i18n.AssistantPermissionHelp))}
-			if !a.status.Available {
-				notice := i18n.AssistantUnavailable
-				if a.status.Reason == "disabled" {
-					notice = i18n.AssistantDisabled
-				} else if a.status.Reason == "credentials_unavailable" {
-					notice = i18n.AssistantSetup
+			if a.err || a.reviewErr {
+				msg := i18n.AssistantFailed
+				if a.reviewErr {
+					msg = i18n.AssistantReviewFailed
 				}
-				rows = append(rows, plain(text(notice)), plain(button(&a.settings, i18n.AssistantOpenSettings, true, func() {
-					a.close()
-					s.pendingNavigation = &navigationRequest{target: navigationTarget{route: settingsRoute}, assistantSettings: true}
-				})))
-			}
-			if !a.enabledSelection() {
-				rows = append(rows, plain(text(i18n.AssistantModelUnavailable)))
-			}
-			if a.err {
-				rows = append(rows, plain(text(i18n.AssistantFailed)))
-			}
-			if a.reviewErr {
-				rows = append(rows, plain(text(i18n.AssistantReviewFailed)))
+				rows = append(rows, plain(text(msg)))
+				if !a.moreOpen {
+					rows = append(rows, plain(button(&a.refresh, i18n.AssistantRefresh, !busy, a.read)))
+				}
 			}
 			if a.navigationNotice != i18n.NoMessage {
 				rows = append(rows, plain(text(a.navigationNotice)))
 			}
+			if a.infoOpen {
+				rows = append(rows, plain(text(i18n.AssistantPermissionHelp)), plain(text(i18n.AssistantPrivacy)))
+				if a.voice.recorder != nil {
+					rows = append(rows, plain(text(i18n.AssistantVoicePrivacy)))
+				} else {
+					rows = append(rows, plain(text(i18n.AssistantVoiceUnsupported)))
+				}
+			}
 			if a.latest.Offset-len(a.earlier) > 0 {
 				rows = append(rows, plain(button(&a.older, i18n.AssistantEarlier, !busy, a.loadEarlier)))
 			}
-			turns := append(slices.Clone(a.earlier), a.latest.Runs...)
 			if len(turns) == 0 {
-				rows = append(rows, plain(text(i18n.AssistantEmpty)))
+				rows = append(rows, func(g layout.Context, v ui.View) layout.Dimensions {
+					if !a.infoOpen && !a.err && !a.reviewErr && a.navigationNotice == i18n.NoMessage {
+						g.Constraints.Min.Y = min(g.Constraints.Max.Y, viewportHeight)
+					}
+					return layout.Center.Layout(g, func(g layout.Context) layout.Dimensions {
+						g = ui.LimitWidth(g, 280)
+						g.Constraints.Min.Y = 0
+						return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle, Gap: g.Dp(12)}.Layout(g,
+							layout.Rigid(func(g layout.Context) layout.Dimensions {
+								return v.IconTile(g, lucide.Sparkles, 48, ui.Mix(v.Colors.Surface, v.Colors.Category[0], 0.18), v.Colors.Category[0])
+							}),
+							layout.Rigid(v.Body(ui.TextBody, l.Text(i18n.AssistantEmpty), v.Colors.SecondaryInk)),
+							layout.Rigid(func(g layout.Context) layout.Dimensions {
+								if !a.status.Available {
+									return layout.Dimensions{}
+								}
+								ids := []i18n.MessageID{i18n.AssistantSuggestPosition, i18n.AssistantSuggestChange, i18n.AssistantSuggestPage}
+								return layout.Flex{Axis: layout.Vertical, Gap: g.Dp(4)}.Layout(g,
+									layout.Rigid(button(&a.suggestions[0], ids[0], !busy, func() { a.prompt.Editor.SetText(l.Text(ids[0])); a.prompt.Focus(g) })),
+									layout.Rigid(button(&a.suggestions[1], ids[1], !busy, func() { a.prompt.Editor.SetText(l.Text(ids[1])); a.prompt.Focus(g) })),
+									layout.Rigid(button(&a.suggestions[2], ids[2], !busy, func() { a.prompt.Editor.SetText(l.Text(ids[2])); a.prompt.Focus(g) })))
+							}))
+					})
+				})
 			}
 			for _, turn := range turns {
-				rows = append(rows, func(gtx layout.Context, view ui.View) layout.Dimensions { return a.turn(gtx, view, turn) })
+				rows = append(rows, func(g layout.Context, v ui.View) layout.Dimensions { return a.turn(g, v, turn) })
 			}
 			if len(a.reviews) > 0 {
-				rows = append(rows, func(gtx layout.Context, view ui.View) layout.Dimensions { return a.operationResults(gtx, view) })
+				rows = append(rows, func(g layout.Context, v ui.View) layout.Dimensions { return a.operationResults(g, v) })
 			}
 			if a.latest.ID != "" {
-				rows = append(rows, func(gtx layout.Context, view ui.View) layout.Dimensions { return a.usageLayout(gtx, view) })
+				rows = append(rows, func(g layout.Context, v ui.View) layout.Dimensions { return a.usageLayout(g, v) })
 			}
-			rows = append(rows, plain(text(i18n.AssistantPrivacy)))
-			if a.voice.recorder != nil {
-				rows = append(rows, plain(text(i18n.AssistantVoicePrivacy)))
-			} else {
-				rows = append(rows, plain(text(i18n.AssistantVoiceUnsupported)))
-			}
-			return settingsFlow(gtx, scrollView, 10, rows...)
+			return settingsFlow(g, v.WithScrollAnchors(list), 10, rows...)
 		})
 		a.overlay.OffsetScrollAnchor(list, bounds)
 		return dims
 	}
-	composer := func(gtx layout.Context) layout.Dimensions {
-		action := button(&a.send, i18n.AssistantSend, !busy && !a.err && !a.reviewErr && a.status.Available && a.enabledSelection() && strings.TrimSpace(a.prompt.Text()) != "" && len(a.prompt.Text()) <= assistant.MaxPromptBytes, func() { a.start(s.assistantPageSelection(), s.trail.current().id, s.seenLedgerVersion) })
-		if a.running() {
-			run := a.latest.Runs[0]
-			action = button(&a.stop, i18n.AssistantStop, !busy, func() {
-				a.action(func(ctx context.Context, state assistant.Snapshot, id string) (string, error) {
-					return id, a.runtime.Cancel(ctx, state.Epoch, id, run.ID)
-				})
+	composer := func(g layout.Context, v ui.View) layout.Dimensions {
+		return v.Card(g, func(g layout.Context) layout.Dimensions {
+			pad := g.Dp(10)
+			v.Origin = v.Origin.Add(image.Pt(pad, pad))
+			return layout.UniformInset(10).Layout(g, func(g layout.Context) layout.Dimensions {
+				return settingsFlow(g, v, 6,
+					func(g layout.Context, v ui.View) layout.Dimensions {
+						return a.prompt.Layout(g, v, ui.FieldOptions{AccessibleName: l.Text(i18n.AssistantPrompt), Hint: i18n.AssistantPromptHint, MaxBytes: assistant.MaxPromptBytes, HideByteCount: true, Height: 44, Disabled: busy || a.running() || !a.status.Available})
+					},
+					func(g layout.Context, v ui.View) layout.Dimensions {
+						placeholder := ""
+						if !a.enabledSelection() {
+							placeholder = l.Text(i18n.AssistantChooseModel)
+						}
+						choose := func(g layout.Context, v ui.View) layout.Dimensions {
+							return picker(g, v, &a.model, i18n.AssistantModel, models, a.status.Selection.Model, placeholder, !ready || busy || a.running() || len(models) == 0, func(id string) {
+								a.action(func(ctx context.Context, s assistant.Snapshot, selected string) (string, error) {
+									return selected, a.runtime.SelectModel(ctx, s.Epoch, s.Revision, assistant.ModelSelection{Model: id})
+								})
+							})
+						}
+						if !a.enabledSelection() || len(efforts) <= 1 {
+							return choose(g, v)
+						}
+						return (ui.Grid{MinColumn: 130, Gap: 6, MaxColumns: 2}).Layout(g, v, 2, func(g layout.Context, v ui.View, i int) layout.Dimensions {
+							if i == 0 {
+								return choose(g, v)
+							}
+							return picker(g, v, &a.effort, i18n.AssistantEffort, efforts, a.status.Selection.ReasoningEffort, "", busy || a.running(), func(id string) {
+								a.action(func(ctx context.Context, s assistant.Snapshot, selected string) (string, error) {
+									return selected, a.runtime.SelectModel(ctx, s.Epoch, s.Revision, assistant.ModelSelection{Model: s.Selection.Model, ReasoningEffort: id})
+								})
+							})
+						})
+					},
+					func(g layout.Context, v ui.View) layout.Dimensions {
+						if !a.enabledSelection() && len(models) > 0 {
+							return text(i18n.AssistantModelUnavailable)(g)
+						}
+						return layout.Dimensions{}
+					},
+					func(g layout.Context, v ui.View) layout.Dimensions {
+						action := iconButton(&a.send, i18n.AssistantSend, lucide.ArrowRight, ui.ButtonPrimary, !busy && !a.err && !a.reviewErr && a.status.Available && a.enabledSelection() && strings.TrimSpace(a.prompt.Text()) != "" && len(a.prompt.Text()) <= assistant.MaxPromptBytes, func() { a.start(s.assistantPageSelection(), s.trail.current().id, s.seenLedgerVersion) })
+						if a.running() {
+							run := a.latest.Runs[0]
+							action = iconButton(&a.stop, i18n.AssistantStop, lucide.X, ui.ButtonOutline, !busy, func() {
+								a.action(func(ctx context.Context, state assistant.Snapshot, id string) (string, error) {
+									return id, a.runtime.Cancel(ctx, state.Epoch, id, run.ID)
+								})
+							})
+						}
+						return layout.Flex{Gap: g.Dp(6), Alignment: layout.Middle}.Layout(g,
+							layout.Flexed(1, func(g layout.Context) layout.Dimensions {
+								return picker(g, v, &a.permission, i18n.AssistantPermission, modeChoices, mode, "", busy || (!a.status.Available || a.running()) && !a.status.FullAccess, func(id string) {
+									a.action(func(ctx context.Context, s assistant.Snapshot, selected string) (string, error) {
+										return selected, a.runtime.SetFullAccess(ctx, s.Epoch, s.Revision, id == "readwrite")
+									})
+								})
+							}),
+							layout.Rigid(iconButton(&a.info, i18n.AssistantInformation, lucide.Info, ui.ButtonGhost, true, func() { a.infoOpen = !a.infoOpen })),
+							layout.Rigid(func(g layout.Context) layout.Dimensions { return a.voiceControls(g, v) }), layout.Rigid(action))
+					},
+					func(g layout.Context, _ ui.View) layout.Dimensions {
+						if a.status.FullAccess {
+							return text(i18n.AssistantPermissionHelp)(g)
+						}
+						return layout.Dimensions{}
+					})
 			})
-		}
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(6)}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return a.prompt.Layout(gtx, v, ui.FieldOptions{Label: i18n.AssistantPrompt, Hint: i18n.AssistantPromptHint, MaxBytes: assistant.MaxPromptBytes, Disabled: busy || a.running() || !a.status.Available})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				actions := []layout.Widget{func(gtx layout.Context) layout.Dimensions { return a.voiceControls(gtx, v) }, action}
-				return ui.Wrap{Gap: ui.Space8}.Layout(gtx, len(actions), func(gtx layout.Context, i int) layout.Dimensions { return actions[i](gtx) })
-			}))
+		})
 	}
-	return (ui.Column{Gap: 8, MinFill: 100}).Layout(gtx, ui.Fill(scroll), ui.Rigid(composer))
+	// Lay out the composer once before reserving its measured height. Then
+	// translate its popover anchor by the same offset as the recorded ops.
+	size := gtx.Constraints.Max
+	bottomCtx := gtx
+	bottomCtx.Constraints.Min.Y = 0
+	bottom := op.Record(gtx.Ops)
+	cd := composer(bottomCtx, v)
+	bottomCall := bottom.Stop()
+	y := max(0, size.Y-cd.Size.Y)
+	if trigger := a.overlay.Trigger; trigger == &a.model.Trigger || trigger == &a.effort.Trigger || trigger == &a.permission.Trigger {
+		a.overlay.OffsetAnchor(trigger, image.Pt(0, y), image.Rectangle{Min: v.Origin, Max: v.Origin.Add(size)})
+	}
+	topCtx := gtx
+	topCtx.Constraints.Min.Y = 0
+	topCtx.Constraints.Max.Y = max(0, y)
+	td := top(topCtx, v)
+	topHeight := td.Size.Y + gtx.Dp(8)
+	midHeight := max(0, y-topHeight-gtx.Dp(8))
+	middle := gtx
+	middle.Constraints = layout.Exact(image.Pt(size.X, midHeight))
+	midView := v
+	midView.Origin.Y += topHeight
+	push := op.Offset(image.Pt(0, topHeight)).Push(gtx.Ops)
+	scroll(middle, midView)
+	push.Pop()
+	push = op.Offset(image.Pt(0, y)).Push(gtx.Ops)
+	bottomCall.Add(gtx.Ops)
+	push.Pop()
+	return layout.Dimensions{Size: size}
+}
+
+func (a *desktopAssistant) statusNotice() i18n.MessageID {
+	switch {
+	case a.runtime == nil || a.status.Reason == "secure_runtime_unavailable" || a.status.Reason == assistantRuntimeUnavailable:
+		return i18n.AssistantUnavailable
+	case !a.loaded:
+		return i18n.AssistantLoading
+	case a.status.Reason == "disabled":
+		return i18n.AssistantDisabled
+	case a.status.Reason == "credentials_unavailable" || len(a.status.Config.Models()) == 0:
+		return i18n.AssistantSetup
+	case !a.status.Available:
+		return i18n.AssistantUnavailable
+	case !a.enabledSelection():
+		return i18n.AssistantModelUnavailable
+	default:
+		return i18n.NoMessage
+	}
 }
 
 func (a *desktopAssistant) turn(gtx layout.Context, v ui.View, run assistant.Run) layout.Dimensions {
@@ -753,7 +864,7 @@ func assistantEffortLabel(id string) i18n.MessageID {
 
 // The sheet uses existing Gio keyboard focus and confirmation semantics.
 func (a *desktopAssistant) focusTargets() []event.Tag {
-	targets := []event.Tag{&a.prompt.Editor, &a.name.Editor, &a.send, &a.stop, &a.settings, &a.refresh, &a.create, &a.rename, &a.remove, &a.saveName, &a.cancelName, &a.confirmDelete, &a.cancelDelete, &a.older, &a.expand, &a.conversation.Trigger, &a.model.Trigger, &a.effort.Trigger, &a.permission.Trigger, &a.voice.startButton, &a.voice.cancelButton, &a.usageButton}
+	targets := []event.Tag{&a.prompt.Editor, &a.name.Editor, &a.send, &a.stop, &a.settings, &a.refresh, &a.create, &a.rename, &a.remove, &a.saveName, &a.cancelName, &a.confirmDelete, &a.cancelDelete, &a.older, &a.expand, &a.conversation.Trigger, &a.model.Trigger, &a.effort.Trigger, &a.permission.Trigger, &a.voice.startButton, &a.voice.cancelButton, &a.usageButton, &a.more, &a.info, &a.suggestions[0], &a.suggestions[1], &a.suggestions[2]}
 	for _, detail := range a.toolDetails {
 		targets = append(targets, &detail.button)
 	}
@@ -764,9 +875,14 @@ func (a *desktopAssistant) focusTargets() []event.Tag {
 // collapse to the existing modal sheet on compact widths. The draft and run
 // controller are shared across both presentations.
 func (a *desktopAssistant) dock(gtx layout.Context, view ui.View, s *shell) layout.Dimensions {
-	width := min(gtx.Constraints.Max.X, gtx.Dp(440))
+	width := min(gtx.Constraints.Max.X, gtx.Dp(480))
+	if a.expanded {
+		width = gtx.Constraints.Max.X
+	} else {
+		view.Origin = image.Pt(max(0, s.assistantWindowWidth-width), 0)
+	}
 	gtx.Constraints = layout.Exact(image.Pt(width, gtx.Constraints.Max.Y))
-	view.Origin = image.Pt(max(0, s.assistantWindowWidth-width)+gtx.Dp(16), gtx.Dp(16))
+	view.Origin = view.Origin.Add(image.Pt(gtx.Dp(16), gtx.Dp(16)))
 	view.Overlay = &a.overlay
 	a.overlay.BeginFrame(gtx)
 	if a.overlay.Trigger == nil && a.sheet.dismissed(gtx, a.focusTargets()...) {
@@ -778,7 +894,23 @@ func (a *desktopAssistant) dock(gtx layout.Context, view ui.View, s *shell) layo
 			var headerHeight int
 			return (ui.Column{Gap: 12, MinFill: 160}).Layout(gtx,
 				ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-					dims := layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Flexed(1, view.Body(ui.TextHeading, view.Language.Text(i18n.AssistantTitle), view.Colors.Ink)), layout.Rigid(view.Button(&a.sheet.close, view.Language.Text(i18n.FieldDismiss))))
+					dims := layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(8)}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return view.IconTile(gtx, lucide.Sparkles, 28, ui.Mix(view.Colors.Surface, view.Colors.Category[0], 0.18), view.Colors.Category[0])
+						}),
+						layout.Flexed(1, view.Body(ui.TextHeading, view.Language.Text(i18n.AssistantTitle), view.Colors.Ink)),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							label := i18n.AssistantExpand
+							if a.expanded {
+								label = i18n.AssistantCollapse
+							}
+							if a.expand.Clicked(gtx) {
+								a.expanded = !a.expanded
+								gtx.Execute(op.InvalidateCmd{})
+							}
+							return view.ButtonOf(&a.expand, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Name: view.Language.Text(label), Icon: lucide.ArrowUpRight})(gtx)
+						}),
+						layout.Rigid(view.ButtonOf(&a.sheet.close, ui.ButtonSpec{Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Name: view.Language.Text(i18n.FieldDismiss), Icon: lucide.X})))
 					headerHeight = dims.Size.Y
 					return dims
 				}), ui.Fill(func(gtx layout.Context) layout.Dimensions {

@@ -2959,6 +2959,13 @@ const (
 	CloudRetry
 
 	AssistantTitle
+	AssistantConversations
+	AssistantConversationActions
+	AssistantChooseModel
+	AssistantInformation
+	AssistantSuggestPosition
+	AssistantSuggestChange
+	AssistantSuggestPage
 	AssistantSetup
 	AssistantDisabled
 	AssistantUnavailable

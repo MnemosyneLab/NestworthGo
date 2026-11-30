@@ -542,3 +542,48 @@ func TestGioAssistantFullLedgerDraftPreviewAndCancel(t *testing.T) {
 		t.Fatal("preview/cancel wrote or retained draft")
 	}
 }
+
+func TestAssistantStatusNoticeAndExpandedDraft(t *testing.T) {
+	fixture := newGioAssistantFixture(t)
+	r := fixture.open(t, nil)
+	defer r.Close()
+	h := newShellHarness(t)
+	h.size = image.Pt(1280, 800)
+	h.shell.attachAssistant(t.Context(), r, nil)
+	a := h.shell.assistantPanel
+	defer a.workers.Wait()
+	h.frame()
+	a.trigger.Click()
+	waitGioAssistant(t, h, func() bool { return a.open && a.loaded && a.pending == nil })
+	if msg := a.statusNotice(); msg != i18n.AssistantSetup && msg != i18n.AssistantDisabled {
+		t.Fatalf("unexpected initial status %v", msg)
+	}
+	enableGioAssistant(t, r)
+	a.nextRead = time.Time{}
+	waitGioAssistant(t, h, func() bool { return a.status.Available && a.pending == nil })
+	if a.statusNotice() != i18n.NoMessage {
+		t.Fatal("configured assistant incorrectly shows a notice")
+	}
+	a.prompt.Editor.SetText("Synthetic draft across presentation changes")
+	h.frame()
+	a.expand.Click()
+	h.frame()
+	if !a.expanded || a.prompt.Text() != "Synthetic draft across presentation changes" {
+		t.Fatal("expanded draft lost")
+	}
+	h.size = image.Pt(900, 680)
+	h.frame()
+	if !a.open || a.prompt.Text() != "Synthetic draft across presentation changes" {
+		t.Fatal("compact draft lost")
+	}
+	h.size = image.Pt(1280, 800)
+	h.frame()
+	a.expand.Click()
+	h.frame()
+	if a.expanded || a.prompt.Text() != "Synthetic draft across presentation changes" {
+		t.Fatal("collapse lost draft")
+	}
+	if fixture.calls.Load() != 0 {
+		t.Fatal("layout triggered provider")
+	}
+}
