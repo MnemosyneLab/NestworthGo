@@ -136,7 +136,7 @@ func (p *overviewPage) overviewTaskSummary(view ui.View) layout.Widget {
 		attention = &u.current.Counts.Attention
 	}
 	counts := [3]*int{attention, s.review, s.sessions}
-	fields := []ui.ColumnChild{ui.Rigid(view.Hairline), ui.Rigid(tradeTitle(view, i18n.NavTasks))}
+	fields := []ui.ColumnChild{ui.Rigid(view.Hairline), ui.Rigid(view.Body(ui.TextCaptionStrong, l.Text(i18n.NavTasks), view.Colors.Ink))}
 	fields = append(fields, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
 		rows := make([]ui.ColumnChild, 0, len(counts))
 		for i := range counts {

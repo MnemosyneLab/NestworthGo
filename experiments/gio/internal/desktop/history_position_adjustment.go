@@ -160,11 +160,21 @@ func (f *accountInvestment) adjustmentFields(view ui.View, origin *image.Point) 
 				d.quantity.Focus(gtx)
 				d.focusInput = false
 			}
-			return d.quantity.Layout(gtx, view, ui.FieldOptions{Label: i18n.QuantityAdjustQuantity, Disabled: !selected || d.previewing != nil})
+			options := ui.FieldOptions{Label: i18n.QuantityAdjustQuantity, Disabled: !selected || d.previewing != nil}
+			if d.generalRecordForm() {
+				options.Label, options.AccessibleName = i18n.LedgerQuantity, l.Text(i18n.QuantityAdjustQuantity)
+			}
+			return d.quantity.Layout(gtx, view, options)
 		}))
-	if a.adding && selected {
+	if a.adding && (selected || d.generalRecordForm()) {
 		fields = append(fields, field(func(gtx layout.Context) layout.Dimensions {
-			options := ui.FieldOptions{Label: i18n.QuantityAdjustCost, Disabled: d.previewing != nil}
+			options := ui.FieldOptions{Label: i18n.QuantityAdjustCost, Disabled: !selected || d.previewing != nil}
+			if d.generalRecordForm() {
+				options.Label, options.AccessibleName, options.Help = i18n.LedgerOptionalUnitCost, l.Text(i18n.QuantityAdjustCost), i18n.LedgerUnitCostHelp
+			}
+			if !selected {
+				return d.unitCost.Layout(gtx, view, options)
+			}
 			return d.unitCost.LayoutCurrency(gtx, view, options, item.Instrument.QuoteCurrency.String())
 		}))
 	}

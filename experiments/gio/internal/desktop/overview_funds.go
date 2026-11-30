@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"image"
 	"time"
 
 	"gioui.org/io/event"
@@ -118,13 +119,33 @@ func (f *overviewFunds) card(view ui.View) layout.Widget {
 		}, caption(i18n.OverviewFundsPriceHint))
 	}
 	header := view.Body(ui.TextHeading, l.Text(i18n.NavAvailableFunds), view.Colors.Ink)
-	if f.current != nil && f.open != nil {
-		label := l.Text(i18n.OverviewOpenFunds)
-		fields = append(fields, view.Hairline, func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, f.link(view, &f.detail, label, label, ""))
+	return func(gtx layout.Context) layout.Dimensions {
+		minimum := max(0, gtx.Constraints.Min.Y-2*gtx.Dp(ui.Space20))
+		return view.CardPadded(gtx, func(g layout.Context) layout.Dimensions {
+			rows := []ui.ColumnChild{ui.Rigid(header)}
+			for _, field := range fields {
+				rows = append(rows, ui.Rigid(field))
+			}
+			body := (ui.Column{Gap: ui.Space12}).Layout(g, rows...)
+			if f.current == nil || f.open == nil {
+				return body
+			}
+			label := l.Text(i18n.OverviewOpenFunds)
+			macro := op.Record(g.Ops)
+			footer := (ui.Column{Gap: ui.Space8}).Layout(g, ui.Rigid(view.Hairline),
+				ui.Rigid(func(g layout.Context) layout.Dimensions {
+					return layout.E.Layout(g, f.link(view, &f.detail, label, label, ""))
+				}))
+			call := macro.Stop()
+			natural := body.Size.Y + g.Dp(ui.Space12) + footer.Size.Y
+			off := op.Offset(image.Pt(0, max(natural, minimum)-footer.Size.Y)).Push(g.Ops)
+			call.Add(g.Ops)
+			off.Pop()
+			// CardPadded reports this natural size and separately honors the
+			// row's minimum paint height, so the grid can still shrink.
+			return layout.Dimensions{Size: image.Pt(g.Constraints.Max.X, natural)}
 		})
 	}
-	return fundsCardWithHeader(view, header, fields...)
 }
 
 func (f *overviewFunds) horizon(view ui.View, day string, title i18n.MessageID, rules *widget.Clickable) layout.Widget {
@@ -172,7 +193,7 @@ func (f *overviewFunds) horizon(view ui.View, day string, title i18n.MessageID, 
 					return view.Badge(gtx, tone, l.Text(status))
 				})
 			}),
-			ui.Rigid(view.Body(ui.TextMoneyMD, display, view.Colors.Ink)),
+			ui.Rigid(view.Body(ui.TextMoneyLG, display, view.Colors.Ink)),
 			ui.Rigid(view.Body(ui.TextCaption, l.Text(hint), view.Colors.SecondaryInk)),
 			ui.Rigid(rulesLine))
 	}

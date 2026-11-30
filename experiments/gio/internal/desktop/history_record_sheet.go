@@ -204,7 +204,7 @@ func (p *historyPage) layoutRecordChoices(gtx layout.Context, view ui.View) layo
 			ink = view.Colors.Category[7]
 		case i18n.HistoryCashDividend:
 			ink = view.Colors.Category[3]
-		case i18n.HistoryValueUpdate, i18n.HistoryPositionTransfer, i18n.LedgerQuantityAdjustment:
+		case i18n.HistoryValueUpdate, i18n.HistoryPositionTransfer, i18n.LedgerQuantityAdjustment, i18n.LedgerInvestmentQuantityAdjustment:
 			ink = view.Colors.Category[4]
 		case i18n.HistoryDebtDraw, i18n.HistoryDebtPayment:
 			ink = view.Colors.Category[6]
@@ -276,7 +276,7 @@ func (p *historyPage) layoutRecordChoices(gtx layout.Context, view ui.View) layo
 				investments.startLedgerInvestment(run, domain.ActivityCashDividend)
 			}),
 			position(&investments.custodyOpen, i18n.HistoryPositionTransfer, i18n.CustodyOpen, lucide.GitCompareArrows, investments.startCustody),
-			position(&investments.adjustmentOpen, i18n.LedgerQuantityAdjustment, i18n.QuantityAdjustOpen, lucide.Pencil, investments.startAdjustment),
+			position(&investments.adjustmentOpen, i18n.LedgerInvestmentQuantityAdjustment, i18n.QuantityAdjustOpen, lucide.Pencil, investments.startAdjustment),
 		}))
 	}
 	groups = append(groups, group(i18n.HistoryEntryDebt, []layout.Widget{

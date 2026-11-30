@@ -114,7 +114,11 @@ func (p *wealthHistoryPage) wealthAccountSummary(view ui.View, result *applicati
 		}
 		return view.CardPadded(gtx, func(g layout.Context) layout.Dimensions {
 			if !compared && len(statuses) == 2 && ui.WidthAtLeast(g, g.Constraints.Max.X, 400) {
-				return layout.Flex{Alignment: layout.Middle, Gap: g.Dp(ui.Space8)}.Layout(g, layout.Flexed(1, statuses[0]), layout.Rigid(statuses[1]))
+				return layout.Flex{Alignment: layout.Middle, Gap: g.Dp(ui.Space8)}.Layout(g, layout.Flexed(1, func(g layout.Context) layout.Dimensions {
+					dims := statuses[0](g)
+					dims.Size.X = g.Constraints.Max.X
+					return dims
+				}), layout.Rigid(statuses[1]))
 			}
 			return (ui.Wrap{Gap: ui.Space6, Middle: true}).Layout(g, len(statuses), func(g layout.Context, i int) layout.Dimensions { return statuses[i](g) })
 		})

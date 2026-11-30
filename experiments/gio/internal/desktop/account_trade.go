@@ -87,6 +87,14 @@ type accountInvestmentDraft struct {
 	uncertain, focusReview, focusInput     bool
 }
 
+// generalRecordForm identifies drafts opened by the global Ledger record
+// sheet. Custody and quantity adjustment retain their own position-source
+// loaders; only their presentation shares the standalone form.
+func (d *accountInvestmentDraft) generalRecordForm() bool {
+	return d.ledgerEntry || d.custody != nil && d.custody.scope.account.ID == "" ||
+		d.adjustment != nil && d.adjustment.scope.account.ID == ""
+}
+
 func (p *accountsPage) canFirstBuy() bool {
 	return p.canTradeAccount() && len(p.current.holdings) == 0
 }

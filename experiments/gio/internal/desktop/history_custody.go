@@ -209,6 +209,9 @@ func (f *accountInvestment) custodyFields(view ui.View, origin *image.Point) []l
 				next = &d.quantity.Editor
 			}
 			picker := ui.PickerField{Label: i18n.CustodyFromHolding, Origin: *origin, Disabled: d.previewing != nil, Next: next}
+			if d.generalRecordForm() {
+				picker.Label, picker.Name = i18n.LedgerFromHolding, i18n.CustodyFromHolding
+			}
 			c.fromPicker.Layout(gtx, view, picker, ui.SelectOptions{Items: from, Searchable: true}, c.from.String(), func(id string) {
 				if c.from.String() != id {
 					c.from = domain.HoldingID(id)
@@ -247,6 +250,9 @@ func (f *accountInvestment) custodyFields(view ui.View, origin *image.Point) []l
 			}
 			picker := ui.PickerField{Label: i18n.CustodyToAccount, Origin: *origin, Disabled: !selected || d.previewing != nil,
 				Next: &d.quantity.Editor}
+			if d.generalRecordForm() {
+				picker.Label, picker.Name = i18n.TransferTo, i18n.CustodyToAccount
+			}
 			if !lockedSource {
 				picker.Previous = &c.fromPicker.Trigger
 			}
@@ -257,7 +263,11 @@ func (f *accountInvestment) custodyFields(view ui.View, origin *image.Point) []l
 		}))
 	}
 	return append(fields, field(func(gtx layout.Context) layout.Dimensions {
-		return d.quantity.Layout(gtx, view, ui.FieldOptions{Label: i18n.CustodyQuantity, Disabled: !selected || d.previewing != nil})
+		options := ui.FieldOptions{Label: i18n.CustodyQuantity, Disabled: !selected || d.previewing != nil}
+		if d.generalRecordForm() {
+			options.Label, options.AccessibleName = i18n.LedgerQuantity, l.Text(i18n.CustodyQuantity)
+		}
+		return d.quantity.Layout(gtx, view, options)
 	}))
 }
 

@@ -1467,6 +1467,11 @@ const (
 	LedgerBuyOrSell
 	LedgerTradeSide
 	LedgerQuantityAdjustment
+	LedgerInvestmentQuantityAdjustment
+	LedgerFromHolding
+	LedgerQuantity
+	LedgerOptionalUnitCost
+	LedgerUnitCostHelp
 	LedgerPreview
 	LedgerConfirm
 	LedgerCapturedLocalTime

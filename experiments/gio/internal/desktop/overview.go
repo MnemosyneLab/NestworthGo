@@ -183,8 +183,9 @@ func (p *overviewPage) intro(gtx layout.Context, view ui.View) layout.Dimensions
 			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space16)}.Layout(gtx,
 				layout.Flexed(1, description),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
-					return layout.E.Layout(gtx, cluster)
+					width := min(gtx.Dp(410), gtx.Constraints.Max.X*2/5)
+					gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
+					return cluster(gtx)
 				}),
 			)
 		}
@@ -221,12 +222,12 @@ func (p *overviewPage) statusCluster(view ui.View) layout.Widget {
 	}
 	return func(gtx layout.Context) layout.Dimensions {
 		rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return (ui.Wrap{Gap: ui.Space8, Middle: true}).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions { return items[i](gtx) })
 			})
 		})}
 		if updated != nil {
-			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return layout.E.Layout(gtx, updated) }))
+			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions { return layout.W.Layout(gtx, updated) }))
 		}
 		return (ui.Column{Gap: ui.Space4}).Layout(gtx, rows...)
 	}
@@ -235,14 +236,21 @@ func (p *overviewPage) statusCluster(view ui.View) layout.Widget {
 // healthButton opens Data health and carries the number of open input gaps.
 func (p *overviewPage) healthButton(view ui.View) layout.Widget {
 	title := view.Language.Text(i18n.NavDataHealth)
+	name := title
+	var icon ui.Glyph
 	if report := p.healthScan.report; report != nil {
-		title = healthReportIndicator(view.Language, report)
+		name = healthReportIndicator(view.Language, report)
+		title = name
+		if report.IssueCount == 0 && !healthReportProvisional(report) {
+			title, icon = view.Language.Text(i18n.NavDataHealth), lucide.Check
+		}
 	} else if p.healthScan.reader == nil && len(p.current.value.MissingInputs) > 0 {
 		title = fmt.Sprintf(view.Language.Text(i18n.OverviewHealthIssues), len(p.current.value.MissingInputs))
+		name = title
 	}
 	return func(gtx layout.Context) layout.Dimensions {
 		view.Focus.Watch(gtx, &p.health)
-		return view.ButtonOf(&p.health, ui.ButtonSpec{Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: title, Name: title})(gtx)
+		return view.ButtonOf(&p.health, ui.ButtonSpec{Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: title, Name: name, Icon: icon})(gtx)
 	}
 }
 
@@ -503,7 +511,7 @@ func (p *overviewPage) totals(gtx layout.Context, view ui.View) layout.Dimension
 	l, colors := view.Language, view.Colors
 	caption, hero := overviewMoneyText(view, i18n.NetWorth, values.NetWorth)
 	return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space12)}.Layout(gtx,
+		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space16)}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return (ui.Wrap{Gap: ui.Space8, Middle: true}).Layout(gtx, 2, func(gtx layout.Context, i int) layout.Dimensions {
 					if i == 0 {
@@ -557,6 +565,9 @@ func overviewFigure(view ui.View, label i18n.MessageID, value domain.ValuationAm
 		figure := ui.TextMoneyMD
 		figure.Size = 20
 		figureInk := view.Colors.Ink
+		if label == i18n.Liabilities && value.Total != nil && value.Total.Amount == "0" {
+			ink = view.Colors.SecondaryInk
+		}
 		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space4)}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space6)}.Layout(gtx,

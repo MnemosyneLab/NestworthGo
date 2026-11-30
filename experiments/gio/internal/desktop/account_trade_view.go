@@ -66,8 +66,9 @@ func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run inv
 	origin := view.Origin
 	ledgerDividend := d.ledgerEntry && d.kind == domain.ActivityCashDividend
 	ledgerTrade := d.ledgerEntry && (d.kind == domain.ActivityBuy || d.kind == domain.ActivitySell)
+	generalRecord := d.generalRecordForm()
 	children := []layout.FlexChild{}
-	if !d.contextualSheet && !d.ledgerEntry {
+	if !d.contextualSheet && !generalRecord {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return fieldPosition(gtx, &origin, tradeTitle(view, labels.action))
 		}))
@@ -177,7 +178,7 @@ func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run inv
 			}),
 			layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionTimezone), zone), view.Colors.SecondaryInk)),
 		)
-		if d.ledgerEntry {
+		if generalRecord {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				msg := l.Text(i18n.LedgerManualLocalTime)
 				if captured := d.effectiveAt(); !captured.IsZero() {
@@ -224,7 +225,7 @@ func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run inv
 				if d.previewing != nil || !d.investmentFieldsVisible() || !d.investmentInputComplete() {
 					gtx = gtx.Disabled()
 				}
-				if d.ledgerEntry {
+				if generalRecord {
 					return view.ButtonOf(&d.preview, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: l.Text(i18n.LedgerPreview), Name: l.Text(labels.review)})(gtx)
 				}
 				return view.PrimaryButton(&d.preview, l.Text(labels.review))(gtx)

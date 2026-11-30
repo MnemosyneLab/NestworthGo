@@ -140,6 +140,14 @@ func (p *wealthHistoryPage) allocationRows(gtx layout.Context, view ui.View, res
 			analysisToggle(view, &a.debts, l.Text(i18n.Liabilities), a.liabilities))
 	}
 	rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+		if result.Right == nil {
+			return view.TabTrack(gtx, 2, func(g layout.Context, index int) layout.Dimensions {
+				if index == 0 {
+					return view.TabSegment(&a.byClass, l.Text(i18n.WealthAllocationClasses), !a.currency)(g)
+				}
+				return view.TabSegment(&a.byCurrency, l.Text(i18n.WealthAllocationCurrencies), a.currency)(g)
+			})
+		}
 		return (ui.Wrap{Gap: 8}).Layout(gtx, len(controls), func(gtx layout.Context, index int) layout.Dimensions {
 			return controls[index](gtx)
 		})
