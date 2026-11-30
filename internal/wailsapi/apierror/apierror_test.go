@@ -96,7 +96,7 @@ func TestWrapPreservesEveryDomainErrorCode(t *testing.T) {
 		domain.ErrTransferMismatch, domain.ErrInvalidTrade, domain.ErrHistoryUpdateFailed,
 		domain.ErrCostBasisRequired, domain.ErrStalePreview, domain.ErrRevisionConflict,
 		domain.ErrManagedPosition, domain.ErrUnsupportedPartialOperation, domain.ErrUnresolvedReservationRelease,
-		domain.ErrReceiptPending, domain.ErrUnsafeUndo,
+		domain.ErrReceiptPending, domain.ErrUnsafeUndo, domain.ErrReconciliationLinkedActivity,
 	}
 	for _, code := range codes {
 		wrapped := Wrap(&domain.Error{Code: code, Message: "message"})

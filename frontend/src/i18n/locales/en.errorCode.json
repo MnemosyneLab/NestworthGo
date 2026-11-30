@@ -41,6 +41,7 @@
   "provider_rate_limit": "The market data provider's rate limit was reached.",
   "provider_unavailable": "The market data provider is currently unavailable.",
   "receipt_pending": "Receipt is due and still unconfirmed.",
+  "reconciliation_linked_activity": "This change belongs to account reconciliation. Record a follow-up correction from reconciliation.",
   "revision_conflict": "This record was changed. Reload and try again.",
   "stale_preview": "This preview is out of date. Request a new preview before recording.",
   "transfer_mismatch": "The transfer amounts do not match.",

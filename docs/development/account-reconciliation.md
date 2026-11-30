@@ -146,6 +146,10 @@ before session status/financial token checks, so a completed session cannot bloc
 recovery of an already committed write. Unrelated writes during the same time
 interval never gain a session link.
 
+Ordinary Ledger Fix and Undo refuse an activity with a saved reconciliation
+link. Record a follow-up correction from the owning reconciliation workflow
+to preserve the original activity and its evidence.
+
 Direct balance/quantity/cost corrections reuse BuildReconciliationCommands and
 existing atomic batch commits. Missing income/expense/buy/sell uses the existing
 Record form and ledger tools. Added-quantity unitCost and whole-position totalCost

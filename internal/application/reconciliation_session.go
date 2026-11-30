@@ -719,7 +719,22 @@ func (s *Service) HasReconciliationActivityLink(ctx context.Context, account dom
 	if err != nil {
 		return false, err
 	}
-	return r.HasReconciliationActivityLink(ctx, h.ID.String(), account, activity)
+	return r.HasReconciliationActivityLink(ctx, h.ID.String(), &account, activity)
+}
+
+func (s *Service) rejectReconciliationActivity(ctx context.Context, activity domain.Activity) error {
+	repo, ok := s.repository.(ReconciliationRepository)
+	if !ok {
+		return nil
+	}
+	linked, err := repo.HasReconciliationActivityLink(ctx, activity.HouseholdID.String(), nil, activity.ID)
+	if err != nil {
+		return err
+	}
+	if linked {
+		return &domain.Error{Code: domain.ErrReconciliationLinkedActivity, Field: "activityId", Message: "this change belongs to account reconciliation; record a follow-up correction from reconciliation"}
+	}
+	return nil
 }
 
 // ValidateReconciliationLink fences previews as well as the repository's atomic

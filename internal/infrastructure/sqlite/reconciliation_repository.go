@@ -231,14 +231,15 @@ func (r *Repository) ReconciliationLinks(ctx context.Context, household, session
 	return result, rows.Err()
 }
 
-func (r *Repository) HasReconciliationActivityLink(ctx context.Context, household string, account domain.AccountID, activity domain.ActivityID) (bool, error) {
+func (r *Repository) HasReconciliationActivityLink(ctx context.Context, household string, account *domain.AccountID, activity domain.ActivityID) (bool, error) {
 	var linked bool
 	err := r.database.SQL.QueryRowContext(ctx, `
 SELECT EXISTS (
  SELECT 1 FROM reconciliation_sessions s
  JOIN reconciliation_links l ON l.session_id=s.id
- WHERE s.household_id=? AND l.account_id=? AND l.operation_id=? AND l.family='activity'
-)`, household, account.String(), activity.String()).Scan(&linked)
+ WHERE s.household_id=? AND l.operation_id=? AND l.family='activity'
+ AND (? IS NULL OR l.account_id=?)
+)`, household, activity.String(), account, account).Scan(&linked)
 	return linked, err
 }
 

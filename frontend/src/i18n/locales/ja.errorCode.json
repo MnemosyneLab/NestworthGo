@@ -41,6 +41,7 @@
   "provider_rate_limit": "データ提供元のリクエスト上限に達しました。",
   "provider_unavailable": "現在、データ提供元を利用できません。",
   "receipt_pending": "受取予定日を迎えましたが、入金はまだ確認されていません。",
+  "reconciliation_linked_activity": "この変更は口座照合に紐づいています。追加の修正は口座照合から記録してください。",
   "revision_conflict": "このレコードは変更されました。再読み込みしてから、もう一度お試しください。",
   "stale_preview": "プレビューの内容が古くなりました。記録する前に、もう一度プレビューしてください。",
   "transfer_mismatch": "資金移動の金額が一致しません。",

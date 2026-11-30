@@ -97,6 +97,9 @@ func (s *Service) prepareUndoChangeAt(ctx context.Context, activityID domain.Act
 	if err != nil {
 		return domain.ChangePreview{}, domain.ActivityCommit{}, err
 	}
+	if err := s.rejectReconciliationActivity(ctx, activity); err != nil {
+		return domain.ChangePreview{}, domain.ActivityCommit{}, err
+	}
 	if activity.ReversesActivityID != nil {
 		return domain.ChangePreview{}, domain.ActivityCommit{}, &domain.Error{Code: domain.ErrAlreadyUndone, Message: "a reversal cannot be undone again"}
 	}
@@ -252,6 +255,9 @@ func (s *Service) fixChangePlan(ctx context.Context, activityID domain.ActivityI
 	}
 	activity, err := s.repository.Activity(ctx, bootstrap.Household.ID, activityID)
 	if err != nil {
+		return correctionPlan{}, err
+	}
+	if err := s.rejectReconciliationActivity(ctx, activity); err != nil {
 		return correctionPlan{}, err
 	}
 	if activity.Kind == domain.ActivityCostAdjustment {

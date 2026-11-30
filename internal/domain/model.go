@@ -43,6 +43,7 @@ const (
 	ErrInsufficientQuantity         ErrorCode = "insufficient_quantity"
 	ErrAlreadyUndone                ErrorCode = "already_undone"
 	ErrCannotFixChange              ErrorCode = "cannot_fix_change"
+	ErrReconciliationLinkedActivity ErrorCode = "reconciliation_linked_activity"
 	ErrTransferMismatch             ErrorCode = "transfer_mismatch"
 	ErrInvalidTrade                 ErrorCode = "invalid_trade"
 	ErrHistoryUpdateFailed          ErrorCode = "history_update_failed"

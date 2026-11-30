@@ -41,6 +41,7 @@
   "provider_rate_limit": "已达到行情数据提供方的速率限制。",
   "provider_unavailable": "行情数据提供方当前不可用。",
   "receipt_pending": "到期款项尚未确认入账。",
+  "reconciliation_linked_activity": "此变动关联到一条账户对账记录。请在账户对账中另行记录更正。",
   "revision_conflict": "该记录已被更改。请刷新后重试。",
   "stale_preview": "预览已过期。请重新预览后再确认。",
   "transfer_mismatch": "转账金额不匹配。",

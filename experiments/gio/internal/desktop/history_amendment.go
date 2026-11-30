@@ -279,7 +279,7 @@ func (form *historyAmendmentDraft) amendmentProblem(err error, fallback i18n.Mes
 			return i18n.HistoryReversalArchived
 		}
 		return i18n.HistoryAmendmentRefused
-	case domain.ErrCannotFixChange, domain.ErrInvalidChangeTime:
+	case domain.ErrCannotFixChange, domain.ErrInvalidChangeTime, domain.ErrReconciliationLinkedActivity:
 		return i18n.HistoryAmendmentRefused
 	case domain.ErrValidation:
 		switch issue.Field {
