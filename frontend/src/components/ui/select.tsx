@@ -5,7 +5,7 @@ export const selectFieldClass = "h-9 min-h-9 min-w-0 rounded-lg border border-bo
 
 export type NativeSelectProps = React.SelectHTMLAttributes<HTMLSelectElement>;
 
-const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(({ className, children, ...props }, ref) => (
+const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(({ className, children, onKeyDown, ...props }, ref) => (
   <select
     ref={ref}
     className={cn(
@@ -13,6 +13,13 @@ const NativeSelect = React.forwardRef<HTMLSelectElement, NativeSelectProps>(({ c
       className,
     )}
     {...props}
+    onKeyDown={(event) => {
+      onKeyDown?.(event);
+      // Keep the dialog from preventing the browser's own picker dismissal.
+      if (event.key === "Escape" && event.currentTarget.matches(":is(:open)")) {
+        event.stopPropagation();
+      }
+    }}
   >
     {children}
   </select>

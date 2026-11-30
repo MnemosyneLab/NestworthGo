@@ -285,6 +285,8 @@ NativeSelect and FilterableSelect share the field, popup and option styles.
 NativeSelect styles the browser's picker with `appearance: base-select` where
 supported. Other engines use their native picker. Both paths retain native
 labels, form semantics, keyboard interaction and grouped options.
+When the browser reports a native picker open, Escape dismisses that picker
+before it can reach the parent Sheet. The next Escape can dismiss the Sheet.
 FilterableSelect uses the shared Popover positioner with viewport collision
 handling. Its search session starts empty and commits only an explicit option.
 Escape, Tab and blur cancel the query. IME composition never confirms an

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { NativeSelect } from "./select";
 import { useSheetConfirmation, hasUnresolvedSheetConfirmation } from "./sheet-confirmation";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "./sheet";
 
@@ -77,6 +78,39 @@ it("keeps the CSS viewport fallback and keyboard dismissal without VisualViewpor
   expect(frame.style.width).toBe("");
   expect(frame.style.transform).toBe("");
   await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it("lets an open native picker take Escape before dismissing its owner Sheet", async () => {
+  render(<Sheet>
+    <SheetTrigger>Add investment</SheetTrigger>
+    <SheetContent>
+      <SheetHeader><SheetTitle>New investment</SheetTitle></SheetHeader>
+      <NativeSelect aria-label="Type" defaultValue="stock">
+        <option value="stock">Stocks</option>
+        <option value="fund">Funds</option>
+      </NativeSelect>
+    </SheetContent>
+  </Sheet>);
+  const user = userEvent.setup();
+  const trigger = screen.getByRole("button", { name: "Add investment" });
+  await user.click(trigger);
+  const type = screen.getByRole("combobox", { name: "Type" });
+  await user.click(type);
+  // jsdom cannot open a platform picker. Supply only the browser-owned :open state.
+  const matches = type.matches.bind(type);
+  let pickerOpen = true;
+  vi.spyOn(type, "matches").mockImplementation(selector => selector === ":is(:open)" ? pickerOpen : matches(selector));
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  fireEvent(type, escape);
+  expect(escape.defaultPrevented).toBe(false);
+  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(type).toHaveFocus();
+  expect(type).toHaveValue("stock");
+
+  pickerOpen = false;
+  await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   await waitFor(() => expect(trigger).toHaveFocus());
 });
