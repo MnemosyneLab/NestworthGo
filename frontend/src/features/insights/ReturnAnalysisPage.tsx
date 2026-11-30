@@ -13,7 +13,7 @@ import { useAnalysisStore } from "@/stores/analysis";
 import { useHistoryOrigin } from "@/queries/history";
 import type { HistoryNavigationFilters } from "@/app/navigation";
 
-export function ReturnAnalysisPage({ onOpenAssetChanges, onOpenHistory }: { onOpenAssetChanges?: (analysis: AnalysisNavigationContext) => void; onOpenHistory?: (filters: HistoryNavigationFilters) => void }) {
+export function ReturnAnalysisPage({ onOpenAssetChanges, onOpenHistory }: { onOpenAssetChanges?: (analysis: AnalysisNavigationContext, returnFocus?: HTMLElement) => void; onOpenHistory?: (filters: HistoryNavigationFilters, returnFocus?: HTMLElement) => void }) {
   const { t } = useTranslation();
   const session = useAnalysisStore();
   const setFilters = useAnalysisStore((state) => state.setFilters);

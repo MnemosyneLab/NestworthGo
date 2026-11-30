@@ -20,6 +20,18 @@ vi.mock("../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/assistan
   provider: "unavailable", credentials: "unavailable", conversations: "memory", modelRuns: false, financialWrites: false, reason: "activation_incomplete" }) } }));
 
 const onboardingFixture = vi.hoisted(() => ({ enabled: false, completed: false }));
+const useRealAnalysisHistory = vi.hoisted(() => ({ enabled: false }));
+const { returnCalendar, returnDay, returnContribution, returnContributionItem, assetChange, assetDriverDetail, analysisCategories, analysisCategoryDetail, exactActivity } = vi.hoisted(() => ({
+  returnCalendar: vi.fn(),
+  returnDay: vi.fn(),
+  returnContribution: vi.fn(),
+  returnContributionItem: vi.fn(),
+  assetChange: vi.fn(),
+  assetDriverDetail: vi.fn(),
+  analysisCategories: vi.fn(),
+  analysisCategoryDetail: vi.fn(),
+  exactActivity: vi.fn(),
+}));
 
 const { startup, settingsLoad, settingsSave, listAccounts, listInstruments, accountValuations, portfolio, holdingsByAccounts, upcomingRead, scanHealth, historicalRead, historyOrigin, seriesRead, ordinaryRecord, useRealInstrumentDetail, reviewAlerts, instrumentGroups, reconciliationList, reconciliationLast, reconciliationGet } = vi.hoisted(() => ({
   seriesRead: vi.fn(),
@@ -179,9 +191,24 @@ vi.mock("../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/portfoli
 vi.mock("../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/history", () => ({
   Service: {
     HistoryOrigin: historyOrigin,
+    ListActivityPage: () => Promise.resolve({ activities: [], hasMore: false }),
+    Activity: exactActivity,
     HistoryMutationAllowed: () => Promise.resolve({}),
     PreviewChange: () => Promise.resolve({ resulting: [{ name: "Synthetic checking", amount: "1125", currency: "USD" }] }),
     RecordChange: (...args: unknown[]) => ordinaryRecord(...args),
+  },
+}));
+
+vi.mock("../bindings/github.com/waltwang/nestworth-go/internal/wailsapi/analysis", () => ({
+  Service: {
+    ReturnCalendar: returnCalendar,
+    ReturnDay: returnDay,
+    Contribution: returnContribution,
+    ContributionItem: returnContributionItem,
+    AssetChange: assetChange,
+    AssetDriverDetail: assetDriverDetail,
+    Categories: analysisCategories,
+    CategoryDetail: analysisCategoryDetail,
   },
 }));
 
@@ -291,6 +318,20 @@ beforeEach(() => {
   onboardingFixture.enabled = false; onboardingFixture.completed = false;
   queryClient.clear();
   historicalRead.mockReset().mockResolvedValue(defaultHistorical);
+  returnCalendar.mockReset().mockResolvedValue({
+    valuation: "base", currency: "USD", available: false, status: "unavailable", valuationForced: null,
+    summary: { amountStatus: "unavailable", returnRate: null, ratedDays: 0, totalDays: 0 },
+    months: null, cells: null, topContributors: null, issues: null,
+  });
+  returnDay.mockReset();
+  returnContribution.mockReset().mockResolvedValue({ available: false });
+  returnContributionItem.mockReset();
+  assetChange.mockReset().mockResolvedValue({ available: false });
+  assetDriverDetail.mockReset();
+  analysisCategories.mockReset().mockResolvedValue({ available: false });
+  analysisCategoryDetail.mockReset();
+  exactActivity.mockReset().mockResolvedValue(null);
+  useRealAnalysisHistory.enabled = false;
   seriesRead.mockReset();
   historyOrigin.mockReset().mockResolvedValue({ id: "origin-1", timezone: "UTC", startedAt: "2026-01-01T00:00:00Z" });
   scanHealth.mockReset().mockResolvedValue({ healthy: true, issueCount: 0, executableCount: 0, prerequisiteCount: 0, snapshotDays: 0, issues: [] });
@@ -794,7 +835,12 @@ it("preserves same-page Data Health gap focus history", async () => {
 });
 
 
-vi.mock("@/features/history/HistoryPage", () => ({ HistoryPage: ({ navigationFilters }: { navigationFilters?: unknown }) => <section aria-label="Synthetic transaction history"><pre>{JSON.stringify(navigationFilters)}</pre></section> }));
+vi.mock("@/features/history/HistoryPage", async () => {
+  const actual = await vi.importActual<typeof import("@/features/history/HistoryPage")>("@/features/history/HistoryPage");
+  return { HistoryPage: (props: Parameters<typeof actual.HistoryPage>[0]) => useRealAnalysisHistory.enabled
+    ? <actual.HistoryPage {...props} />
+    : <section aria-label="Synthetic transaction history"><pre>{JSON.stringify(props.navigationFilters)}</pre></section> };
+});
 
 afterEach(() => vi.useRealTimers());
 
@@ -1705,3 +1751,71 @@ it.each(["settings", "return-analysis"] as const)("opens current overview from h
   expect(await screen.findByRole("button", { name: "View current overview" })).toBeVisible();
   expect(historicalRead).toHaveBeenCalledTimes(reads);
 });
+
+it.each(["calendar day", "contribution ranking", "contribution detail row", "price change driver", "residual driver", "dividend category"] as const)(
+  "restores the initiating %s after leaving its sheet and navigating Back",
+  async source => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00Z"));
+    useAnalysisStore.getState().reset();
+    useAnalysisStore.getState().setFilters({ from: "2026-10-28", to: "2026-11-15", valuation: "native", includeCash: false });
+    useRealAnalysisHistory.enabled = source === "dividend category";
+    const date = "2026-11-12";
+    const amount = { amount: "25.0778", currency: "USD" };
+    const day = { date, returnAmount: amount, amountStatus: "complete", returnRate: "0.01", ratedDays: 1, totalDays: 1,
+      available: true, status: "ok", currency: "USD", valuation: "base", valuationForced: "base" };
+    returnCalendar.mockResolvedValue({ ...day, summary: day, cells: [day] });
+    returnDay.mockResolvedValue(day);
+    returnContribution.mockResolvedValue({ available: true, status: "ok", summary: { total: amount }, rows: [
+      { key: "synthetic-stock", label: "AAPL", amount, rate: "0.01", ratedDays: 19, totalDays: 19, status: "ok" },
+    ] });
+    returnContributionItem.mockResolvedValue({ amount, rate: "0.01", ratedDays: 19, totalDays: 19, status: "ok",
+      historyHint: { from: "2026-10-28", to: "2026-11-15", instrumentId: "synthetic-stock" } });
+    const price = { key: "price_change", bucket: "price_change", label: "Price Change", amount };
+    const residual = { key: "residual", bucket: "residual", label: "Unexplained difference", amount };
+    const dividend = { activityId: "synthetic-dividend", date, accountId: "acc-1", instrumentId: "synthetic-stock", amount };
+    assetChange.mockResolvedValue({ available: true, status: "ok", summary: { change: amount }, waterfall: [price, residual], groups: [{ key: "market", label: "Market", amount, rows: [price, residual] }] });
+    assetDriverDetail.mockResolvedValue({ available: true, status: "ok", byAccount: [], byInstrument: [], residualDetails: [{ ...dividend, componentKey: "synthetic-residual" }] });
+    analysisCategories.mockResolvedValue({ available: true, status: "ok", rows: [{ key: "synthetic-stock", label: "AAPL", amount }] });
+    analysisCategoryDetail.mockResolvedValue({ available: true, status: "ok", activityRefs: [dividend] });
+    exactActivity.mockResolvedValue({ id: dividend.activityId, kind: "cash_dividend", effectiveAt: `${date}T08:00:00Z`, effectiveLocalDate: date, note: "Synthetic dividend note", effects: [] });
+
+    const user = userEvent.setup();
+    render(<AppProviders><App /></AppProviders>);
+    const nav = await screen.findByRole("navigation", { name: i18n.t("ui.navigation.main") });
+    const isDriver = source === "price change driver" || source === "residual driver";
+    const sourcePage = isDriver || source === "dividend category" ? "Asset changes" : "Return analysis";
+    await user.click(within(nav).getByRole("button", { name: sourcePage }));
+
+    let trigger: HTMLElement;
+    if (isDriver) {
+      await user.click(await screen.findByRole("tab", { name: "Change drivers" }));
+      const attribution = await screen.findByRole("region", { name: "Change attribution" });
+      trigger = within(attribution).getByRole("button", { name: source === "price change driver" ? /Price Change/ : /Unexplained difference/ });
+    } else if (source === "dividend category") {
+      await user.click(await screen.findByRole("tab", { name: "Categories" }));
+      await user.selectOptions(await screen.findByRole("combobox", { name: "Category type" }), "dividend_interest");
+      trigger = await within(await screen.findByTestId("categories")).findByRole("button", { name: /AAPL/ });
+    } else if (source === "calendar day") {
+      trigger = within(await screen.findByTestId(`return-day-${date}`)).getByRole("button");
+    } else {
+      await user.click(await screen.findByRole("tab", { name: "Contribution" }));
+      const tab = await screen.findByTestId("contribution");
+      const root = source === "contribution ranking" ? await within(tab).findByTestId("contribution-ranking") : await within(tab).findByRole("list", { name: "Contribution" });
+      trigger = within(root).getByRole("button", { name: /AAPL/ });
+    }
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const detail = await screen.findByRole("dialog");
+    const destination = source === "price change driver" ? /Open return analysis/i : source === "calendar day" ? /View asset changes for this day/i : /View in ledger activity/i;
+    await user.click(await within(detail).findByRole("button", { name: destination }));
+    if (source === "dividend category") {
+      await waitFor(() => expect(exactActivity).toHaveBeenCalledWith(dividend.activityId));
+      const receipt = await screen.findByRole("dialog", { name: "Details" });
+      await user.click(within(receipt).getByRole("button", { name: "Close" }));
+    }
+    await user.click(await screen.findByRole("button", { name: new RegExp(`^Go back to ${sourcePage}`) }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(useAnalysisStore.getState()).toMatchObject({ from: "2026-10-28", to: "2026-11-15", valuation: "native", includeCash: false });
+  },
+);

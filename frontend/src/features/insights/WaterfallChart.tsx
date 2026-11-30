@@ -77,7 +77,7 @@ function waterfallReconciles(steps: WaterfallStep[]): boolean {
   return multiplyCanonical(difference, "1", 2) === "0";
 }
 
-export function WaterfallChart({ summary, rows, labels, onSelect }: { summary: AssetChangeSummaryDTO; rows: AssetChangeRowDTO[]; labels: { beginning: string; ending: string; amount: string; empty: string }; onSelect?: (key: string) => void }) {
+export function WaterfallChart({ summary, rows, labels, onSelect }: { summary: AssetChangeSummaryDTO; rows: AssetChangeRowDTO[]; labels: { beginning: string; ending: string; amount: string; empty: string }; onSelect?: (key: string, trigger: HTMLButtonElement) => void }) {
   const { t } = useTranslation();
   useThemeVersion();
   const theme = chartTheme();
@@ -101,7 +101,7 @@ export function WaterfallChart({ summary, rows, labels, onSelect }: { summary: A
           const width = Math.abs(chartNumber(step.amount) ?? 0) / limit * 50;
           const color = step.key === "residual" ? theme.warning : negative ? theme.gainNegative : theme.gainPositive;
           return (
-            <button key={step.key} type="button" disabled={!onSelect} onClick={() => onSelect?.(step.key)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 rounded-sm py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:hover:bg-muted/40 sm:grid-cols-[minmax(7rem,1fr)_minmax(0,2fr)_minmax(8rem,1fr)]">
+            <button key={step.key} type="button" disabled={!onSelect} onClick={(event) => onSelect?.(step.key, event.currentTarget)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 rounded-sm py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:hover:bg-muted/40 sm:grid-cols-[minmax(7rem,1fr)_minmax(0,2fr)_minmax(8rem,1fr)]">
               <span className="text-sm font-medium">{step.label}</span>
               <span className="relative col-span-2 row-start-2 h-6 sm:col-span-1 sm:row-start-auto" aria-hidden="true">
                 <span className="absolute inset-y-0 left-1/2 w-px bg-border" />

@@ -1,7 +1,7 @@
 import { compareCanonical } from "@/lib/money";
 import { AnalysisHealthLink } from "./AnalysisHealthLink";
 import { AssetValueSummary } from "./AssetValueSummary";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -81,12 +81,12 @@ function SummaryCard({ data, scope }: { data: AssetChangeDTO; scope: "portfolio"
   );
 }
 
-function DriverButton({ row, onSelect }: { row: AssetChangeRowDTO; onSelect: (row: AssetChangeRowDTO) => void }) {
+function DriverButton({ row, onSelect }: { row: AssetChangeRowDTO; onSelect: (key: string, trigger: HTMLButtonElement) => void }) {
   const { t } = useTranslation();
   const residual = row.bucket === "residual";
   return (
     <li>
-      <Button type="button" variant="ghost" className={`h-auto w-full justify-between rounded-md px-3 py-2 text-left ${residual ? "border border-warning/40 bg-warning/5 hover:bg-warning/10" : ""}`} onClick={() => onSelect(row)}>
+      <Button type="button" variant="ghost" className={`h-auto w-full justify-between rounded-md px-3 py-2 text-left ${residual ? "border border-warning/40 bg-warning/5 hover:bg-warning/10" : ""}`} onClick={(event) => onSelect(row.key, event.currentTarget)}>
         <span className="truncate">{row.label}</span>
         <span className={row.amount?.amount.startsWith("-") ? "shrink-0 text-gain-negative" : "shrink-0 text-gain-positive"}>{amountText(row.amount) || t("insights.unavailableAmount")}</span>
       </Button>
@@ -94,7 +94,7 @@ function DriverButton({ row, onSelect }: { row: AssetChangeRowDTO; onSelect: (ro
   );
 }
 
-function AttributionGroup({ group, onSelect }: { group: AssetChangeGroupDTO; onSelect: (row: AssetChangeRowDTO) => void }) {
+function AttributionGroup({ group, onSelect }: { group: AssetChangeGroupDTO; onSelect: (key: string, trigger: HTMLButtonElement) => void }) {
   const { t } = useTranslation();
   return (
     <Card>
@@ -185,7 +185,7 @@ function DriverDetailContent({ data, request, session, selected, isResidual, acc
   );
 }
 
-export function ChangeDriversTab({ request, session, scope, onOpenHistory, onOpenReturnAnalysis }: { request: AnalysisQueryRequest; session: AnalysisSessionState; scope: "portfolio" | "account" | "instrument"; onOpenHistory?: (filters: HistoryNavigationFilters) => void; onOpenReturnAnalysis?: (analysis: AnalysisNavigationContext) => void }) {
+export function ChangeDriversTab({ request, session, scope, onOpenHistory, onOpenReturnAnalysis }: { request: AnalysisQueryRequest; session: AnalysisSessionState; scope: "portfolio" | "account" | "instrument"; onOpenHistory?: (filters: HistoryNavigationFilters, activityId?: string, returnFocus?: HTMLElement) => void; onOpenReturnAnalysis?: (analysis: AnalysisNavigationContext, returnFocus?: HTMLElement) => void }) {
   const { t } = useTranslation();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const data = useAssetChange(request);
@@ -235,25 +235,30 @@ function ChangeDriversContent({ request, session, scope, result, rows, groups, r
   setSelectedKey: (key: string | null) => void;
   accountNames: Map<string, string>;
   instrumentNames: Map<string, string>;
-  onOpenHistory?: (filters: HistoryNavigationFilters) => void;
-  onOpenReturnAnalysis?: (analysis: AnalysisNavigationContext) => void;
+  onOpenHistory?: (filters: HistoryNavigationFilters, activityId?: string, returnFocus?: HTMLElement) => void;
+  onOpenReturnAnalysis?: (analysis: AnalysisNavigationContext, returnFocus?: HTMLElement) => void;
 }) {
   const { t } = useTranslation();
+  const driverTrigger = useRef<HTMLButtonElement | null>(null);
+  const selectDriver = (key: string, trigger: HTMLButtonElement) => {
+    driverTrigger.current = trigger;
+    setSelectedKey(key);
+  };
   return (
     <div className="flex flex-col gap-4" data-testid="change-drivers">
       {result.status === "partial" && <AnalysisHealthLink from={request.from} to={request.to} />}
       <SummaryCard data={result} scope={scope} />
-      <WaterfallChart summary={result.summary} rows={rows} onSelect={(key) => setSelectedKey(key)} labels={{ beginning: t("insights.beginningValue"), ending: t("insights.endingValue"), amount: t("insights.amount"), empty: t("insights.noAssetChangeData") }} />
+      <WaterfallChart summary={result.summary} rows={rows} onSelect={selectDriver} labels={{ beginning: t("insights.beginningValue"), ending: t("insights.endingValue"), amount: t("insights.amount"), empty: t("insights.noAssetChangeData") }} />
       <section className="flex flex-col gap-3" aria-label={t("insights.attribution")}>
         <h2 className="text-lg font-semibold">{t("insights.attribution")}</h2>
-        <div className="grid gap-3 lg:grid-cols-2">{groups.map((group) => <AttributionGroup key={group.key} group={group} onSelect={(row) => setSelectedKey(row.key)} />)}</div>
+        <div className="grid gap-3 lg:grid-cols-2">{groups.map((group) => <AttributionGroup key={group.key} group={group} onSelect={selectDriver} />)}</div>
         {residualIssueCount > 0 && !groups.some((group) => (group.rows ?? []).some((row) => row.bucket === "residual")) && residualRow && (
-          <Button type="button" variant="outline" className="self-start border-warning/40 bg-warning/5" onClick={() => setSelectedKey("residual")}>
+          <Button type="button" variant="outline" className="self-start border-warning/40 bg-warning/5" onClick={(event) => selectDriver("residual", event.currentTarget)}>
             {t("insights.residualIssues")} ({residualIssueCount})
           </Button>
         )}
       </section>
-      <DriverDetailSheet request={request} session={session} selected={selected} accountNames={accountNames} instrumentNames={instrumentNames} onOpenHistory={onOpenHistory ? filters => { setSelectedKey(null); onOpenHistory(filters); } : undefined} onOpenReturnAnalysis={onOpenReturnAnalysis ? analysis => { setSelectedKey(null); onOpenReturnAnalysis(analysis); } : undefined} onClose={() => setSelectedKey(null)} />
+      <DriverDetailSheet request={request} session={session} selected={selected} accountNames={accountNames} instrumentNames={instrumentNames} onOpenHistory={onOpenHistory ? filters => { setSelectedKey(null); onOpenHistory(filters, undefined, driverTrigger.current ?? undefined); } : undefined} onOpenReturnAnalysis={onOpenReturnAnalysis ? analysis => { setSelectedKey(null); onOpenReturnAnalysis(analysis, driverTrigger.current ?? undefined); } : undefined} onClose={() => setSelectedKey(null)} />
     </div>
   );
 }

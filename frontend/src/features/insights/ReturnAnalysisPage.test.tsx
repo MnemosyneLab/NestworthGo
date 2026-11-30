@@ -451,11 +451,12 @@ describe("ReturnAnalysisPage", () => {
     renderPage(onOpenAssetChanges);
 
     await screen.findByText("Partial coverage");
-    await user.click(within(screen.getByTestId("return-day-2026-09-01")).getByRole("button"));
+    const day = within(screen.getByTestId("return-day-2026-09-01")).getByRole("button");
+    await user.click(day);
     expect(await screen.findByRole("button", { name: "View asset changes for this day" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "View asset changes for this day" }));
 
-    expect(onOpenAssetChanges).toHaveBeenCalledWith(expect.objectContaining({ scope: "portfolio", includeCash: true, from: "2026-09-01", to: "2026-09-01" }));
+    expect(onOpenAssetChanges).toHaveBeenCalledWith(expect.objectContaining({ scope: "portfolio", includeCash: true, from: "2026-09-01", to: "2026-09-01" }), day);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
@@ -481,7 +482,7 @@ describe("ReturnAnalysisPage", () => {
     expect(onOpenAssetChanges).toHaveBeenCalledWith({
       scope: "instrument", scopeId: "i1", valuation: "native", includeCash: false, moreFilters,
       from: "2026-09-01", to: "2026-09-01",
-    });
+    }, day);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(useAnalysisStore.getState()).toMatchObject({ returnCursor: "2026-09", moreFilters });
   });
