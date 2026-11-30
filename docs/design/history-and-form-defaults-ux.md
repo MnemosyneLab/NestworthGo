@@ -353,12 +353,14 @@ Transfer corrections retain the original source fee and currency when omitted.
 An explicit zero removes the fee; a positive amount replaces it and must match
 the source currency. Preview and commit share this interpretation.
 
-A correction retains the original holding even after liquidation or archiving.
-The application validates at the original effective time and replays subsequent
-transactions. Archive exceptions apply only to the original record's endpoints;
-the persistence layer independently checks those immutable endpoint references.
-Current archive metadata is preserved. New transactions keep existing active
-endpoint and positive-quantity guards.
+For a fully closed archived holding, a historical trade correction keeps the
+original side, account, holding, instrument, currency, and quantity. The user
+can amend the monetary amounts and note. The application validates at the
+original effective time and replays subsequent transactions. Archive
+exceptions apply only to the original record's endpoints; the persistence
+layer independently checks those immutable endpoint references. Current
+archive metadata is preserved. New transactions keep existing active endpoint
+and positive-quantity guards.
 
 ## Exact default-time boundary
 

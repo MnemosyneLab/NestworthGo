@@ -22,6 +22,9 @@ func (s *Service) replayCorrection(ctx context.Context, original domain.Activity
 	if err != nil {
 		return correctionPlan{}, err
 	}
+	if err := validateClosedArchivedTradeCorrection(state, original.TradeDetail, command); err != nil {
+		return correctionPlan{}, err
+	}
 	activities, err := s.repository.ListActivitiesUntil(ctx, original.HouseholdID, s.clock())
 	if err != nil {
 		return correctionPlan{}, err
@@ -88,6 +91,25 @@ func (s *Service) replayCorrection(ctx context.Context, original domain.Activity
 	inverse.Resulting = correctionEndpointViews(state, inverse.Effects)
 	current := correctionEndpointViews(state, append(append([]domain.ActivityEffect{}, inverse.Effects...), replacement.Effects...))
 	return correctionPlan{inverse: inverse, replacement: replacement, projections: projections, current: current}, nil
+}
+
+// Check closeout scope against today's state before the replay lifts the
+// archive flag on the original trade's endpoints.
+func validateClosedArchivedTradeCorrection(state domain.ChangeState, original *domain.TradeDetail, command any) error {
+	if original == nil {
+		return nil
+	}
+	holding := state.Holdings[original.HoldingID]
+	if !holding.Archived || !holding.Current.IsZero() {
+		return nil
+	}
+	trade, ok := command.(domain.TradeInput)
+	if !ok || trade.Side != original.Side || trade.HoldingID != original.HoldingID || trade.SettlementAccountID != holding.AccountID ||
+		trade.InstrumentID != original.InstrumentID || trade.Gross.Currency() != original.Gross.Currency() ||
+		!trade.Quantity.Decimal().Equal(original.Quantity.Decimal()) {
+		return &domain.Error{Code: domain.ErrConflict, Field: "holdingId", Message: "a correction to a closed archived holding must keep the original trade's side, account, instrument, currency and quantity"}
+	}
+	return nil
 }
 
 func correctionEndpointViews(state domain.ChangeState, effects []domain.ActivityEffect) []domain.EndpointView {
