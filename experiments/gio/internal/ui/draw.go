@@ -28,49 +28,55 @@ func FillRoundRect(gtx layout.Context, bounds image.Rectangle, radius unit.Dp, f
 	paint.FillShape(gtx.Ops, fill, clip.UniformRRect(bounds, roundRadius(gtx, bounds, radius)).Op(gtx.Ops))
 }
 
-// StrokeRoundRect paints a border that lies fully inside bounds. A stroke is
-// centered on its path, so the path is inset by half the width.
+// StrokeRoundRect paints a border inside bounds.
 func StrokeRoundRect(gtx layout.Context, bounds image.Rectangle, radius, width unit.Dp, stroke color.NRGBA) {
 	w := max(1, gtx.Dp(width))
 	if stroke.A == 0 || bounds.Dx() <= w || bounds.Dy() <= w {
 		return
 	}
-	inset := float32(w) / 2
-	r := float32(roundRadius(gtx, bounds, radius)) - inset
-	if r < 0 {
-		r = 0
-	}
+	r := roundRadius(gtx, bounds, radius)
+	outerMin := f32.Pt(float32(bounds.Min.X), float32(bounds.Min.Y))
+	outerMax := f32.Pt(float32(bounds.Max.X), float32(bounds.Max.Y))
 	var p clip.Path
 	p.Begin(gtx.Ops)
-	roundedRectPath(&p,
-		f32.Pt(float32(bounds.Min.X)+inset, float32(bounds.Min.Y)+inset),
-		f32.Pt(float32(bounds.Max.X)-inset, float32(bounds.Max.Y)-inset), r)
+	if r >= w && !bounds.Inset(w).Empty() {
+		// Opposite winding cuts out the center. A single fill also composites
+		// translucent borders once and skips Gio's general stroke tessellation.
+		inset := f32.Pt(float32(w), float32(w))
+		roundedRectPath(&p, outerMin, outerMax, float32(r), false)
+		roundedRectPath(&p, outerMin.Add(inset), outerMax.Sub(inset), float32(r-w), true)
+		paint.FillShape(gtx.Ops, stroke, clip.Outline{Path: p.End()}.Op())
+		return
+	}
+	// Preserve Gio's round joins and narrow strokes when the inner radius
+	// would disappear or the two sides would meet.
+	half := float32(w) / 2
+	inset := f32.Pt(half, half)
+	roundedRectPath(&p, outerMin.Add(inset), outerMax.Sub(inset), max(0, float32(r)-half), false)
 	paint.FillShape(gtx.Ops, stroke, clip.Stroke{Path: p.End(), Width: float32(w)}.Op())
 }
 
-// roundedRectPath appends a closed rounded rectangle with the given radius.
-func roundedRectPath(p *clip.Path, min, max f32.Point, r float32) {
+// roundedRectPath appends a closed contour. Reversing X reflects the contour
+// across the rectangle's center, changing its winding without changing its shape.
+func roundedRectPath(p *clip.Path, lo, hi f32.Point, r float32, reverse bool) {
 	const k = 0.5522847498 // quarter-circle Bézier constant
-	r = minf(r, (max.X-min.X)/2, (max.Y-min.Y)/2)
-	c := r * k
-	p.MoveTo(f32.Pt(min.X+r, min.Y))
-	p.LineTo(f32.Pt(max.X-r, min.Y))
-	p.CubeTo(f32.Pt(max.X-r+c, min.Y), f32.Pt(max.X, min.Y+r-c), f32.Pt(max.X, min.Y+r))
-	p.LineTo(f32.Pt(max.X, max.Y-r))
-	p.CubeTo(f32.Pt(max.X, max.Y-r+c), f32.Pt(max.X-r+c, max.Y), f32.Pt(max.X-r, max.Y))
-	p.LineTo(f32.Pt(min.X+r, max.Y))
-	p.CubeTo(f32.Pt(min.X+r-c, max.Y), f32.Pt(min.X, max.Y-r+c), f32.Pt(min.X, max.Y-r))
-	p.LineTo(f32.Pt(min.X, min.Y+r))
-	p.CubeTo(f32.Pt(min.X, min.Y+r-c), f32.Pt(min.X+r-c, min.Y), f32.Pt(min.X+r, min.Y))
-	p.Close()
-}
-
-func minf(values ...float32) float32 {
-	least := values[0]
-	for _, v := range values[1:] {
-		least = min(least, v)
+	r = min(r, (hi.X-lo.X)/2, (hi.Y-lo.Y)/2)
+	rx := r
+	if reverse {
+		lo.X, hi.X = hi.X, lo.X
+		rx = -rx
 	}
-	return least
+	cx, cy := rx*k, r*k
+	p.MoveTo(f32.Pt(lo.X+rx, lo.Y))
+	p.LineTo(f32.Pt(hi.X-rx, lo.Y))
+	p.CubeTo(f32.Pt(hi.X-rx+cx, lo.Y), f32.Pt(hi.X, lo.Y+r-cy), f32.Pt(hi.X, lo.Y+r))
+	p.LineTo(f32.Pt(hi.X, hi.Y-r))
+	p.CubeTo(f32.Pt(hi.X, hi.Y-r+cy), f32.Pt(hi.X-rx+cx, hi.Y), f32.Pt(hi.X-rx, hi.Y))
+	p.LineTo(f32.Pt(lo.X+rx, hi.Y))
+	p.CubeTo(f32.Pt(lo.X+rx-cx, hi.Y), f32.Pt(lo.X, hi.Y-r+cy), f32.Pt(lo.X, hi.Y-r))
+	p.LineTo(f32.Pt(lo.X, lo.Y+r))
+	p.CubeTo(f32.Pt(lo.X, lo.Y+r-cy), f32.Pt(lo.X+rx-cx, lo.Y), f32.Pt(lo.X+rx, lo.Y))
+	p.Close()
 }
 
 // roundRadius converts a radius in dp to pixels, never exceeding half the
