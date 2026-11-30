@@ -381,20 +381,46 @@ func (p *portfolioPage) holdingSortRow(view ui.View, group domain.HoldingGroupKe
 	}
 }
 
-func sharedHoldingGroupHeader(view ui.View, group domain.HoldingGroupKey, count int, subtotals []domain.HoldingCurrencySubtotal, button *widget.Clickable, open, compact bool, toggle func()) layout.Widget {
+func holdingGroupDisclosure(view ui.View, group domain.HoldingGroupKey, count int, button *widget.Clickable, open, compact bool, toggle func()) layout.Widget {
 	l := view.Language
 	countLabel := i18n.PortfolioGroupCount
 	if count == 1 {
 		countLabel = i18n.PortfolioGroupOne
 	}
-	label := l.Text(holdingGroupLabel(group)) + " · " + fmt.Sprintf(l.Text(countLabel), count)
-	disclosure := func(gtx layout.Context) layout.Dimensions {
+	name := l.Text(holdingGroupLabel(group))
+	countText := fmt.Sprintf(l.Text(countLabel), count)
+	label := name + " · " + countText
+	return func(gtx layout.Context) layout.Dimensions {
 		if button.Clicked(gtx) {
 			toggle()
 			gtx.Execute(op.InvalidateCmd{})
 		}
-		return analysisDisclosure(view, button, label, open)(gtx)
+		if !compact {
+			return analysisDisclosure(view, button, label, open)(gtx)
+		}
+		// Keep the combined accessible name while giving the category
+		// and its count their own hierarchy in the grouped table.
+		chevron := lucide.ChevronRight
+		if open {
+			chevron = lucide.ChevronDown
+		}
+		return view.ButtonOf(button, ui.ButtonSpec{
+			Variant: ui.ButtonGhost, Size: ui.ButtonSmall, Name: label, Toggle: true, Selected: open,
+			Content: func(g layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle, Gap: g.Dp(ui.Space6)}.Layout(g,
+					layout.Rigid(func(g layout.Context) layout.Dimensions {
+						return ui.LayoutGlyph(g, chevron, 16, view.Colors.SecondaryInk)
+					}),
+					layout.Rigid(view.Body(ui.TextCaptionStrong, name, view.Colors.Ink)),
+					layout.Rigid(func(g layout.Context) layout.Dimensions { return view.Badge(g, ui.BadgeNeutral, countText) }))
+			},
+		})(gtx)
 	}
+}
+
+func sharedHoldingGroupHeader(view ui.View, group domain.HoldingGroupKey, count int, subtotals []domain.HoldingCurrencySubtotal, button *widget.Clickable, open, compact bool, toggle func()) layout.Widget {
+	l := view.Language
+	disclosure := holdingGroupDisclosure(view, group, count, button, open, compact, toggle)
 	return func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		if compact && len(subtotals) > 0 && ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, holdingTableWidth) {
@@ -419,18 +445,7 @@ func sharedHoldingGroupHeader(view ui.View, group domain.HoldingGroupKey, count 
 
 func portfolioHoldingGroupHeaderContent(view ui.View, group domain.HoldingGroupKey, count int, subtotals []domain.HoldingCurrencySubtotal, button *widget.Clickable, open, compact bool, toggle func()) layout.Widget {
 	l := view.Language
-	countLabel := i18n.PortfolioGroupCount
-	if count == 1 {
-		countLabel = i18n.PortfolioGroupOne
-	}
-	label := l.Text(holdingGroupLabel(group)) + " · " + fmt.Sprintf(l.Text(countLabel), count)
-	disclosure := func(gtx layout.Context) layout.Dimensions {
-		if button.Clicked(gtx) {
-			toggle()
-			gtx.Execute(op.InvalidateCmd{})
-		}
-		return analysisDisclosure(view, button, label, open)(gtx)
-	}
+	disclosure := holdingGroupDisclosure(view, group, count, button, open, compact, toggle)
 	return func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		if compact && len(subtotals) > 0 && ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, holdingTableWidth) {

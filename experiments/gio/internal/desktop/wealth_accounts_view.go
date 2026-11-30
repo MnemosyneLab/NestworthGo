@@ -73,6 +73,8 @@ func (p *wealthHistoryPage) layoutWealthTabs(gtx layout.Context, view ui.View) l
 	})
 }
 
+const wealthSummaryBeforeLensWidth = 900
+
 func (p *wealthHistoryPage) layoutWealthAccounts(gtx layout.Context, view ui.View, now time.Time) layout.Dimensions {
 	p.updateAccounts()
 	a, l := &p.accounts, view.Language
@@ -132,7 +134,15 @@ func (p *wealthHistoryPage) layoutWealthAccounts(gtx layout.Context, view ui.Vie
 	})
 	offset := controls.Size.Y + gtx.Dp(ui.Space12)
 	body := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-		rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutWealthTabs(gtx, view) })}
+		var rows []ui.ColumnChild
+		// Wails places the concise single-date summary before its lenses.
+		// Keep tabs within reach before the potentially tall comparison
+		// summary, and on narrower windows where controls already wrap.
+		lens := ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutWealthTabs(gtx, view) })
+		summaryFirst := width >= gtx.Dp(wealthSummaryBeforeLensWidth) && a.draft.mode == wealthSingleDay
+		if !summaryFirst {
+			rows = append(rows, lens)
+		}
 		result := a.visibleCapture()
 		if !p.validAccountDates(a.draft, now) {
 			result = nil
@@ -152,6 +162,9 @@ func (p *wealthHistoryPage) layoutWealthAccounts(gtx layout.Context, view ui.Vie
 			if result.Reconciliation != nil {
 				rows = append(rows, ui.Rigid(p.reconciliationSummary(view, result)))
 			}
+		}
+		if summaryFirst {
+			rows = append(rows, lens)
 		}
 		if result != nil {
 			switch p.lens {

@@ -13,6 +13,7 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
+	giotext "gioui.org/text"
 	"gioui.org/widget"
 	"github.com/google/uuid"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
@@ -533,7 +534,12 @@ func (a *desktopAssistant) body(gtx layout.Context, v ui.View, s *shell) layout.
 						return c.ID, e
 					})
 				})),
-				layout.Rigid(iconButton(&a.more, i18n.AssistantConversationActions, lucide.Ellipsis, ui.ButtonGhost, ready, func() { a.moreOpen = !a.moreOpen })),
+				layout.Rigid(func(g layout.Context) layout.Dimensions {
+					if a.selected == "" && !a.moreOpen {
+						return layout.Dimensions{}
+					}
+					return iconButton(&a.more, i18n.AssistantConversationActions, lucide.Ellipsis, ui.ButtonGhost, ready, func() { a.moreOpen = !a.moreOpen })(g)
+				}),
 			)
 		}, func(g layout.Context, v ui.View) layout.Dimensions {
 			if !a.moreOpen {
@@ -585,7 +591,13 @@ func (a *desktopAssistant) body(gtx layout.Context, v ui.View, s *shell) layout.
 			return v.Surface(g, ui.SurfaceSpec{Fill: v.Colors.HoverSurface}, func(g layout.Context) layout.Dimensions {
 				return layout.UniformInset(10).Layout(g, func(g layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Vertical, Gap: g.Dp(6)}.Layout(g,
-						layout.Rigid(text(notice)),
+						layout.Rigid(func(g layout.Context) layout.Dimensions {
+							return layout.Flex{Alignment: layout.Start, Gap: g.Dp(ui.Space8)}.Layout(g,
+								layout.Rigid(func(g layout.Context) layout.Dimensions {
+									return ui.LayoutGlyph(g, lucide.Info, 16, v.Colors.SecondaryInk)
+								}),
+								layout.Flexed(1, text(notice)))
+						}),
 						layout.Rigid(func(g layout.Context) layout.Dimensions {
 							if notice == i18n.AssistantLoading {
 								return layout.Dimensions{}
@@ -643,7 +655,11 @@ func (a *desktopAssistant) body(gtx layout.Context, v ui.View, s *shell) layout.
 							layout.Rigid(func(g layout.Context) layout.Dimensions {
 								return v.IconTile(g, lucide.Sparkles, 48, ui.Mix(v.Colors.Surface, v.Colors.Category[0], 0.18), v.Colors.Category[0])
 							}),
-							layout.Rigid(v.Body(ui.TextBody, l.Text(i18n.AssistantEmpty), v.Colors.SecondaryInk)),
+							layout.Rigid(func(g layout.Context) layout.Dimensions {
+								label := v.TextLabelStyle(ui.TextBody, l.Text(i18n.AssistantEmpty), v.Colors.SecondaryInk)
+								label.Alignment = giotext.Middle
+								return label.Layout(g)
+							}),
 							layout.Rigid(func(g layout.Context) layout.Dimensions {
 								if !a.status.Available {
 									return layout.Dimensions{}
@@ -693,9 +709,9 @@ func (a *desktopAssistant) body(gtx layout.Context, v ui.View, s *shell) layout.
 							})
 						}
 						if !a.enabledSelection() || len(efforts) <= 1 {
-							return choose(g, v)
+							return choose(ui.LimitWidth(g, 220), v)
 						}
-						return (ui.Grid{MinColumn: 130, Gap: 6, MaxColumns: 2}).Layout(g, v, 2, func(g layout.Context, v ui.View, i int) layout.Dimensions {
+						return (ui.Grid{MinColumn: 130, Gap: 6, MaxColumns: 2}).Layout(ui.LimitWidth(g, 376), v, 2, func(g layout.Context, v ui.View, i int) layout.Dimensions {
 							if i == 0 {
 								return choose(g, v)
 							}
@@ -723,14 +739,17 @@ func (a *desktopAssistant) body(gtx layout.Context, v ui.View, s *shell) layout.
 							})
 						}
 						return layout.Flex{Gap: g.Dp(6), Alignment: layout.Middle}.Layout(g,
-							layout.Flexed(1, func(g layout.Context) layout.Dimensions {
-								return picker(g, v, &a.permission, i18n.AssistantPermission, modeChoices, mode, "", busy || (!a.status.Available || a.running()) && !a.status.FullAccess, func(id string) {
+							layout.Rigid(func(g layout.Context) layout.Dimensions {
+								return picker(ui.LimitWidth(g, 166), v, &a.permission, i18n.AssistantPermission, modeChoices, mode, "", busy || (!a.status.Available || a.running()) && !a.status.FullAccess, func(id string) {
 									a.action(func(ctx context.Context, s assistant.Snapshot, selected string) (string, error) {
 										return selected, a.runtime.SetFullAccess(ctx, s.Epoch, s.Revision, id == "readwrite")
 									})
 								})
 							}),
 							layout.Rigid(iconButton(&a.info, i18n.AssistantInformation, lucide.Info, ui.ButtonGhost, true, func() { a.infoOpen = !a.infoOpen })),
+							layout.Flexed(1, func(g layout.Context) layout.Dimensions {
+								return layout.Dimensions{Size: image.Pt(g.Constraints.Max.X, 0)}
+							}),
 							layout.Rigid(func(g layout.Context) layout.Dimensions { return a.voiceControls(g, v) }), layout.Rigid(action))
 					},
 					func(g layout.Context, _ ui.View) layout.Dimensions {
