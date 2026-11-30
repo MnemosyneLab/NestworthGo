@@ -3,10 +3,10 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"gioui.org/app"
-	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -20,6 +20,8 @@ import (
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/pilot"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/preferences"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
+	"github.com/waltwang/nestworth-go/internal/domain"
+	"github.com/waltwang/nestworth-go/internal/infrastructure/sqlite"
 	"github.com/waltwang/nestworth-go/internal/settings"
 	recoveryapi "github.com/waltwang/nestworth-go/internal/wailsapi/recovery"
 )
@@ -29,11 +31,11 @@ import (
 // system defaults and receives no data or recovery services.
 func ShowStartupBlocked(reason i18n.MessageID, foundSchema, supportedSchema int, integrations Integrations) error {
 	window := new(app.Window)
-	height := 280
+	height := 440
 	if integrations.Recovery != nil {
-		height = 440
+		height = 640
 	}
-	window.Option(app.Title(pilot.DisplayName), app.Size(580, unit.Dp(height)), app.MinSize(430, 250))
+	window.Option(app.Title(pilot.DisplayName), app.Size(760, unit.Dp(height)), app.MinSize(430, 320))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancelUI := func() {
 		cancel()
@@ -78,9 +80,9 @@ func ShowStartupBlocked(reason i18n.MessageID, foundSchema, supportedSchema int,
 	ax := accessibility.New(window)
 	defer ax.Close()
 	var ops op.Ops
-	var closeButton, cloudButton widget.Clickable
+	var closeButton, cloudButton, diagnosisButton widget.Clickable
 	list := widget.List{List: layout.List{Axis: layout.Vertical}}
-	firstFrame, cloudOpen := true, false
+	firstFrame, cloudOpen, diagnosisOpen := true, false, false
 	events := newWindowEvents(window.Event, menu.Closed())
 	for {
 		next, open := events.Next()
@@ -117,61 +119,90 @@ func ShowStartupBlocked(reason i18n.MessageID, foundSchema, supportedSchema int,
 				firstFrame = false
 			}
 			layoutContent := func(gtx layout.Context) layout.Dimensions {
-				return layout.UniformInset(24).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return (ui.Column{Gap: ui.Space12, MinFill: 96}).Layout(gtx,
-						ui.Fill(func(gtx layout.Context) layout.Dimensions {
-							return view.List(&list).Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
-								l := view.Language
-								rows := []ui.ColumnChild{
-									ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-										return view.Label(gtx, l.Text(i18n.StartupBlocked), 24, font.Bold, colors.Ink)
-									}),
-									ui.Rigid(view.Message(l.Text(reason), colors.SecondaryInk)),
-								}
-								if supportedSchema > 0 && (reason == i18n.StartupUpgradeRequired || reason == i18n.StartupNewerDatabase) {
-									rows = append(rows, ui.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.BackupStartupSchema), foundSchema, supportedSchema), colors.SecondaryInk)))
-								}
-								if storage.available() {
-									rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-										if cloud.controlsBusy() {
-											gtx = gtx.Disabled()
-										}
-										return storage.restoreTrigger(gtx, view, restoreBlocked)
-									}))
-									if integrations.Cloud != nil {
-										rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-											if storage.busy() || cloud.busy() {
-												gtx = gtx.Disabled()
+				return layout.UniformInset(24).Layout(gtx, func(g layout.Context) layout.Dimensions {
+					return layout.Center.Layout(g, func(g layout.Context) layout.Dimensions {
+						g = ui.LimitWidth(g, 520)
+						g.Constraints.Min.Y = 0
+						// The review card scrolls when details or cloud recovery
+						// exceed the visible window. All recovery services keep
+						// their existing instance-lock/verification/quit semantics.
+						return view.List(&list).Layout(g, 1, func(g layout.Context, _ int) layout.Dimensions {
+							l := view.Language
+							title, guidance := startupBlockedCopy(reason)
+							return view.Card(g, func(g layout.Context) layout.Dimensions {
+								return layout.UniformInset(20).Layout(g, func(g layout.Context) layout.Dimensions {
+									rows := []layout.FlexChild{
+										layout.Rigid(view.Body(ui.TextHeading, l.Text(title), colors.Ink)),
+										layout.Rigid(view.Message(l.Text(reason), colors.SecondaryInk)),
+										layout.Rigid(view.Message(l.Text(guidance), colors.SecondaryInk)),
+									}
+									if supportedSchema > 0 && (reason == i18n.StartupUpgradeRequired || reason == i18n.StartupNewerDatabase) {
+										var accepted []string
+										for version := 1; version < supportedSchema; version++ {
+											if sqlite.SupportsSchemaVersion(version) {
+												accepted = append(accepted, fmt.Sprint(version))
 											}
-											if cloudButton.Clicked(gtx) {
+										}
+										schema := fmt.Sprintf(l.Text(i18n.StartupSchemaSupported), foundSchema, strings.Join(accepted, ", "), supportedSchema)
+										rows = append(rows, layout.Rigid(view.Message(schema, colors.SecondaryInk)))
+									}
+									rows = append(rows, layout.Rigid(func(g layout.Context) layout.Dimensions {
+										return view.Surface(g, ui.SurfaceSpec{Fill: ui.Mix(colors.Surface, colors.Warning, .12), Border: ui.Mix(colors.Divider, colors.Warning, .45)}, func(g layout.Context) layout.Dimensions {
+											return layout.UniformInset(10).Layout(g, view.Message(l.Text(i18n.StartupWritesBlocked), colors.Ink))
+										})
+									}), layout.Rigid(func(g layout.Context) layout.Dimensions {
+										if storage.busy() || cloud.controlsBusy() {
+											g = g.Disabled()
+										}
+										return layout.Flex{Alignment: layout.Start, Gap: g.Dp(8)}.Layout(g,
+											layout.Rigid(view.ButtonOf(&closeButton, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: l.Text(i18n.StartupQuitReopen), Name: l.Text(i18n.StartupQuit)})),
+											layout.Flexed(1, func(g layout.Context) layout.Dimensions {
+												if !storage.available() {
+													return layout.Dimensions{}
+												}
+												return storage.restoreTrigger(g, view, restoreBlocked)
+											}))
+									}), layout.Rigid(func(g layout.Context) layout.Dimensions {
+										if diagnosisButton.Clicked(g) {
+											diagnosisOpen = !diagnosisOpen
+											g.Execute(op.InvalidateCmd{})
+										}
+										return view.ButtonOf(&diagnosisButton, ui.ButtonSpec{Title: l.Text(i18n.StartupDiagnosis), Variant: ui.ButtonGhost, Toggle: true, Selected: diagnosisOpen})(g)
+									}))
+									if diagnosisOpen {
+										rows = append(rows, layout.Rigid(view.Message(l.Text(i18n.StartupDiagnosisHelp), colors.SecondaryInk)), layout.Rigid(view.Message(startupDiagnosticCode(reason, l), colors.SecondaryInk)))
+									}
+									if storage.available() && integrations.Cloud != nil {
+										rows = append(rows, layout.Rigid(func(g layout.Context) layout.Dimensions {
+											if storage.busy() || cloud.busy() {
+												g = g.Disabled()
+											}
+											if cloudButton.Clicked(g) {
 												cloudOpen = !cloudOpen
 												if !cloudOpen {
 													cloud.leave()
 												}
+												g.Execute(op.InvalidateCmd{})
 											}
-											return view.Button(&cloudButton, l.Text(i18n.CloudRecovery))(gtx)
+											return view.ButtonOf(&cloudButton, ui.ButtonSpec{Title: l.Text(i18n.CloudRecovery), Variant: ui.ButtonOutline, Toggle: true, Selected: cloudOpen})(g)
 										}))
 										if cloudOpen {
-											rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+											rows = append(rows, layout.Rigid(func(g layout.Context) layout.Dimensions {
 												if storage.busy() {
-													gtx = gtx.Disabled()
+													g = g.Disabled()
 												}
-												return cloud.card(gtx, view, state)
+												return cloud.card(g, view, state)
 											}))
 										}
 									}
-								}
-								return (ui.Column{Gap: ui.Space12}).Layout(gtx, rows...)
+									return layout.Flex{Axis: layout.Vertical, Gap: g.Dp(10)}.Layout(g, rows...)
+								})
 							})
-						}),
-						ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if storage.busy() || cloud.busy() {
-								gtx = gtx.Disabled()
-							}
-							return view.PrimaryButton(&closeButton, view.Language.Text(i18n.StartupQuit))(gtx)
-						}))
+						})
+					})
 				})
 			}
+
 			if storage.preview != nil {
 				accessibility.Hidden(gtx, layoutContent)
 				storage.layoutReview(windowContext, view)
@@ -197,4 +228,38 @@ func blockedPreferenceState(ctx context.Context, store *settings.Store, invalida
 	state.systemLocation, _ = time.LoadLocation(state.systemTimezone)
 	state.savedLocation, _ = time.LoadLocation(state.saved.Timezone)
 	return state
+}
+
+func startupBlockedCopy(reason i18n.MessageID) (i18n.MessageID, i18n.MessageID) {
+	switch reason {
+	case i18n.StartupUpgradeRequired:
+		return i18n.StartupUpgradeTitle, i18n.StartupUpgradeGuidance
+	case i18n.StartupNewerDatabase:
+		return i18n.StartupNewerTitle, i18n.StartupNewerGuidance
+	case i18n.StartupIntegrityFailed:
+		return i18n.StartupIntegrityTitle, i18n.StartupIntegrityGuidance
+	case i18n.StartupInUse:
+		return i18n.StartupInUseTitle, i18n.StartupInUseGuidance
+	case i18n.StartupRecoveryPending:
+		return i18n.StartupRecoveryTitle, i18n.StartupRecoveryGuidance
+	default:
+		return i18n.StartupUnavailableTitle, i18n.StartupUnavailableGuidance
+	}
+}
+
+func startupDiagnosticCode(reason i18n.MessageID, l i18n.Language) string {
+	switch reason {
+	case i18n.StartupUpgradeRequired:
+		return string(domain.ErrDatabaseUpgradeRequired)
+	case i18n.StartupNewerDatabase:
+		return string(domain.ErrDatabaseFromNewerVersion)
+	case i18n.StartupIntegrityFailed:
+		return string(domain.ErrDatabaseIntegrityFailed)
+	case i18n.StartupInUse:
+		return l.Text(i18n.StartupInUse)
+	case i18n.StartupRecoveryPending:
+		return l.Text(i18n.StartupRecoveryPending)
+	default:
+		return string(domain.ErrDatabaseUnavailable)
+	}
 }

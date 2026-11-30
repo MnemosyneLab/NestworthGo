@@ -358,3 +358,31 @@ func TestOnboardingDefaultCreatesHistoryAndACommitErrorCannotResubmit(t *testing
 		t.Fatalf("the default setup did not write today’s origin: %+v, %v", origin, err)
 	}
 }
+
+func TestOnboardingGuidedWideCreatesOnlyOneHousehold(t *testing.T) {
+	paths := prepareOnboardingProfile(t)
+	service, session := reopenOnboardingProfile(t, paths)
+	prefs := onboardedPreferenceState(t, paths, service, session)
+	page := newOnboardingPage(t.Context(), service, func() time.Time { return onboardingTestTime }, func() {})
+	h := newShellHarnessWithPages(t, ledgerPages{prefs: prefs})
+	h.size = image.Pt(1280, 800)
+	h.shell.onboarding = page
+	page.read()
+	page.workers.Wait()
+	prefs.wait()
+	h.frame()
+	h.frame()
+	assertPageLabel(t, &h.router, "Start your Household")
+	assertPageLabel(t, &h.router, "Nestworth is local-first. Your financial data stays in the local application unless you choose otherwise.")
+	setBankField(h, "Household name", &page.name, "Synthetic guided household")
+	setBankField(h, "Member name", &page.members[0].name, "Synthetic member")
+	h.click("Create household", false)
+	page.workers.Wait()
+	h.frame()
+	page.workers.Wait()
+	h.frame()
+	core, err := service.Bootstrap(t.Context())
+	if err != nil || core.Household == nil || core.Household.Name != "Synthetic guided household" || len(core.Members) != 1 {
+		t.Fatalf("guided submission: %+v %v", core, err)
+	}
+}

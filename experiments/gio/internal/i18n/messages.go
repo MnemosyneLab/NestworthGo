@@ -1196,6 +1196,34 @@ const (
 	NavigationBackTo
 	NavigationForwardTo
 	StartupBlocked
+	OnboardingDuration
+	OnboardingGuideTitle
+	OnboardingValueProposition
+	OnboardingPrivacyGuide
+	OnboardingNextStepGuide
+	OnboardingGuideDescription
+	OnboardingNameHint
+	OnboardingCurrencyHint
+	OnboardingHistoryGuide
+	OnboardingMemberHint
+	OnboardingGetStarted
+	StartupUpgradeTitle
+	StartupUpgradeGuidance
+	StartupNewerTitle
+	StartupNewerGuidance
+	StartupIntegrityTitle
+	StartupIntegrityGuidance
+	StartupInUseTitle
+	StartupInUseGuidance
+	StartupRecoveryTitle
+	StartupRecoveryGuidance
+	StartupUnavailableTitle
+	StartupUnavailableGuidance
+	StartupSchemaSupported
+	StartupWritesBlocked
+	StartupQuitReopen
+	StartupDiagnosis
+	StartupDiagnosisHelp
 	StartupInUse
 	StartupRecoveryPending
 	StartupUnavailable
