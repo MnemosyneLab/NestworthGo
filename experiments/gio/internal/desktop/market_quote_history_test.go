@@ -36,8 +36,7 @@ func TestMarketQuoteHistoryTableRetainsUnplottedCurrency(t *testing.T) {
 	}}}
 	h := newShellHarness(t)
 	h.shell.prefs.saved.Language = settings.LanguageEnglish
-	h.shell.trail = newNavigationTrail(componentPreviewRoute)
-	h.shell.routes[componentPreviewRoute].body = func(gtx layout.Context, view ui.View) layout.Dimensions {
+	h.shell.routes[overviewRoute].body = func(gtx layout.Context, view ui.View) layout.Dimensions {
 		return quoteHistoryChart(view, history)(gtx)
 	}
 	h.frame()

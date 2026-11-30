@@ -285,7 +285,6 @@ var japaneseCatalog = catalog{
 	HealthRepairLatestCount:     "最新データの確認 · 銘柄 %d、通貨ペア %d",
 
 	NavSettings:              "設定",
-	NavComponentPreview:      "コンポーネントプレビュー",
 	GroupActivity:            "アクティビティ",
 	GroupInsights:            "分析",
 	GroupManage:              "管理",

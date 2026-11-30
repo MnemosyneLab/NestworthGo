@@ -49,13 +49,19 @@ func newShellHarnessWithPages(t *testing.T, pages ledgerPages) *previewHarness {
 	return &previewHarness{t: t, shell: newShell(brand, brand, pages), size: image.Pt(1120, 840), now: time.Unix(1, 0)}
 }
 
+// installControlFixture mounts the synthetic form in the test shell's Directory
+// slot so interaction tests can navigate to it with real sidebar and history controls.
+func (h *previewHarness) installControlFixture() *componentPreview {
+	h.preview = newComponentPreview()
+	h.shell.routes[directoryRoute].body = h.preview.layout
+	return h.preview
+}
+
 func newPreviewHarness(t *testing.T) *previewHarness {
 	t.Helper()
 	h := newShellHarness(t)
-	preview := newComponentPreview()
-	h.preview = preview
-	h.shell.routes[componentPreviewRoute].body = preview.layout
-	h.shell.trail = newNavigationTrail(componentPreviewRoute)
+	h.installControlFixture()
+	h.shell.trail = newNavigationTrail(directoryRoute)
 	h.shell.prefs.saved.Language = settings.LanguageEnglish
 	h.frame()
 	return h

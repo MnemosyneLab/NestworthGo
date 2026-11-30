@@ -285,7 +285,6 @@ var englishCatalog = catalog{
 	HealthRepairLatestCount:     "Latest checks · %d instruments, %d FX pairs",
 
 	NavSettings:              "Settings",
-	NavComponentPreview:      "Component Preview",
 	GroupActivity:            "Activity",
 	GroupInsights:            "Insights",
 	GroupManage:              "Manage",

@@ -285,7 +285,6 @@ var simplifiedChineseCatalog = catalog{
 	HealthRepairLatestCount:     "最新数据检查 · %d 个标的、%d 个货币对",
 
 	NavSettings:              "设置",
-	NavComponentPreview:      "组件预览",
 	GroupActivity:            "活动",
 	GroupInsights:            "洞察",
 	GroupManage:              "管理",

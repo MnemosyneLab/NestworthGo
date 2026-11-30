@@ -1,12 +1,11 @@
-# Gio desktop foundation and component preview
+# Gio desktop foundation
 
 ## Status and scope
 
 The Gio desktop uses its own local Nestworth profile. It includes
 household onboarding, live Overview, account browsing and standard bank
-account creation, General settings, Ledger activity, Directory and a
-Component Preview page for the shared controls. Wails remains the
-production desktop. The roadmap records workflow coverage and acceptance
+account creation, General settings, Ledger activity and Directory. Wails
+remains the production desktop. The roadmap records workflow coverage and acceptance
 evidence for each stage. [Preview guide](../README.md) · [Migration roadmap](roadmap.md) · [Shared Wails control contract](../../../docs/development/frontend-controls.md)
 
 ## Startup and ledger ownership
@@ -80,9 +79,8 @@ part of that native run.
   selected value and the control owns the current search session and active row.
   The controls live in their own [ui package](../internal/ui). The
   [desktop package](../internal/desktop) composes them into pages and the shell.
-- The component preview uses in-memory fixtures. Directory calls
-  the same Go application service methods as the Wails directory for creation,
-  renaming, archiving, restoring and listing. The domain owns name validation,
+- Directory calls the same Go application service methods as the Wails
+  directory for creation, renaming, archiving, restoring and listing. The domain owns name validation,
   the allowed types and default icons. Name search runs over the selected list
   scope and survives each write. After a successful write, the pilot reloads
   authoritative rows. A failed reload keeps the previous rows readable with
@@ -135,8 +133,8 @@ Each Directory visit remembers its active tab, name filter, archive scope and
 scroll anchor. Account lists remember the institution scope, archive filter
 and scroll. **View accounts** on an institution opens a scoped list. Returning
 from detail restores the source list and its account button when visible.
-Overview, History, General settings and Component Preview remember their
-scroll. Pages keep their mounted drafts, editor selections and query results.
+Overview, History and General settings remember their scroll position.
+Pages keep their mounted drafts, editor selections and query results.
 On traversal, the shell restores the previous control when it is still drawn
 and enabled. The page heading is the fallback. A reused form keeps its live
 draft or committed state without replaying its submit action.
@@ -195,8 +193,7 @@ origin from the existing application services. [Preferences adapter](../internal
 The shared controls use Gio's editor, click targets and scrolling lists.
 Page code supplies labels, help text and validation errors. The control
 registers input and semantic operations and draws the corresponding visual
-state. The Settings timezone picker and the component preview's institution
-picker use the same searchable select. [Shared controls](../internal/ui) · [Gio widget architecture](https://gioui.org/doc/architecture/widget)
+state. The Settings timezone picker uses the shared searchable select. [Shared controls](../internal/ui) · [Gio widget architecture](https://gioui.org/doc/architecture/widget)
 
 | Control | Wails precedent | Interaction contract |
 | --- | --- | --- |
@@ -310,38 +307,18 @@ Wails assets change. Regeneration uses Pillow and Inkscape. The Gio catalog
 test checks the presentation manifest and source asset digests. Preview builds
 include the Wails license and provenance files.
 
-## Component preview page
-
-Open **Manage → Component Preview** from the sidebar to exercise controls in all four
-languages and both appearances. Use the sidebar for live changes and Settings
-for the accent palette.
-
-The main example is a working synthetic form with institution name, notes,
-standalone institution search, account type select, searchable institution
-select, effective date, and effective time. A results panel shows search text,
-committed values, and a submit counter so an accidental selection or submit is
-visible. Put the results alongside the form when there is room and below it in
-a narrow window. Include focused examples for validation errors, disabled and
-read-only fields, no search matches, long option lists, and date bounds. The
-form and examples use the same component implementations as the pilot page.
-
 ## Interaction acceptance
 
-Use the multiline **Notes** field in Component Preview to check native IME
-candidate placement, confirmation and editing across lines. Use the rest of
-the form to exercise clipboard, focus, dismissal, empty values, disabled
-options, leap days, midnight and popup
-position near the edge of a narrow window. Check language and appearance
-switches while a draft or selection is active. Use the actual Settings and
-Institutions routes to exercise saving, retrying and reopening the same
-isolated fixture. The roadmap records the evidence available for each stage.
+On macOS, use the multiline note in Ledger activity's repeat form to check
+Pinyin candidate placement, confirmation and editing across lines. Verify
+that confirming a candidate updates the draft once and leaves the form open.
+Use Settings and Institutions to check focus restoration, keyboard selection,
+Escape dismissal, saving, retrying and reopening the isolated fixture.
+Repeat in narrow windows with long translated labels and both appearances.
 
 Automated checks cover translation keys, formatting, value validation, and
-control state transitions. On macOS, verify Tab and Shift-Tab order,
-focus restoration, Pinyin candidate positioning and confirmation, option
-selection with Return, and dismissal with Escape. Confirming a candidate must
-preserve both the submit count and selected option. Repeat these checks in
-narrow windows with long translated labels and both appearances.
+control state transitions. Synthetic form and chart fixtures also exercise
+shared controls in the shell frame tests and optional visual snapshots.
 
 The macOS preview publishes the Gio frame's semantic tree through AppKit.
 Buttons invoke existing Gio actions. Text fields expose focus, values and

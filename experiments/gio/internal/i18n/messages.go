@@ -293,7 +293,6 @@ const (
 	HealthRepairHistoryRequired
 	HealthRepairLatestCount
 	NavSettings
-	NavComponentPreview
 	GroupActivity
 	GroupInsights
 	GroupManage

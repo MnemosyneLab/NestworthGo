@@ -38,8 +38,8 @@ func TestCatalogCoverage(t *testing.T) {
 			}
 		}
 	}
-	if got := Language("unknown").Text(NavComponentPreview); got != English.Text(NavComponentPreview) {
-		t.Errorf("unknown language gave %q instead of the English preview label", got)
+	if got := Language("unknown").Text(NavSettings); got != English.Text(NavSettings) {
+		t.Errorf("unknown language gave %q instead of the English settings label", got)
 	}
 }
 

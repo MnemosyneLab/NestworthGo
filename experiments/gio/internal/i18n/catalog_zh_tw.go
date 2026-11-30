@@ -285,7 +285,6 @@ var traditionalChineseCatalog = catalog{
 	HealthRepairLatestCount:     "最新資料檢查 · %d 個標的、%d 個貨幣對",
 
 	NavSettings:              "設定",
-	NavComponentPreview:      "元件預覽",
 	GroupActivity:            "活動",
 	GroupInsights:            "洞察",
 	GroupManage:              "管理",

@@ -29,20 +29,19 @@ import (
 type routeID string
 
 const (
-	overviewRoute         routeID = "overview"
-	accountsRoute         routeID = "accounts"
-	fundsRoute            routeID = "available-funds"
-	portfolioRoute        routeID = "portfolio"
-	wealthHistoryRoute    routeID = "historical-overview"
-	returnAnalysisRoute   routeID = "returns"
-	assetChangesRoute     routeID = "asset-changes"
-	tasksRoute            routeID = "tasks"
-	historyRoute          routeID = "history"
-	directoryRoute        routeID = "directory"
-	marketDataRoute       routeID = "market-data"
-	dataHealthRoute       routeID = "data-health"
-	settingsRoute         routeID = "settings"
-	componentPreviewRoute routeID = "component-preview"
+	overviewRoute       routeID = "overview"
+	accountsRoute       routeID = "accounts"
+	fundsRoute          routeID = "available-funds"
+	portfolioRoute      routeID = "portfolio"
+	wealthHistoryRoute  routeID = "historical-overview"
+	returnAnalysisRoute routeID = "returns"
+	assetChangesRoute   routeID = "asset-changes"
+	tasksRoute          routeID = "tasks"
+	historyRoute        routeID = "history"
+	directoryRoute      routeID = "directory"
+	marketDataRoute     routeID = "market-data"
+	dataHealthRoute     routeID = "data-health"
+	settingsRoute       routeID = "settings"
 )
 
 const (
@@ -115,7 +114,6 @@ type shell struct {
 	marketData                            *marketDataPage
 	dataHealth                            *dataHealthPage
 	maintenanceTabs                       [2]widget.Clickable
-	componentPreview                      *componentPreview
 	preferences                           sessionPreferences
 	theme                                 *material.Theme
 	wordmark                              widget.Image
@@ -147,7 +145,6 @@ type shell struct {
 }
 
 func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {
-	preview := newComponentPreview()
 	var directoryLayout, historyLayout, overviewLayout, accountsLayout, portfolioLayout, fundsLayout, tasksLayout pageLayout
 	var wealthHistoryLayout, returnAnalysisLayout, assetChangesLayout, marketDataLayout pageLayout
 	if pages.directory != nil {
@@ -184,28 +181,27 @@ func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {
 		marketDataLayout = pages.marketData.layout
 	}
 	s := &shell{
-		prefs:            pages.prefs,
-		settingsPage:     newSettingsPage(pages.prefs),
-		directory:        pages.directory,
-		historyPage:      pages.history,
-		overviewPage:     pages.overview,
-		funds:            pages.funds,
-		tasks:            pages.tasks,
-		accounts:         pages.accounts,
-		portfolio:        pages.portfolio,
-		wealthHistory:    pages.wealthHistory,
-		returns:          pages.returns,
-		assets:           pages.assets,
-		marketData:       pages.marketData,
-		dataHealth:       pages.dataHealth,
-		componentPreview: preview,
-		preferences:      sessionPreferences{language: i18n.SimplifiedChinese},
-		theme:            ui.NewTheme(),
-		wordmark:         widget.Image{Src: paint.NewImageOp(wordmark), Fit: widget.Contain},
-		mark:             widget.Image{Src: paint.NewImageOp(mark), Fit: widget.Contain},
-		trail:            newNavigationTrail(overviewRoute),
-		navigation:       layout.List{Axis: layout.Vertical},
-		stage:            widget.List{List: layout.List{Axis: layout.Vertical}},
+		prefs:         pages.prefs,
+		settingsPage:  newSettingsPage(pages.prefs),
+		directory:     pages.directory,
+		historyPage:   pages.history,
+		overviewPage:  pages.overview,
+		funds:         pages.funds,
+		tasks:         pages.tasks,
+		accounts:      pages.accounts,
+		portfolio:     pages.portfolio,
+		wealthHistory: pages.wealthHistory,
+		returns:       pages.returns,
+		assets:        pages.assets,
+		marketData:    pages.marketData,
+		dataHealth:    pages.dataHealth,
+		preferences:   sessionPreferences{language: i18n.SimplifiedChinese},
+		theme:         ui.NewTheme(),
+		wordmark:      widget.Image{Src: paint.NewImageOp(wordmark), Fit: widget.Contain},
+		mark:          widget.Image{Src: paint.NewImageOp(mark), Fit: widget.Contain},
+		trail:         newNavigationTrail(overviewRoute),
+		navigation:    layout.List{Axis: layout.Vertical},
+		stage:         widget.List{List: layout.List{Axis: layout.Vertical}},
 	}
 	if s.overviewPage != nil {
 		s.settingsPage.credential.changed = s.overviewPage.healthScan.invalidate
@@ -237,7 +233,6 @@ func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {
 			newItem(directoryRoute, i18n.NavDirectory, lucide.Users, directoryLayout),
 			maintenance,
 			newItem(settingsRoute, i18n.NavSettings, lucide.Settings, s.settingsPage.layout),
-			newItem(componentPreviewRoute, i18n.NavComponentPreview, lucide.Wrench, preview.layout),
 		}},
 	}
 	s.routes = make(map[routeID]*navigationItem)
