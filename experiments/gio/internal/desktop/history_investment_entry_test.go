@@ -88,7 +88,15 @@ func TestLedgerInvestmentEntrySelectsEligibleAccountsAndMatchesWails(t *testing.
 	open := func(label string, kind domain.ActivityKind) *accountInvestmentDraft {
 		t.Helper()
 		click("Record change")
-		click(label)
+		if kind == domain.ActivityBuy || kind == domain.ActivitySell {
+			click("Buy or sell")
+			if kind == domain.ActivitySell {
+				h.click("Side", true)
+				click("Sell")
+			}
+		} else {
+			click(label)
+		}
 		d := investment.draft
 		if d == nil || d.kind != kind || !d.ledgerEntry || !d.pickAccount {
 			t.Fatalf("wrong general Ledger draft: %+v", d)

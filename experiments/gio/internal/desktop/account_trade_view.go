@@ -23,6 +23,14 @@ import (
 func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run investmentRuntime) layout.Dimensions {
 	l := view.Language
 	d := f.draft
+	if d.pendingSide != "" && d.review == nil && d.previewing == nil {
+		d.chooseInstrument("")
+		d.kind = d.pendingSide
+		d.pendingSide = ""
+		d.focusAccount = true
+		d.problem = i18n.NoMessage
+		f.loadLedgerAccounts(run)
+	}
 	labels := d.labels()
 	if d.inlineCatalog != nil {
 		gtx, view = view.Measure(gtx, 690)
@@ -56,7 +64,7 @@ func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run inv
 	}
 	origin := view.Origin
 	children := []layout.FlexChild{}
-	if !d.contextualSheet {
+	if !d.contextualSheet && !d.ledgerEntry {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return fieldPosition(gtx, &origin, tradeTitle(view, labels.action))
 		}))
@@ -74,6 +82,21 @@ func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run inv
 	} else {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return fieldPosition(gtx, &origin, view.Message(d.account.Name+" · "+d.account.DefaultCurrency.String(), view.Colors.Ink))
+		}))
+	}
+	if d.ledgerEntry && (d.kind == domain.ActivityBuy || d.kind == domain.ActivitySell) {
+		children = append(children, layout.Rigid(func(g layout.Context) layout.Dimensions {
+			side := string(d.kind)
+			d.selectSide.Layout(g, view, ui.PickerField{Label: i18n.LedgerTradeSide, Origin: origin, Disabled: d.previewing != nil || d.accountsLoading != nil}, ui.SelectOptions{Items: []ui.Choice{{ID: string(domain.ActivityBuy), Label: l.Text(i18n.HistoryBuy)}, {ID: string(domain.ActivitySell), Label: l.Text(i18n.HistorySell)}}}, side, func(id string) {
+				kind := domain.ActivityKind(id)
+				if kind == d.kind || (kind != domain.ActivityBuy && kind != domain.ActivitySell) {
+					return
+				}
+				d.pendingSide = kind
+				g.Execute(op.InvalidateCmd{})
+			})
+			origin.Y += g.Dp(ui.PickerHeight + 8)
+			return layout.Dimensions{Size: image.Pt(g.Constraints.Max.X, g.Dp(ui.PickerHeight))}
 		}))
 	}
 	if d.custody == nil && d.adjustment == nil && d.sources != nil && len(d.sources.Instruments) != 0 {
@@ -170,6 +193,9 @@ func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run inv
 				}
 				if d.previewing != nil || !d.investmentInputComplete() {
 					gtx = gtx.Disabled()
+				}
+				if d.ledgerEntry {
+					return view.ButtonOf(&d.preview, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: l.Text(i18n.LedgerPreview), Name: l.Text(labels.review)})(gtx)
 				}
 				return view.PrimaryButton(&d.preview, l.Text(labels.review))(gtx)
 			}))

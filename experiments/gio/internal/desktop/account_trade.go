@@ -40,7 +40,7 @@ func (p *accountsPage) investmentRuntime() investmentRuntime {
 }
 
 type accountInvestmentDraft struct {
-	kind                                 domain.ActivityKind
+	kind, pendingSide                    domain.ActivityKind
 	createInstrument                     widget.Clickable
 	inlineCatalog                        *portfolioCatalogDraft
 	inlinePending                        <-chan historyResult[domain.Instrument]
@@ -61,7 +61,7 @@ type accountInvestmentDraft struct {
 	day, time                            string
 	defaultTime                          time.Time
 	selectInstrument                     ui.Select
-	selectAccount                        ui.Select
+	selectAccount, selectSide            ui.Select
 	accounts                             []domain.Account
 	pickAccount, focusAccount            bool
 	ledgerEntry, accountsLoaded          bool

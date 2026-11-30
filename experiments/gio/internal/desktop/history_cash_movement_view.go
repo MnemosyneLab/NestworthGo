@@ -129,13 +129,29 @@ func (p *historyCashMovements) formLabels() movementLabels {
 }
 
 func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layout.Dimensions {
+	d := p.draft
+	if d.review == nil {
+		return p.layoutDraft(gtx, view, false)
+	}
+	if !d.ledgerEntry || p.linked != nil {
+		return p.layoutReview(gtx, view)
+	}
+	// Reviewed values are frozen. To make any change, use Back to details,
+	// which discards the reviewed plan before any new submission.
+	return settingsFlow(gtx, view, 12, func(g layout.Context, v ui.View) layout.Dimensions {
+		return p.layoutDraft(g.Disabled(), v, true)
+	}, func(g layout.Context, v ui.View) layout.Dimensions {
+		return v.Surface(g, ui.SurfaceSpec{Fill: v.Colors.HoverSurface}, func(g layout.Context) layout.Dimensions {
+			return layout.UniformInset(12).Layout(g, func(g layout.Context) layout.Dimensions { return p.layoutReview(g, v) })
+		})
+	})
+}
+
+func (p *historyCashMovements) layoutDraft(gtx layout.Context, view ui.View, frozen bool) layout.Dimensions {
 	d, l := p.draft, view.Language
 	labels := p.formLabels()
 	gtx, view = view.Measure(gtx, 640)
-	if d.review != nil {
-		return p.layoutReview(gtx, view)
-	}
-	if d.ledgerEntry && (d.movement == history.CashContribution || d.movement == history.CashWithdrawal) {
+	if !frozen && d.ledgerEntry && (d.movement == history.CashContribution || d.movement == history.CashWithdrawal) {
 		accessibility.RegisterPageFullActivate(gtx, &d.cancel, func() {
 			if p.draft == d && d.review == nil && d.posting == nil && !d.uncertain {
 				p.discard()
@@ -143,17 +159,20 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 			}
 		})
 	}
-	if d.cancel.Clicked(gtx) {
+	if !frozen && d.cancel.Clicked(gtx) {
 		p.discard()
 		gtx.Execute(op.InvalidateCmd{})
 		return layout.Dimensions{}
 	}
 	origin := view.Origin
-	children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return fieldPosition(gtx, &origin, func(gtx layout.Context) layout.Dimensions {
-			return view.Label(gtx, l.Text(labels.action), 19, font.Medium, view.Colors.Ink)
-		})
-	})}
+	var children []layout.FlexChild
+	if !d.ledgerEntry {
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, &origin, func(gtx layout.Context) layout.Dimensions {
+				return view.Label(gtx, l.Text(labels.action), 19, font.Medium, view.Colors.Ink)
+			})
+		}))
+	}
 	busy := d.loading != nil || d.previewing != nil
 	ready := d.sources != nil && d.sourceError == i18n.NoMessage && len(d.sources.Accounts) > 0
 	if ready && p.linked != nil {
@@ -194,6 +213,9 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 	if busy {
 		children = append(children, layout.Rigid(view.Message(l.Text(i18n.HistoryLoading), view.Colors.SecondaryInk)))
 	}
+	if frozen {
+		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
+	}
 	children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		buttons := []layout.FlexChild{layout.Rigid(view.Button(&d.cancel, l.Text(i18n.InstitutionsCancel)))}
 		switch {
@@ -207,7 +229,7 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 			if d.movement == history.CashValueUpdate && (d.account == "" || p.valueUnchanged() || d.amount.Text() == "") ||
 				d.movement.Debt() && (d.account == "" || d.destination == "" || d.amount.Text() == "") {
 				buttons = append(buttons, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return view.PrimaryButton(&d.preview, l.Text(labels.preview))(gtx.Disabled())
+					return cashPreviewButton(view, d, labels)(gtx.Disabled())
 				}))
 				break
 			}
@@ -223,7 +245,7 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 				p.preview()
 				gtx.Execute(op.InvalidateCmd{})
 			}
-			buttons = append(buttons, layout.Rigid(view.PrimaryButton(&d.preview, l.Text(labels.preview))))
+			buttons = append(buttons, layout.Rigid(cashPreviewButton(view, d, labels)))
 		}
 		if d.sourceError == i18n.NoMessage && d.problem != i18n.NoMessage {
 			buttons = append(buttons, layout.Flexed(1, view.Message(l.Text(d.problem), view.Colors.ErrorInk)))
@@ -425,9 +447,9 @@ func (p *historyCashMovements) layoutMovementFields(gtx layout.Context, view ui.
 				}))
 			}
 			children = append(children, layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionTimezone), zone), view.Colors.SecondaryInk)))
-			if p.linked != nil {
+			if p.linked != nil || d.ledgerEntry {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if d.useNow.Clicked(gtx) {
+					if gtx.Enabled() && d.useNow.Clicked(gtx) {
 						d.captureCurrentTime(now)
 						gtx.Execute(op.InvalidateCmd{})
 					}
@@ -607,7 +629,6 @@ func (p *historyCashMovements) layoutReview(gtx layout.Context, view ui.View) la
 	}
 	var endpoints []layout.FlexChild
 	for i, item := range review.Preview.Review {
-		currency := item.Currency.String()
 		title := item.AccountName
 		if d.movement == history.CashTransfer || d.movement == history.CashConversion {
 			field := i18n.TransferFrom
@@ -619,9 +640,9 @@ func (p *historyCashMovements) layoutReview(gtx layout.Context, view ui.View) la
 		endpoints = append(endpoints, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(9)}.Layout(gtx,
 				layout.Rigid(view.Message(title, view.Colors.Ink)),
-				layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionBefore), item.Before+" "+currency), view.Colors.SecondaryInk)),
-				layout.Rigid(view.Message(fmt.Sprintf(l.Text(labels.delta), item.Delta+" "+currency), view.Colors.Ink)),
-				layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionAfter), item.After+" "+currency), view.Colors.Ink)),
+				layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionBefore), item.Before+" "+item.Currency.String()), view.Colors.SecondaryInk)),
+				layout.Rigid(view.Message(fmt.Sprintf(l.Text(labels.delta), item.Delta+" "+item.Currency.String()), view.Colors.Ink)),
+				layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionAfter), item.After+" "+item.Currency.String()), view.Colors.Ink)),
 			)
 		}))
 	}
@@ -680,7 +701,12 @@ func (p *historyCashMovements) layoutReview(gtx layout.Context, view ui.View) la
 			return layout.Flex{Gap: gtx.Dp(8)}.Layout(gtx,
 				layout.Rigid(view.Button(&d.cancel, l.Text(i18n.InstitutionsCancel))),
 				layout.Rigid(view.Button(&d.edit, l.Text(i18n.AccountCreateBackToDetails))),
-				layout.Rigid(view.PrimaryButton(&d.post, l.Text(labels.confirm))),
+				layout.Rigid(func(g layout.Context) layout.Dimensions {
+					if d.ledgerEntry {
+						return view.ButtonOf(&d.post, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: l.Text(i18n.LedgerConfirm), Name: l.Text(labels.confirm)})(g)
+					}
+					return view.PrimaryButton(&d.post, l.Text(labels.confirm))(g)
+				}),
 			)
 		}))
 	}
@@ -715,4 +741,11 @@ func movementMoney(effect domain.ActivityEffect) string {
 		return ""
 	}
 	return effect.Money.CanonicalAmount() + " " + effect.Money.Currency().String()
+}
+
+func cashPreviewButton(view ui.View, d *cashMovementDraft, labels movementLabels) layout.Widget {
+	if d.ledgerEntry {
+		return view.ButtonOf(&d.preview, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: view.Language.Text(i18n.LedgerPreview), Name: view.Language.Text(labels.preview)})
+	}
+	return view.PrimaryButton(&d.preview, view.Language.Text(labels.preview))
 }

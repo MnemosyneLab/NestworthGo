@@ -1461,6 +1461,12 @@ const (
 	HistorySell
 	HistoryValueUpdate
 	HistoryRecordChange
+	LedgerChangeType
+	LedgerBuyOrSell
+	LedgerTradeSide
+	LedgerQuantityAdjustment
+	LedgerPreview
+	LedgerConfirm
 	HistoryEntryCash
 	HistoryEntryInvestments
 	HistoryEntryDebt
