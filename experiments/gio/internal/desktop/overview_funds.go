@@ -119,12 +119,10 @@ func (f *overviewFunds) card(view ui.View) layout.Widget {
 	}
 	header := view.Body(ui.TextHeading, l.Text(i18n.NavAvailableFunds), view.Colors.Ink)
 	if f.current != nil && f.open != nil {
-		title := header
 		label := l.Text(i18n.OverviewOpenFunds)
-		header = func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
-				layout.Flexed(1, title), layout.Rigid(f.link(view, &f.detail, label, label, "")))
-		}
+		fields = append(fields, view.Hairline, func(gtx layout.Context) layout.Dimensions {
+			return layout.E.Layout(gtx, f.link(view, &f.detail, label, label, ""))
+		})
 	}
 	return fundsCardWithHeader(view, header, fields...)
 }

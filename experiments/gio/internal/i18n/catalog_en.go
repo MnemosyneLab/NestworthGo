@@ -786,7 +786,7 @@ var englishCatalog = catalog{
 	OverviewUpcomingTitle:      "Next 30 days",
 	OverviewUpcomingWindow:     "Upcoming window · %[1]s to %[2]s",
 	OverviewUpcomingCounts:     "Needs attention: %d · Scheduled: %d",
-	OverviewUpcomingEmpty:      "No upcoming actions.",
+	OverviewUpcomingEmpty:      "No known attention or scheduled items.",
 	OverviewUpcomingOther:      "Eligible sources: %d · Data checks: %d · Notes: %d",
 	OverviewUpcomingAll:        "View upcoming actions",
 	OverviewUpcomingReadFailed: "Could not load upcoming actions.",

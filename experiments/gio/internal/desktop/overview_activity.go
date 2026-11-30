@@ -138,18 +138,23 @@ func (p *overviewPage) overviewTaskSummary(view ui.View) layout.Widget {
 	counts := [3]*int{attention, s.review, s.sessions}
 	fields := []ui.ColumnChild{ui.Rigid(view.Hairline), ui.Rigid(tradeTitle(view, i18n.NavTasks))}
 	fields = append(fields, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return (ui.Wrap{Gap: ui.Space4, Middle: true}).Layout(gtx, len(counts), func(gtx layout.Context, i int) layout.Dimensions {
-			button := &s.links[i]
-			if button.Clicked(gtx) {
-				u.openTasks(tasksTab(i), button)
-				gtx.Execute(op.InvalidateCmd{})
-			}
-			label := l.Text(taskTabLabels[i])
-			if count := counts[i]; count != nil {
-				label = fmt.Sprintf(l.Text(taskSummaryLabels[i]), *count)
-			}
-			return view.ButtonOf(button, ui.ButtonSpec{Variant: ui.ButtonLink, Size: ui.ButtonSmall, Title: label})(gtx)
-		})
+		rows := make([]ui.ColumnChild, 0, len(counts))
+		for i := range counts {
+			i := i
+			rows = append(rows, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+				button := &s.links[i]
+				if button.Clicked(gtx) {
+					u.openTasks(tasksTab(i), button)
+					gtx.Execute(op.InvalidateCmd{})
+				}
+				label := l.Text(taskTabLabels[i])
+				if count := counts[i]; count != nil {
+					label = fmt.Sprintf(l.Text(taskSummaryLabels[i]), *count)
+				}
+				return view.ButtonOf(button, ui.ButtonSpec{Variant: ui.ButtonLink, Size: ui.ButtonCompact, Title: label})(gtx)
+			}))
+		}
+		return (ui.Column{Gap: ui.Space4}).Layout(gtx, rows...)
 	}))
 	if s.reviewErr != nil || s.reconErr != nil {
 		fields = append(fields, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -194,7 +199,16 @@ func (p *overviewPage) overviewUpcomingCard(gtx layout.Context, view ui.View) la
 			counts := fmt.Sprintf(l.Text(i18n.OverviewUpcomingCounts), data.Counts.Attention, data.Counts.Scheduled)
 			fields = append(fields, view.Body(ui.TextLabel, counts, view.Colors.Ink))
 		} else {
-			fields = append(fields, view.Message(l.Text(i18n.OverviewUpcomingEmpty), view.Colors.SecondaryInk))
+			fields = append(fields, func(gtx layout.Context) layout.Dimensions {
+				if data.Completeness != domain.StatusComplete || u.err != nil {
+					return view.Message(l.Text(i18n.OverviewUpcomingEmpty), view.Colors.SecondaryInk)(gtx)
+				}
+				return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space6)}.Layout(gtx,
+					layout.Rigid(func(g layout.Context) layout.Dimensions {
+						return ui.LayoutGlyph(g, lucide.CircleCheck, 16, view.Colors.Success)
+					}),
+					layout.Flexed(1, view.Body(ui.TextCaption, l.Text(i18n.OverviewUpcomingEmpty), view.Colors.SecondaryInk)))
+			})
 		}
 		seen := 0
 		for _, row := range data.Items {

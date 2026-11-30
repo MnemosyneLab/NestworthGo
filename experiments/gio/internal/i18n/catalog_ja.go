@@ -785,7 +785,7 @@ var japaneseCatalog = catalog{
 	OverviewUpcomingTitle:      "今後30日間",
 	OverviewUpcomingWindow:     "今後の対象期間 · %[1]s〜%[2]s",
 	OverviewUpcomingCounts:     "要対応 %d 件 · 予定 %d 件",
-	OverviewUpcomingEmpty:      "今後の対応事項はありません。",
+	OverviewUpcomingEmpty:      "既知の対応事項や予定はありません。",
 	OverviewUpcomingOther:      "対象の資金源 %d 件 · データ確認 %d 件 · 注記 %d 件",
 	OverviewUpcomingAll:        "今後の対応事項を表示",
 	OverviewUpcomingReadFailed: "今後の対応事項を読み込めませんでした。",

@@ -786,7 +786,7 @@ var simplifiedChineseCatalog = catalog{
 	OverviewUpcomingTitle:      "未来 30 天",
 	OverviewUpcomingWindow:     "近期窗口 · %[1]s 至 %[2]s",
 	OverviewUpcomingCounts:     "待处理 %d 项 · 已安排 %d 项",
-	OverviewUpcomingEmpty:      "暂无近期事项。",
+	OverviewUpcomingEmpty:      "暂无已知待处理或计划事项。",
 	OverviewUpcomingOther:      "符合条件的来源 %d 个 · 数据检查 %d 项 · 备注 %d 项",
 	OverviewUpcomingAll:        "查看近期事项",
 	OverviewUpcomingReadFailed: "无法读取近期事项。",

@@ -786,7 +786,7 @@ var traditionalChineseCatalog = catalog{
 	OverviewUpcomingTitle:      "未來 30 天",
 	OverviewUpcomingWindow:     "近期區間 · %[1]s 至 %[2]s",
 	OverviewUpcomingCounts:     "待處理 %d 項 · 已安排 %d 項",
-	OverviewUpcomingEmpty:      "暫無近期事項。",
+	OverviewUpcomingEmpty:      "暫無已知待處理或計畫事項。",
 	OverviewUpcomingOther:      "符合條件的來源 %d 個 · 資料檢查 %d 項 · 備註 %d 項",
 	OverviewUpcomingAll:        "查看近期事項",
 	OverviewUpcomingReadFailed: "無法讀取近期事項。",

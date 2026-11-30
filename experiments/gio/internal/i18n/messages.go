@@ -766,6 +766,8 @@ const (
 	WealthBridgeUnexplained
 	WealthBridgeTransfer
 	WealthAllocationTab
+	WealthAllocationTitle
+	WealthAllocationScope
 	WealthAllocationCompare
 	WealthAllocationCapture
 	WealthAllocationFilter
@@ -1819,6 +1821,7 @@ const (
 	SettingsUnsaved
 	SettingsSaveHelp
 	SettingsTimezoneResolved
+	SettingsSystemTimezoneResolved
 	SettingsTimezoneDiff
 	SettingsSave
 	SettingsDiscard

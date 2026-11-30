@@ -49,7 +49,7 @@ func (p *historyPage) openRecord() {
 	p.record.open = true
 	p.record.sheet = newAnalysisSheet()
 	p.record.reviewedCash = nil
-	p.record.sheet.width, p.record.sheet.modal = 680, true
+	p.record.sheet.width, p.record.sheet.modal = 576, true
 	p.cashMovements.start(history.CashContribution)
 	// Opening the sheet focuses Close. A later account read must not steal focus.
 	p.cashMovements.draft.focusAmount = false
@@ -192,10 +192,34 @@ func (p *historyPage) layoutRecordChoices(gtx layout.Context, view ui.View) layo
 	}
 	card := func(g layout.Context, button *widget.Clickable, label, name i18n.MessageID, glyph ui.Glyph, selected bool) layout.Dimensions {
 		variant := ui.ButtonOutline
+		ink := view.Colors.Accent
+		switch label {
+		case i18n.HistoryCashIn:
+			ink = view.Colors.Success
+		case i18n.HistoryCashOut:
+			ink = view.Colors.Destructive
+		case i18n.HistoryCashTransfer, i18n.LedgerBuyOrSell:
+			ink = view.Colors.Category[0]
+		case i18n.HistoryFXConversion:
+			ink = view.Colors.Category[7]
+		case i18n.HistoryCashDividend:
+			ink = view.Colors.Category[3]
+		case i18n.HistoryValueUpdate, i18n.HistoryPositionTransfer, i18n.LedgerQuantityAdjustment:
+			ink = view.Colors.Category[4]
+		case i18n.HistoryDebtDraw, i18n.HistoryDebtPayment:
+			ink = view.Colors.Category[6]
+		}
 		if selected {
 			variant = ui.ButtonSoft
 		}
-		return view.ButtonOf(button, ui.ButtonSpec{Variant: variant, Size: ui.ButtonDefault, Title: l.Text(label), Name: l.Text(name), Icon: glyph, Fill: true, Toggle: true, Selected: selected})(g)
+		return view.ButtonOf(button, ui.ButtonSpec{Variant: variant, Size: ui.ButtonDefault, Title: l.Text(label), Name: l.Text(name), Fill: true, Toggle: true, Selected: selected,
+			Content: func(g layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle, Gap: g.Dp(6)}.Layout(g,
+					layout.Rigid(func(g layout.Context) layout.Dimensions {
+						return view.IconTile(g, glyph, 26, ui.Mix(view.Colors.Surface, ink, .15), ink)
+					}),
+					layout.Flexed(1, view.Body(ui.TextCaptionStrong, l.Text(label), view.Colors.Ink)))
+			}})(g)
 	}
 	movement := func(kind history.CashMovement, label i18n.MessageID, glyph ui.Glyph) layout.Widget {
 		button := &p.record.actions[kind]

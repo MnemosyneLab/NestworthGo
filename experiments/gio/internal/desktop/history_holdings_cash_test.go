@@ -129,7 +129,12 @@ func TestHoldingsCashTransferAndConversionMatchWails(t *testing.T) {
 	pickAccountReference(h, "To account", "Studio", "Cash Studio")
 	label("Transfer amount")
 	pickCurrency("Received currency", "EUR")
+	finish() // let the asynchronous rate row settle before moving the date picker
 	previousDay(2)
+	finish()
+	if d.day != "2026-11-20" || timeline.record.overlay.Trigger != nil {
+		t.Fatalf("date picker did not settle: date %q, overlay %T", d.day, timeline.record.overlay.Trigger)
+	}
 	setBankField(h, "Sent amount · USD", &d.amount, "125.625")
 	if d.amount.Text() != "125.625" {
 		t.Fatalf("could not edit sent amount: bounds %v, scroll %+v, focus %v", semanticBounds(t, &h.router, "Sent amount · USD", true), timeline.record.sheet.list.Position, h.router.Source().Focused(&d.amount.Editor))
@@ -185,8 +190,16 @@ func TestHoldingsCashTransferAndConversionMatchWails(t *testing.T) {
 	}
 	pickCurrency("Sold currency", "USD")
 	pickCurrency("Bought currency", "EUR")
+	finish()
 	previousDay(1)
+	finish()
+	if d.day != "2026-11-21" || timeline.record.overlay.Trigger != nil {
+		t.Fatalf("conversion date picker did not settle: date %q, overlay %T", d.day, timeline.record.overlay.Trigger)
+	}
 	h.click("Effective time", true)
+	if timeline.record.overlay.Trigger != &d.timePicker.Trigger {
+		t.Fatalf("time picker did not open: bounds %v, scroll %+v, overlay %T", semanticBounds(t, &h.router, "Effective time", true), timeline.record.sheet.list.Position, timeline.record.overlay.Trigger)
+	}
 	h.press(key.NameDownArrow)
 	h.press(key.NameReturn)
 	h.press(key.NameEscape)

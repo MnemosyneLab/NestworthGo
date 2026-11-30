@@ -13,7 +13,7 @@ import (
 
 const wealthCaptureShortcutCount = 7
 
-func (p *wealthHistoryPage) layoutWealthCaptureShortcuts(gtx layout.Context, view ui.View, now time.Time, actions ...layout.Widget) layout.Dimensions {
+func (p *wealthHistoryPage) wealthCaptureShortcutWidgets(view ui.View, now time.Time) []layout.Widget {
 	a := &p.accounts
 	draft := a.draft
 	monthEnd := p.origin.previousMonthEnd(now)
@@ -43,20 +43,30 @@ func (p *wealthHistoryPage) layoutWealthCaptureShortcuts(gtx layout.Context, vie
 	if draft.mode == wealthSingleDay {
 		count -= 2
 	}
-	return (ui.Wrap{Gap: ui.Space6, Middle: true}).Layout(gtx, count+len(actions), func(gtx layout.Context, i int) layout.Dimensions {
-		if i >= count {
-			return actions[i-count](gtx)
-		}
-		shortcut, button := shortcuts[i], &a.shortcuts[i]
-		dates := shortcut.dates
-		enabled := p.validAccountDates(dates, now) && dates.captureKey() != a.draft.captureKey()
-		if enabled && button.Clicked(gtx) {
-			p.selectAccountDates(dates, now)
-			gtx.Execute(op.InvalidateCmd{})
-		}
-		if shortcut.icon != nil {
-			return analysisDateArrow(view, button, shortcut.label, shortcut.icon, enabled)(gtx)
-		}
-		return returnMonthButton(view, button, shortcut.label, nil, enabled)(gtx)
-	})
+	widgets := make([]layout.Widget, 0, count)
+	for i := range count {
+		i := i
+		widgets = append(widgets, func(gtx layout.Context) layout.Dimensions {
+			shortcut, button := shortcuts[i], &a.shortcuts[i]
+			dates := shortcut.dates
+			enabled := p.validAccountDates(dates, now) && dates.captureKey() != a.draft.captureKey()
+			if enabled && button.Clicked(gtx) {
+				p.selectAccountDates(dates, now)
+				gtx.Execute(op.InvalidateCmd{})
+			}
+			if shortcut.icon != nil {
+				return analysisDateArrow(view, button, shortcut.label, shortcut.icon, enabled)(gtx)
+			}
+			return returnMonthButton(view, button, shortcut.label, nil, enabled)(gtx)
+		})
+	}
+	return widgets
+}
+func (p *wealthHistoryPage) layoutWealthCaptureShortcuts(gtx layout.Context, view ui.View, now time.Time, actions ...layout.Widget) layout.Dimensions {
+	widgets := p.wealthCaptureShortcutWidgets(view, now)
+	if p.accounts.draft.mode == wealthSingleDay {
+		widgets = widgets[2:]
+	}
+	widgets = append(widgets, actions...)
+	return (ui.Wrap{Gap: ui.Space6, Middle: true}).Layout(gtx, len(widgets), func(gtx layout.Context, i int) layout.Dimensions { return widgets[i](gtx) })
 }

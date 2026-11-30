@@ -165,6 +165,9 @@ func (p *settingsPage) content(gtx layout.Context, view ui.View, draft preferenc
 		return p.tabStrip(gtx, view)
 	})
 	y += tab.Size.Y + gtx.Dp(12)
+	if p.active == settingsAppearance {
+		y += gtx.Dp(12)
+	}
 	if p.integrationBusy() {
 		locked := ui.Place(gtx, view, image.Pt(0, y), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
 			return view.Body(ui.TextCaption, view.Language.Text(i18n.SettingsTabsLocked), view.Colors.SecondaryInk)(gtx)
@@ -377,8 +380,8 @@ const (
 
 func (p *settingsPage) generalCard(gtx layout.Context, view ui.View, draft preferences.Values) layout.Dimensions {
 	fields := p.formFields(view, draft)
-	grid := ui.Grid{MinColumn: settingsMinColumn, Gap: settingsGap, MaxColumns: 2}
-	return settingsParityCard(gtx, view, view.Language.Text(i18n.SettingsGeneral), func(gtx layout.Context, view ui.View) layout.Dimensions {
+	grid := ui.Grid{MinColumn: settingsMinColumn, Gap: 16, MaxColumns: 2}
+	return settingsCardWithMetrics(gtx, view, view.Language.Text(i18n.SettingsGeneral), 24, 16, func(gtx layout.Context, view ui.View) layout.Dimensions {
 		return grid.Layout(gtx, view, len(fields)+1, func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
 			if i == len(fields) {
 				currency := draft.HouseholdCurrency
@@ -507,7 +510,11 @@ func (p *settingsPage) formFields(view ui.View, v preferences.Values) []settingF
 	if zone == settings.TimezoneSystem {
 		zone = p.prefs.systemTimezone
 	}
-	zoneHelp := fmt.Sprintf(l.Text(i18n.SettingsTimezoneResolved), zone)
+	zoneLabel := i18n.SettingsTimezoneResolved
+	if v.Timezone == settings.TimezoneSystem {
+		zoneLabel = i18n.SettingsSystemTimezoneResolved
+	}
+	zoneHelp := fmt.Sprintf(l.Text(zoneLabel), zone)
 	if v.HistoryTimezone != "" && v.HistoryTimezone != zone {
 		zoneHelp += "\n" + fmt.Sprintf(l.Text(i18n.SettingsTimezoneDiff), v.HistoryTimezone, zone)
 	}

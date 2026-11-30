@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 
@@ -48,6 +49,12 @@ func (p *wealthHistoryPage) wealthAccountSummary(view ui.View, result *applicati
 						ui.Rigid(view.Body(ui.TextCaptionStrong, l.Text(metric.label), view.Colors.SecondaryInk)),
 					}
 					main = append(main, wealthSummaryFigure(view, metric.label, headlineDate, metric.main, ui.TextMoneyLG)...)
+					if !compared && metric.main.Total != nil && metric.main.Quality.Availability == domain.ValuationFull {
+						status, _ := wealthEndpointCoverage(headline)
+						if status == i18n.WealthCoverageComplete {
+							main = append(main, ui.Rigid(view.Body(ui.TextCaption, l.Text(status), view.Colors.SecondaryInk)))
+						}
+					}
 					if comparable {
 						value := l.Text(i18n.WealthAccountDeltaUnknown)
 						if metric.change != nil {
@@ -83,6 +90,16 @@ func (p *wealthHistoryPage) wealthAccountSummary(view ui.View, result *applicati
 			}
 			if row == nil {
 				statuses = append(statuses, badge)
+				if !compared && p.lens == wealthAllocationLens {
+					statuses = append(statuses, func(g layout.Context) layout.Dimensions {
+						if p.coverageAccounts.Clicked(g) {
+							p.selectEndpointLens(wealthAccountsLens)
+							g.Execute(key.FocusCmd{Tag: &p.accountsTab})
+							g.Execute(op.InvalidateCmd{})
+						}
+						return view.ButtonOf(&p.coverageAccounts, ui.ButtonSpec{Title: l.Text(i18n.WealthCoverageEvidence), Variant: ui.ButtonOutline, Size: ui.ButtonSmall})(g)
+					})
+				}
 				continue
 			}
 			pair := [...]layout.Widget{badge, p.wealthCoverageEvidence(view, result, row, i, date)}
@@ -95,8 +112,11 @@ func (p *wealthHistoryPage) wealthAccountSummary(view ui.View, result *applicati
 		if result.Right != nil && result.Left.Currency != result.Right.Currency {
 			statuses = append(statuses, view.Body(ui.TextCaption, l.Text(i18n.WealthAllocationCurrencyChanged), view.Colors.SecondaryInk))
 		}
-		return (ui.Wrap{Gap: ui.Space6, Middle: true}).Layout(gtx, len(statuses), func(gtx layout.Context, i int) layout.Dimensions {
-			return statuses[i](gtx)
+		return view.CardPadded(gtx, func(g layout.Context) layout.Dimensions {
+			if !compared && len(statuses) == 2 && ui.WidthAtLeast(g, g.Constraints.Max.X, 400) {
+				return layout.Flex{Alignment: layout.Middle, Gap: g.Dp(ui.Space8)}.Layout(g, layout.Flexed(1, statuses[0]), layout.Rigid(statuses[1]))
+			}
+			return (ui.Wrap{Gap: ui.Space6, Middle: true}).Layout(g, len(statuses), func(g layout.Context, i int) layout.Dimensions { return statuses[i](g) })
 		})
 	}))
 	return rows

@@ -123,6 +123,12 @@ func TestWealthCaptureShortcutsMatchWailsAndKeepLedgerContext(t *testing.T) {
 	if date.Min.Y >= total.Min.Y || total.Min.Y >= coverage.Min.Y {
 		t.Fatalf("expected capture dates, headline totals and coverage in that order: %v, %v, %v", date, total, coverage)
 	}
+	click("View account evidence")
+	if page.lens != wealthAccountsLens || page.accounts.draft.from != "2026-10-31" {
+		t.Fatal("coverage evidence lost the selected civil date")
+	}
+	click("Asset composition")
+	assertCapture("2026-10-31", "")
 	click("Previous day")
 	assertCapture("2026-10-30", "")
 	click("Next day")
