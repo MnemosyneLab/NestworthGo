@@ -46,6 +46,7 @@ type Service struct {
 	mobileJobs            map[string]*MobileMarketJob
 	mobileJobCurrent      string
 	mobileJobsWG          sync.WaitGroup
+	mobileMarketChanged   func()
 	syncJobs              map[string]*syncJobState
 	syncReviews           map[string]marketSyncReview
 	currentSyncID         string

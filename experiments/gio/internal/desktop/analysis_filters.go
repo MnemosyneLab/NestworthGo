@@ -13,6 +13,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/lucide"
@@ -158,6 +159,7 @@ func (c *analysisFilterControls) layout(gtx layout.Context, view ui.View, refs a
 func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View, context analysisContext, now time.Time, effective domain.AnalysisQuery, style analysisFilterLayout, change func(analysisSelection, analysisSelection)) layout.Dimensions {
 	refs, origin := context.analysisReferences, context.origin
 	l := view.Language
+	accessibility.RegisterPageActivate(gtx, &c.more, func() { c.expanded = !c.expanded; gtx.Execute(op.InvalidateCmd{}) })
 	if c.more.Clicked(gtx) {
 		c.expanded = !c.expanded
 		gtx.Execute(op.InvalidateCmd{})
@@ -171,6 +173,8 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
+	accessibility.RegisterPageActivate(gtx, &c.reset, func() { set(analysisSelection{}) })
+	accessibility.RegisterPageActivate(gtx, &c.clear, func() { set(c.selection.clearAdditional()) })
 	if c.reset.Clicked(gtx) {
 		set(analysisSelection{})
 		selection = c.selection
@@ -182,6 +186,12 @@ func (c *analysisFilterControls) layoutFilters(gtx layout.Context, view ui.View,
 	}
 	if c.expanded {
 		for index := range c.chips {
+			accessibility.RegisterPageActivate(gtx, &c.chips[index], func() {
+				next := c.selection
+				fields := [...]*string{&next.account, &next.currency, &next.assetClass, &next.member, &next.instrument}
+				*fields[index] = ""
+				set(next)
+			})
 			if c.chips[index].Clicked(gtx) {
 				fields := [...]*string{&selection.account, &selection.currency, &selection.assetClass, &selection.member, &selection.instrument}
 				*fields[index] = ""

@@ -66,6 +66,44 @@ const (
 	InstrumentBindingSaveFailed
 	InstrumentBindingMetal
 
+	MCPTitle
+	MCPDescription
+	MCPLoading
+	MCPRunning
+	MCPStopped
+	MCPEndpoint
+	MCPInstance
+	MCPPermission
+	MCPReadOnly
+	MCPReadWrite
+	MCPWriteHelp
+	MCPReadHelp
+	MCPApply
+	MCPEnable
+	MCPDisable
+	MCPShowConnection
+	MCPSecretHelp
+	MCPConnectionLabel
+	MCPCopy
+	MCPCopied
+	MCPCopyFailed
+	MCPHide
+	MCPRecent
+	MCPNoOperations
+	MCPConfigurationUnavailable
+	MCPInvalidConfiguration
+	MCPPortUnavailable
+	MCPDatabaseUnavailable
+	MCPServerStopped
+	MCPOperationSucceeded
+	MCPOperationFailed
+	MCPOperationUnknown
+	MCPOperationPending
+	MCPLocalConnection
+	MCPConnectionDetails
+	MCPPermissionChangeHelp
+	MCPKeepOpen
+
 	AgentEvidenceOpen
 	AgentEvidenceTitle
 	AgentEvidenceRecords
@@ -1338,6 +1376,8 @@ const (
 	TransferQuoteManual
 	TransferQuoteProvider
 	TransferQuoteAgent
+	TransferQuoteManualHelp
+	TransferQuoteAgentHelp
 	TransferReceivedAmount
 	TransferInvalidReceived
 	TransferSentPrincipal
@@ -1428,6 +1468,8 @@ const (
 	HistoryRemeasurement
 	HistoryCorrectionRecord
 	HistoryCorrectAction
+	HistoryCorrectActivity
+	HistoryChangeReplacementType
 	HistoryCorrectBuy
 	HistoryCorrectSell
 	HistoryCorrectDividend
@@ -1630,6 +1672,35 @@ const (
 	SettingsDataRebuildRange
 	SettingsDataRebuildCounts
 	SettingsLoadRetry
+	MobileAccessTitle
+	MobileSetupHelp
+	MobileEnabled
+	MobileListen
+	MobileListenHelp
+	MobileToken
+	MobileHideToken
+	MobileShowToken
+	MobileGenerateToken
+	MobileTokenHelp
+	MobileApply
+	MobileRunning
+	MobileStopped
+	MobileConnectionQR
+	MobileConnectionQRHelp
+	MobileConnectionHelp
+	MobileRequestFailed
+	MobilePortInUse
+	MobileListenerUnavailable
+	MobileConfigurationReset
+	MobileInvalidConfiguration
+	MobileUnavailable
+	MobileInvalidListen
+	MobileInvalidToken
+	MobileOpenFailed
+	MobileCopyAddress
+	MobileAddressCopied
+	MobileSaved
+	MobileDiscardDraft
 	SettingsFXProvider
 	SettingsFXProviderHelp
 	SettingsFrankfurter
@@ -2809,6 +2880,275 @@ const (
 	AccountTrackingHoldingsHelp
 	AccountInstitutionStepNew
 	AccountCreateSectionBasics
+
+	CloudTitle
+	CloudDescription
+	CloudSensitive
+	CloudEnable
+	CloudAccount
+	CloudBucket
+	CloudAccess
+	CloudSecret
+	CloudRemovePair
+	CloudPairHelp
+	CloudSave
+	CloudTest
+	CloudNow
+	CloudStatus
+	CloudLastSuccess
+	CloudLastAttempt
+	CloudNever
+	CloudSuccessHelp
+	CloudConnectionPassed
+	CloudSaved
+	CloudError
+	CloudUnavailable
+	CloudRecovery
+	CloudRecoveryHelp
+	CloudList
+	CloudEmpty
+	CloudPoint
+	CloudPreview
+	CloudStatesDisabled
+	CloudStatesPreparing
+	CloudStatesBackingUp
+	CloudStatesRecentBackupConfirmed
+	CloudStatesRetrying
+	CloudStatesError
+	CloudLoadMore
+	CloudMoreHelp
+	CloudLoadedOnly
+	RetentionTitle
+	RetentionDescription
+	RetentionEnable
+	RetentionPeriod
+	RetentionDays
+	RetentionApply
+	RetentionPreview
+	RetentionClean
+	RetentionStop
+	RetentionScan
+	RetentionLast
+	RetentionError
+	RetentionInsufficient
+	RetentionEmpty
+	RetentionCandidates
+	RetentionBytes
+	RetentionWarning
+	RetentionAcknowledge
+	RetentionConfirmEnable
+	RetentionConfirmDelete
+	RetentionResultsNone
+	RetentionResultsRunning
+	RetentionResultsCompleted
+	RetentionResultsSkipped
+	RetentionResultsStopped
+	RetentionReasonsCurrent
+	RetentionReasonsRestorePreview
+	RetentionReasonsUnknownOwner
+	RetentionReasonsUnsealed
+	RetentionReasonsDeleted
+	RetentionReasonsVerifiedSurvivor
+	RetentionReasonsUnreliableSeal
+	RetentionReasonsMissingData
+	RetentionReasonsInsufficientSurvivors
+	RetentionReasonsWithinRetention
+	RetentionReasonsExpiredSealed
+	RetentionReasonsResumeDeletion
+	CloudCredentialConfigured
+	CloudRetry
+
+	AssistantTitle
+	AssistantSetup
+	AssistantDisabled
+	AssistantUnavailable
+	AssistantModelUnavailable
+	AssistantOpenSettings
+	AssistantLoading
+	AssistantFailed
+	AssistantRefresh
+	AssistantConversation
+	AssistantNewConversation
+	AssistantUntitled
+	AssistantRename
+	AssistantDelete
+	AssistantDeleteHelp
+	AssistantTitleField
+	AssistantModel
+	AssistantEffort
+	AssistantDefaultEffort
+	AssistantEffortNone
+	AssistantEffortLow
+	AssistantEffortMedium
+	AssistantEffortHigh
+	AssistantEffortXHigh
+	AssistantEffortMax
+	AssistantPermission
+	AssistantReadOnly
+	AssistantReadWrite
+	AssistantPermissionHelp
+	AssistantPrivacy
+	AssistantPrompt
+	AssistantPromptHint
+	AssistantSend
+	AssistantStop
+	AssistantRunning
+	AssistantCancelled
+	AssistantRunFailed
+	AssistantYou
+	AssistantEarlier
+	AssistantTools
+	AssistantOperationResults
+	AssistantOperationUnknown
+	AssistantNavigationStopped
+	AssistantNavigationOpened
+	AssistantEmpty
+	AssistantExpand
+	AssistantCollapse
+	AssistantReviewFailed
+	AssistantPageLimited
+	SettingsAgentTab
+	SettingsMobileTab
+	SettingsTabsLocked
+	AISettingsCredentialsTitle
+	AISettingsCredentialsHelp
+	AISettingsCredentialsBackup
+	AISettingsKey
+	AISettingsKeySave
+	AISettingsKeyMissing
+	AISettingsKeyUnavailable
+	AISettingsKeyError
+	AISettingsKeyConfigured
+	AISettingsKeyRemove
+	AISettingsProvider
+	AISettingsModel
+	AISettingsEnable
+	AISettingsConsent
+	AISettingsTitlePolicy
+	AISettingsConfigSave
+	AISettingsDisable
+	AISettingsConfigError
+	AISettingsModelsEnabled
+	AISettingsCatalogHelp
+	AISettingsCustomSaved
+	AISettingsCustomHelp
+	AISettingsModelAdd
+	AISettingsUsageTitle
+	AISettingsUsageRefresh
+	AISettingsUsageFrom
+	AISettingsUsageTo
+	AISettingsUsageTimezone
+	AISettingsUsageGroup
+	AISettingsUsageDay
+	AISettingsUsageConversation
+	AISettingsUsageModel
+	AISettingsUsageKind
+	AISettingsUsageAllModels
+	AISettingsUsageAllConversations
+	AISettingsUsageClear
+	AISettingsUsageLoading
+	AISettingsUsageUnavailable
+	AISettingsUsageEmpty
+	AISettingsUsagePartial
+	AISettingsUsageUnknown
+	AISettingsUsageInput
+	AISettingsUsageOutput
+	AISettingsUsageCached
+	AISettingsUsageCacheWrite
+	AISettingsUsageReasoning
+	AISettingsUsageCalls
+	AISettingsUsageTokens
+	AISettingsUsageAudio
+	AISettingsUsageCost
+	AISettingsUsageBreakdown
+	AISettingsUsageCoverage
+	AISettingsUsageCostBasis
+	AISettingsUsagePrices
+	AISettingsUsageIncomplete
+	AISettingsUsageDeleted
+	AISettingsUsageUnassigned
+	AISettingsUsageTitleKind
+	AISettingsUsageTranscription
+	AISettingsUsageCacheCosts
+	AISettingsUsageUnpriced
+	AISettingsUsageOutcomes
+	AISettingsUsageRequestCount
+	AISettingsUsageMinuteRate
+	AISettingsUsageTokenRates
+	AISettingsUsageLinkError
+	BackupDataTitle
+	BackupDescription
+	BackupRestoreTitle
+	BackupSensitive
+	BackupLast
+	BackupStatusNone
+	BackupStatusSummary
+	BackupCreateAction
+	BackupRestoreAction
+	BackupExportTitle
+	BackupExportDescription
+	BackupExportAction
+	BackupCreated
+	BackupExported
+	BackupReplaceTitle
+	BackupReplaceDescription
+	BackupAcknowledge
+	BackupTypeConfirm
+	BackupRestoreChrome
+	BackupRestoreFormat
+	BackupClassesHelp
+	BackupCurrent
+	BackupCandidate
+	BackupHousehold
+	BackupCounts
+	BackupReplaceConfirm
+	BackupRestart
+	BackupRestartFailed
+	BackupRestartFailedTitle
+	BackupVerified
+	BackupOnboardingTitle
+	BackupOnboardingHelp
+	BackupOnboardingDescription
+	BackupOnboardingAcknowledge
+	BackupOnboardingConfirm
+	BackupCloudDescription
+	BackupCloudPaused
+	BackupWorking
+	BackupFailed
+	BackupInvalid
+	BackupBusy
+	BackupPreviewExpired
+	BackupStartupSchema
+	AssistantVoiceStart
+	AssistantVoiceStop
+	AssistantVoiceCancel
+	AssistantVoicePermission
+	AssistantVoiceRecording
+	AssistantVoiceTranscribing
+	AssistantVoiceFailed
+	AssistantVoiceUnsupported
+	AssistantVoicePrivacy
+	TradeReferenceManual
+	TradeReferenceAgent
+	TradeReferenceUpdate
+	TradeReferenceLoading
+	TradeReferenceFailed
+	TradeReferenceMissing
+	TradeReferenceCalculate
+	TradeReferencePrice
+	AssistantCurrentUsage
+	AssistantConversationUsage
+	AssistantCaptureTruncated
+	LedgerInvestmentNoAccounts
+	LedgerSettlementAccount
+	LedgerInlineInstrumentHelp
+	AssistantOperationRunning
+	AssistantOperationSucceeded
+	AssistantOperationFailed
+	AssistantOperationUnverified
+	AssistantToolInput
+	AssistantToolOutput
+	AssistantToolTruncated
 	messageCount
 )
 

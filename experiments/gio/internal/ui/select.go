@@ -31,6 +31,16 @@ type SelectOptions struct {
 }
 
 func (s *Select) Layout(gtx layout.Context, view View, field PickerField, options SelectOptions, value string, change func(string)) {
+	if !field.Disabled && gtx.Enabled() && accessibility.PageCaptureActive(gtx) {
+		var choices []accessibility.PageChoice
+		if options.Clearable {
+			choices = append(choices, accessibility.PageChoice{Label: view.Language.Text(i18n.PickerEmptyOption), Selected: value == ""})
+		}
+		for _, item := range options.Items {
+			choices = append(choices, accessibility.PageChoice{Key: item.ID, Label: item.Label, Disabled: item.Disabled, Selected: item.ID == value})
+		}
+		accessibility.RegisterPageSelect(gtx, &s.Trigger, choices, change)
+	}
 	pane := Popover{focus: s, fit: true, measure: func(gtx layout.Context, view View) int {
 		return widestOption(gtx, view, options.Items, ChoiceLabel(view, options.Items, value))
 	}}

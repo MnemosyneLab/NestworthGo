@@ -18,6 +18,12 @@ const (
 	maxPendingRestoreSessions = 2
 )
 
+// RestoreConfirmed is the shared typed confirmation contract for restore
+// clients. It never replaces validation of the preview token and package.
+func RestoreConfirmed(acknowledged bool, confirmation string) bool {
+	return acknowledged && strings.EqualFold(strings.TrimSpace(confirmation), "RESTORE")
+}
+
 type RestorePreview struct {
 	Token             string
 	FileName          string
@@ -157,7 +163,7 @@ func (r *Recovery) InspectBackup(ctx context.Context, sourcePath string) (Restor
 }
 
 func (r *Recovery) ConfirmRestore(ctx context.Context, input RestoreConfirmInput) (RestoreResult, error) {
-	if !input.Acknowledged || !strings.EqualFold(strings.TrimSpace(input.Confirmation), "RESTORE") {
+	if !RestoreConfirmed(input.Acknowledged, input.Confirmation) {
 		return RestoreResult{}, &domain.Error{Code: domain.ErrBackupRestoreConfirmation, Message: "restore confirmation is required"}
 	}
 	r.mu.Lock()
@@ -240,6 +246,20 @@ func (r *Recovery) Shutdown() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for token, pending := range r.pending {
+		_ = os.Remove(pending.stagedPath)
+		delete(r.pending, token)
+	}
+}
+
+// DiscardPreview removes a cancelled session's private candidate. It never
+// touches the current ledger and is safe if confirmation already consumed it.
+func (r *Recovery) DiscardPreview(token string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if pending, ok := r.pending[token]; ok {
 		_ = os.Remove(pending.stagedPath)
 		delete(r.pending, token)
 	}

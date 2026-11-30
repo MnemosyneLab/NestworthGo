@@ -1,5 +1,11 @@
 # Gio and Wails remaining parity implementation plan
 
+> Historical execution plan for #310. Its baseline labels, unverified items,
+> and Stage 7 pause describe that original execution, not the present
+> candidate. See the [Stage 7 entry inventory](stage7-parity-acceptance.md)
+> for the current scope, including the explicit exclusion of Wails-absent
+> statement-file import, and the paired reports for completed items.
+
 This plan follows *Nestworth Gio 与 Wails 剩余对齐验收方案* (2026-11-30, pages 1–7).
 The PDF uses `e22ff04bc5c7b0ff64042ea2c75d738f6f3d29f4` (#309).
 Start from `9319773d8aeb99b23bce7dbdebea26e1299610b3`, which includes #309 and

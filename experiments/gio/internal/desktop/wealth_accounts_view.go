@@ -12,6 +12,7 @@ import (
 	"gioui.org/widget"
 	"github.com/shopspring/decimal"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/internal/application"
@@ -23,6 +24,32 @@ const wealthCaptureDateWidth = 210
 func (p *wealthHistoryPage) layoutWealthTabs(gtx layout.Context, view ui.View) layout.Dimensions {
 	l := view.Language
 	comparing := p.accounts.draft.mode != wealthSingleDay
+	accessibility.RegisterPageActivate(gtx, &p.allocationTab, func() {
+		if p.lens != wealthAllocationLens {
+			p.returnToAllocation(view)
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	})
+	accessibility.RegisterPageActivate(gtx, &p.accountsTab, func() {
+		if p.lens != wealthAccountsLens {
+			p.selectEndpointLens(wealthAccountsLens)
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	})
+	accessibility.RegisterPageActivate(gtx, &p.trendTab, func() {
+		if p.lens != wealthTrendLens {
+			p.selectTrend()
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	})
+	if comparing {
+		accessibility.RegisterPageActivate(gtx, &p.changeTab, func() {
+			if p.lens != wealthChangeLens {
+				p.selectEndpointLens(wealthChangeLens)
+				gtx.Execute(op.InvalidateCmd{})
+			}
+		})
+	}
 	allocationLabel := i18n.WealthAllocationTab
 	if comparing {
 		allocationLabel = i18n.WealthAllocationCompare
@@ -62,12 +89,26 @@ func (p *wealthHistoryPage) layoutWealthAccounts(gtx layout.Context, view ui.Vie
 		}
 	}
 	for index := range a.modes {
+		accessibility.RegisterPageActivate(gtx, &a.modes[index], func() {
+			dates := a.draft
+			dates.mode = wealthAccountMode(index)
+			p.selectAccountDates(dates, now)
+			gtx.Execute(op.InvalidateCmd{})
+		})
 		if a.modes[index].Clicked(gtx) {
 			dates := a.draft
 			dates.mode = wealthAccountMode(index)
 			p.selectAccountDates(dates, now)
 			gtx.Execute(op.InvalidateCmd{})
 		}
+	}
+	if a.draft.mode == wealthCompareDate {
+		accessibility.RegisterPageActivate(gtx, &a.swap, func() {
+			dates := a.draft
+			dates.from, dates.to = dates.to, dates.from
+			p.selectAccountDates(dates, now)
+			gtx.Execute(op.InvalidateCmd{})
+		})
 	}
 	if a.draft.mode == wealthCompareDate && a.swap.Clicked(gtx) {
 		dates := a.draft

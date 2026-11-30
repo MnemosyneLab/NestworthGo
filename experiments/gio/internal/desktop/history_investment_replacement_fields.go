@@ -220,6 +220,7 @@ func investmentReplacementTransferFields(view ui.View, form *historyAmendmentDra
 			request.ToHoldingID, request.ToAccountID = id, ""
 		}),
 		func(gtx layout.Context) layout.Dimensions {
+			focusInvestmentReplacementInput(gtx, form, &draft.quantity, busy)
 			return draft.quantity.Layout(gtx, view, ui.FieldOptions{
 				Label: i18n.CustodyQuantity, Disabled: busy || request.FromHoldingID == "" || request.ToHoldingID == "",
 			})
@@ -260,6 +261,7 @@ func investmentReplacementAdjustmentFields(view ui.View, form *historyAmendmentD
 			)
 		},
 		func(gtx layout.Context) layout.Dimensions {
+			focusInvestmentReplacementInput(gtx, form, &draft.quantity, busy || !ready)
 			return draft.quantity.Layout(gtx, view, ui.FieldOptions{Label: i18n.QuantityAdjustQuantity, Disabled: busy || !ready})
 		},
 	}

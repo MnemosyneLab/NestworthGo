@@ -60,10 +60,16 @@ func (p *portfolioPage) layoutPositionImportSheet(gtx layout.Context, view ui.Vi
 		}
 		if dismiss && canClose {
 			// Reuse the form's cancel path so it restores the initiating toolbar focus.
-			f.draft.cancel.Click()
+			if f.draft.inlineCatalog != nil {
+				f.draft.inlineCatalog.cancel.Click()
+			} else {
+				f.draft.cancel.Click()
+			}
 		}
 		last := event.Tag(&f.draft.cancel)
 		switch {
+		case f.draft.inlineCatalog != nil:
+			last = &f.draft.inlineCatalog.save
 		case f.draft.review != nil && f.draft.posting != nil:
 			last = &s.panel.close
 		case f.draft.review != nil && f.draft.uncertain:

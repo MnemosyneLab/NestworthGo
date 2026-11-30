@@ -100,6 +100,8 @@ type shell struct {
 	prefs                                 *preferenceState
 	onboarding                            *onboardingPage
 	settingsPage                          *settingsPage
+	assistantPanel                        *desktopAssistant
+	assistantWindowWidth                  int
 	directory                             *directoryPage
 	historyPage                           *historyPage
 	overviewPage                          *overviewPage
@@ -123,6 +125,9 @@ type shell struct {
 	trail                                 navigationTrail
 	ledgerVersion                         func() string
 	seenLedgerVersion                     string
+	externalMCP, externalMobile           *externalWorkspaceEvents
+	seenExternalMCP, seenExternalMobile   uint64
+	seenExternalReconciliation            uint64
 	pendingNavigation                     *navigationRequest
 	restoreFocus                          bool
 	headingFocus                          byte
@@ -444,6 +449,7 @@ func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {
 		}
 		if s.historyPage.investment != nil {
 			s.historyPage.investment.onPosted = s.historyPage.recordPosted
+			s.historyPage.investment.catalogHost = s.portfolio
 		}
 		s.historyPage.reads.openAction = func(id domain.ActivityID, action historyRowAction, focus event.Tag) {
 			s.pendingNavigation = &navigationRequest{target: navigationTarget{route: historyRoute, activity: id}, focus: focus, historyAction: action}
@@ -466,9 +472,11 @@ func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {
 		}
 		if s.accounts != nil && s.accounts.investment != nil {
 			s.accounts.investment.onPosted = s.historyPage.showPosted
+			s.accounts.investment.catalogHost = s.portfolio
 		}
 		if s.portfolio != nil && s.portfolio.investment != nil {
 			s.portfolio.investment.onPosted = s.portfolio.positionImported
+			s.portfolio.investment.catalogHost = s.portfolio
 			s.portfolio.openPostedActivity = s.historyPage.reads.open
 		}
 		if s.accounts != nil {
@@ -672,6 +680,20 @@ func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {
 }
 
 func (s *shell) layout(gtx layout.Context) layout.Dimensions {
+	backup := &s.settingsPage.backup
+	backup.update()
+	cloud := &s.settingsPage.cloud
+	cloud.update()
+	if backup.committing() {
+		// Once the verified restore is dispatched, no ordinary frame work
+		// may start a query, update or settings write against its database.
+		s.chrome.drag = [2]image.Rectangle{}
+		gtx.Locale.Language = string(s.preferences.language)
+		colors := s.preferences.colors()
+		paint.Fill(gtx.Ops, colors.PageBackground)
+		backup.layoutReview(gtx, ui.View{Language: s.preferences.language, Colors: colors, Theme: s.theme})
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
 	// Drop animation state for controls that were not drawn this frame.
 	defer s.motion.EndFrame()
 	defer s.textSelection.EndFrame()
@@ -796,7 +818,7 @@ func (s *shell) layout(gtx layout.Context) layout.Dimensions {
 	reviewIgnoreOpen := s.activeRoute() == tasksRoute && s.tasks != nil && s.tasks.reviewIgnoreOpen()
 	reviewManagementOpen := s.activeRoute() == tasksRoute && s.tasks != nil && s.tasks.reviewManagementOpen()
 	accountActionOpen := s.activeRoute() == accountsRoute && s.accounts != nil && s.accounts.accountActionOpen()
-	if s.settingsPage.confirming || directoryArchiveOpen || s.directoryCreationOpen() || catalogEditorOpen || s.accountCreationOpen() || accountActionOpen || s.accountProduct != nil || s.accountMaintenanceBlocking() || fundsReservationOpen || fundsPolicyOpen || fundsProductSetupOpen || fundsProductTermsOpen || s.returnDetailOpen() || s.assetDetailOpen() || s.healthRepairOpen() || s.snapshotRepairOpen() || s.wealthDetailOpen() || s.manualQuoteOpen() || s.marketOperationOpen() || s.quoteHistoryOpen() || s.fxSourceOpen() || s.instrumentSourceOpen() || s.agentEvidenceOpen() || s.historyRecordOpen() || s.startReconciliationReviewOpen() || reviewManagementOpen || reviewIgnoreOpen || s.portfolioPositionImportOpen() {
+	if backup.preview != nil || cloud.reviewOpen() || s.settingsPage.confirming || directoryArchiveOpen || s.directoryCreationOpen() || catalogEditorOpen || s.accountCreationOpen() || accountActionOpen || s.accountProduct != nil || s.accountMaintenanceBlocking() || fundsReservationOpen || fundsPolicyOpen || fundsProductSetupOpen || fundsProductTermsOpen || s.returnDetailOpen() || s.assetDetailOpen() || s.healthRepairOpen() || s.snapshotRepairOpen() || s.wealthDetailOpen() || s.manualQuoteOpen() || s.marketOperationOpen() || s.quoteHistoryOpen() || s.fxSourceOpen() || s.instrumentSourceOpen() || s.agentEvidenceOpen() || s.historyRecordOpen() || s.startReconciliationReviewOpen() || reviewManagementOpen || reviewIgnoreOpen || s.portfolioPositionImportOpen() {
 		gtx = gtx.Disabled()
 	}
 	s.overlay.BeginFrame(gtx)
@@ -826,10 +848,17 @@ func (s *shell) layout(gtx layout.Context) layout.Dimensions {
 	if p := s.onboarding; p != nil {
 		view := view.WithTextSelection(&s.textSelection)
 		dims := p.layout(gtx, view, s.prefs, s.wordmark)
-		s.overlay.Layout(gtx, view)
+		if backup.preview != nil {
+			backup.layoutReview(windowContext, view)
+		} else {
+			s.overlay.Layout(gtx, view)
+		}
 		return dims
 	}
 	s.observeLedger(gtx)
+	if s.assistantPanel != nil {
+		s.assistantPanel.poll(windowContext, s)
+	}
 	if s.accountProduct != nil && s.pendingNavigation != nil && s.pendingNavigation.accountProductReceipt {
 		// Only the drawer's own receipt link may navigate through its backdrop.
 		s.updateNavigation(windowContext)
@@ -865,19 +894,47 @@ func (s *shell) layout(gtx layout.Context) layout.Dimensions {
 			s.trail.rename(entry.target, name)
 		}
 	}
+	s.assistantWindowWidth = windowContext.Constraints.Max.X
+	assistantOpen := s.assistantPanel != nil && s.assistantPanel.open && !s.assistantBlocked()
+	assistantDock := assistantOpen && ui.WidthAtLeast(gtx, gtx.Constraints.Max.X, 1280) && !s.assistantPanel.expanded
 	background := func(gtx layout.Context) layout.Dimensions {
 		pageView := view.WithTextSelection(&s.textSelection)
-		dims := layout.Flex{}.Layout(gtx,
+		children := []layout.FlexChild{
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return s.sidebar(gtx, view) }),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return s.page(gtx, pageView) }),
-		)
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if s.assistantPanel != nil && s.assistantPanel.open && !s.assistantBlocked() && s.activeRoute() != settingsRoute {
+					dims, elements := accessibility.CapturePage(gtx, func(gtx layout.Context) layout.Dimensions { return s.page(gtx, pageView) })
+					s.assistantPanel.capturePage(s, elements, gtx.Enabled(), false)
+					return dims
+				}
+				return s.page(gtx, pageView)
+			}),
+		}
+		if assistantDock {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return s.assistantPanel.dock(gtx, view, s) }))
+		}
+		dims := layout.Flex{}.Layout(gtx, children...)
 		s.overlay.Layout(gtx, pageView)
+		return dims
+	}
+	if assistantOpen && !assistantDock {
+		dims := accessibility.Hidden(gtx.Disabled(), background)
+		windowContext.Locale = gtx.Locale
+		s.assistantPanel.layoutPanel(windowContext, view, s)
 		return dims
 	}
 	if s.historyRecordOpen() {
 		dims := accessibility.Hidden(gtx, background)
 		windowContext.Locale = gtx.Locale
-		s.historyPage.layoutRecord(windowContext, view)
+		if s.assistantLedgerRecordVisible() {
+			_, elements := accessibility.CapturePage(windowContext, func(gtx layout.Context) layout.Dimensions {
+				s.historyPage.layoutRecord(gtx, view)
+				return layout.Dimensions{Size: gtx.Constraints.Max}
+			})
+			s.assistantPanel.capturePage(s, elements, windowContext.Enabled(), true)
+		} else {
+			s.historyPage.layoutRecord(windowContext, view)
+		}
 		return dims
 	}
 	if s.historyDetailOpen() {
@@ -981,7 +1038,22 @@ func (s *shell) layout(gtx layout.Context) layout.Dimensions {
 		}
 		return dims
 	}
+	if backup.preview != nil {
+		dims := accessibility.Hidden(gtx, background)
+		windowContext.Locale = gtx.Locale
+		backup.layoutReview(windowContext, view)
+		return dims
+	}
+	if cloud.reviewOpen() {
+		dims := accessibility.Hidden(gtx, background)
+		windowContext.Locale = gtx.Locale
+		cloud.layoutReview(windowContext, view, s.prefs)
+		return dims
+	}
 	dims := background(gtx)
+	if assistantDock {
+		s.assistantPanel.overlay.Layout(windowContext, view)
+	}
 	if s.settingsPage.confirming {
 		s.settingsPage.layoutConfirmation(windowContext, view)
 	} else if s.accountMaintenanceBlocking() && s.accounts.maintenance.review != nil {
@@ -1133,12 +1205,20 @@ func (s *shell) marketOperationOpen() bool {
 }
 
 func (s *shell) observeLedger(gtx layout.Context) {
+	// The MCP/mobile callbacks carry actual committed writes, separate from
+	// the opaque app version (which can also advance on derived maintenance
+	// and failed requests). Process callbacks on the frame goroutine.
+	externalData, externalReconciliation := s.observeExternalWorkspace(gtx)
+	if s.ledgerVersion != nil {
+		if version := s.ledgerVersion(); version != s.seenLedgerVersion {
+			s.seenLedgerVersion = version
+			if !externalData && !externalReconciliation {
+				s.invalidateLedgerReads()
+			}
+		}
+	}
 	if s.ledgerVersion == nil {
 		return
-	}
-	if version := s.ledgerVersion(); version != s.seenLedgerVersion {
-		s.seenLedgerVersion = version
-		s.invalidateLedgerReads()
 	}
 	switch s.activeRoute() {
 	case overviewRoute, accountsRoute, historyRoute, portfolioRoute, fundsRoute, tasksRoute:
@@ -1515,6 +1595,9 @@ func (s *shell) pageHeader(gtx layout.Context, view ui.View, title i18n.MessageI
 						return layout.Inset{Left: ui.Space8}.Layout(gtx, action)
 					}))
 				}
+				if s.assistantPanel != nil {
+					controls = append(controls, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return s.assistantPanel.headerTrigger(gtx, view) }))
+				}
 				return layout.Flex{Alignment: layout.Middle, Gap: gap}.Layout(gtx, controls...)
 			})
 		})
@@ -1552,6 +1635,12 @@ func (s *shell) pageBody(gtx layout.Context, view ui.View, body pageLayout) layo
 	}
 	inset := pageInset
 	if s.hasMaintenanceTabs() {
+		inset.Top = ui.Space12
+	}
+	if s.narrow && entry.target.route == portfolioRoute && entry.target.instrument == "" {
+		// The root investment page already has a padded valuation card and
+		// a two-level tab/filter toolbar. Reserve its compact first viewport
+		// for holdings and catalog rows rather than a second large top gutter.
 		inset.Top = ui.Space12
 	}
 	top, bottom := gtx.Dp(inset.Top), gtx.Dp(inset.Bottom)

@@ -8,6 +8,23 @@ import preview
 
 
 class PreviewTests(unittest.TestCase):
+    def test_mobile_asset_build_requires_generated_entry_and_uses_existing_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            entry = root / "frontend/dist/mobile.html"
+            entry.parent.mkdir(parents=True)
+            cache = str(root / "existing-cache")
+            with patch.object(preview, "REPO", root), \
+                    patch.dict(os.environ, {"NESTWORTH_WAILS_GOCACHE": cache}, clear=True), \
+                    patch.object(preview.subprocess, "run") as run:
+                with self.assertRaises(ValueError):
+                    preview.build_mobile_assets()
+                entry.write_text("<html>test mobile assets</html>")
+                preview.build_mobile_assets()
+                self.assertEqual(run.call_args.args[0], ["pnpm", "run", "build"])
+                self.assertEqual(run.call_args.kwargs["cwd"], root / "frontend")
+                self.assertEqual(run.call_args.kwargs["env"]["NESTWORTH_WAILS_GOCACHE"], cache)
+
     def test_publication_preserves_unrecognized_and_linked_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

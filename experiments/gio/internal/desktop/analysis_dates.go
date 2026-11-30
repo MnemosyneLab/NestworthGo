@@ -8,6 +8,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/widget"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/lucide"
@@ -142,10 +143,17 @@ func (p *analysisDateShortcuts) layout(gtx layout.Context, view ui.View, current
 		change(next)
 	}
 	for index := range p.presets {
+		accessibility.RegisterPageActivate(gtx, &p.presets[index], func() { selectRange(analysisPresetRange(index, latest, earliest), index) })
 		if p.presets[index].Clicked(gtx) {
 			selectRange(analysisPresetRange(index, latest, earliest), index)
 			active = index
 		}
+	}
+	if canBack {
+		accessibility.RegisterPageActivate(gtx, &p.previous, func() { selectRange(back, active) })
+	}
+	if canForward {
+		accessibility.RegisterPageActivate(gtx, &p.next, func() { selectRange(forward, active) })
 	}
 	if p.previous.Clicked(gtx) && canBack {
 		selectRange(back, active)

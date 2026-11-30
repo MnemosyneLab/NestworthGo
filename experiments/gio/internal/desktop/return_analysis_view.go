@@ -26,6 +26,7 @@ func (p *returnAnalysisPage) layout(gtx layout.Context, view ui.View) layout.Dim
 	p.update(view.WeekStart == "sunday")
 	l := view.Language
 	for i := range p.tabs {
+		accessibility.RegisterPageActivate(gtx, &p.tabs[i], func() { p.changeTab(returnAnalysisTab(i)); gtx.Execute(op.InvalidateCmd{}) })
 		if p.tabs[i].Clicked(gtx) {
 			p.changeTab(returnAnalysisTab(i))
 			gtx.Execute(op.InvalidateCmd{})

@@ -26,7 +26,8 @@ func cashReplacementFields(view ui.View, form *historyAmendmentDraft, origin *im
 	accountPicker := func(index int, label i18n.MessageID, value *string, allowed func(domain.Account) bool, changed func(domain.Account)) layout.Widget {
 		var choices []ui.Choice
 		for _, account := range accounts {
-			if (account.ArchivedAt != nil && account.ID != draft.Account) || (allowed != nil && !allowed(account)) {
+			original := account.ID == draft.Account || draft.ordinary != nil && draft.ordinary.Includes(account.ID)
+			if (account.ArchivedAt != nil && !original) || (allowed != nil && !allowed(account)) {
 				continue
 			}
 			name := account.Name
@@ -95,6 +96,12 @@ func cashReplacementFields(view ui.View, form *historyAmendmentDraft, origin *im
 		}
 	case historyapi.ChangeCashTransfer:
 		transferAccount := func(account domain.Account) bool { return !account.IsLiability() }
+		from := cashReplacementAccount(accounts, command.FromAccountID)
+		to := cashReplacementAccount(accounts, command.ToAccountID)
+		sentAmount := money(&form.amount, i18n.TransferSentAmount, command.SentCurrency)
+		if from.TrackingMode == domain.TrackingHoldings {
+			sentAmount = varCurrencyMoney(3, &form.amount, i18n.TransferSentAmount, i18n.CashCurrency, &command.SentCurrency, "")
+		}
 		fields = []layout.Widget{
 			accountPicker(1, i18n.TransferFrom, &command.FromAccountID, transferAccount, func(account domain.Account) {
 				command.SentCurrency = account.DefaultCurrency.String()
@@ -105,9 +112,11 @@ func cashReplacementFields(view ui.View, form *historyAmendmentDraft, origin *im
 			accountPicker(2, i18n.TransferTo, &command.ToAccountID, func(account domain.Account) bool {
 				return transferAccount(account) && account.ID.String() != command.FromAccountID
 			}, func(account domain.Account) { command.ReceivedCurrency = account.DefaultCurrency.String() }),
-			money(&form.amount, i18n.TransferSentAmount, command.SentCurrency),
+			sentAmount,
 		}
-		if command.SentCurrency != command.ReceivedCurrency {
+		if to.TrackingMode == domain.TrackingHoldings {
+			fields = append(fields, varCurrencyMoney(4, otherAmount, i18n.TransferReceivedAmount, i18n.CashCurrency, &command.ReceivedCurrency, ""))
+		} else if command.SentCurrency != command.ReceivedCurrency {
 			fields = append(fields, money(otherAmount, i18n.TransferReceivedAmount, command.ReceivedCurrency))
 		}
 		fields = append(fields, money(&form.fee, i18n.TransferFeeInput, command.SentCurrency))
@@ -143,9 +152,13 @@ func cashReplacementFields(view ui.View, form *historyAmendmentDraft, origin *im
 		fields = []layout.Widget{
 			accountPicker(1, i18n.LiabilityChooseDebt, &command.DebtAccountID, func(account domain.Account) bool {
 				return account.IsLiability() && account.TrackingMode == domain.TrackingBalance
-			}, func(domain.Account) {}),
+			}, func(account domain.Account) { command.PrincipalCurrency = account.DefaultCurrency.String() }),
 			accountPicker(2, i18n.LiabilityChooseCash, &command.CashAccountID, cashAccount, func(account domain.Account) {
-				command.PrincipalCurrency = account.DefaultCurrency.String()
+				if debt := cashReplacementAccount(accounts, command.DebtAccountID); debt.ID != "" {
+					command.PrincipalCurrency = debt.DefaultCurrency.String()
+				} else {
+					command.PrincipalCurrency = account.DefaultCurrency.String()
+				}
 			}),
 			money(&form.amount, i18n.HistoryDebtPrincipal, command.PrincipalCurrency),
 		}

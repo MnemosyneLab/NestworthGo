@@ -16,7 +16,9 @@ import (
 
 type investmentAmendmentDraft struct {
 	history.AmendableInvestment
+	ordinary            *history.OrdinaryAmendment
 	quantity, note      ui.TextField
+	quote               tradeQuoteState
 	kind                ui.Select
 	selectors           [6]ui.Select
 	secondaryAmount     ui.TextField
@@ -27,6 +29,7 @@ type investmentAmendmentDraft struct {
 	loading             <-chan historyResult[history.InvestmentReplacementSources]
 	readFailed          bool
 	reload              widget.Clickable
+	typeFocus           bool
 }
 
 type historyAmendmentDraft struct {
@@ -46,7 +49,7 @@ type historyAmendmentDraft struct {
 	focus       bool
 	reviewFocus bool
 
-	cancel, prepare, confirm, edit widget.Clickable
+	cancel, prepare, confirm, edit, replacementType widget.Clickable
 }
 
 func (r *historyReads) startAmendment(action history.AmendmentAction) {
@@ -57,7 +60,9 @@ func (r *historyReads) startAmendment(action history.AmendmentAction) {
 	movement, supported := history.CashAmendment(d.record.Activity)
 	custody, isCustody := history.CustodyAmendment(d.record.Activity)
 	investment, isInvestment := history.InvestmentAmendment(d.record.Activity)
-	if !supported && !isCustody && !isInvestment {
+	ordinary, isOrdinary := history.OrdinaryAmendmentOf(d.record.Activity)
+	generic := d.record.GenericAmendment && isOrdinary
+	if !supported && !isCustody && !isInvestment && !generic {
 		return
 	}
 	form := &historyAmendmentDraft{
@@ -73,10 +78,21 @@ func (r *historyReads) startAmendment(action history.AmendmentAction) {
 		if action == history.CorrectActivity {
 			r.loadCustodyAmendment(form)
 		}
-	case isInvestment:
+	case isInvestment || generic:
 		form.investment = &investmentAmendmentDraft{
 			AmendableInvestment: investment,
 			quantity:            ui.NewTextField(true), note: ui.NewTextField(false),
+		}
+		if generic {
+			for _, id := range ordinary.Holdings {
+				if account := d.record.HoldingAccounts[id]; account != "" && !ordinary.Includes(account) {
+					ordinary.IDs = append(ordinary.IDs, account)
+				}
+			}
+			form.investment.ordinary = &ordinary
+			form.investment.initial = ordinary.Initial
+		} else {
+			form.investment.initial, _ = history.InvestmentReplacementInitial(d.record.Activity)
 		}
 		form.amount.Editor.SetText(investment.Amount)
 		form.fee.Editor.SetText(investment.Fee)
@@ -85,9 +101,9 @@ func (r *historyReads) startAmendment(action history.AmendmentAction) {
 			form.investment.note.Editor.SetText(*note)
 		}
 		if action == history.CorrectActivity {
-			form.investment.initial, _ = history.InvestmentReplacementInitial(d.record.Activity)
 			form.investment.command = form.investment.initial
 			form.investment.secondaryAmount = ui.NewTextField(true)
+			form.seedReplacementFields()
 			r.loadInvestmentReplacement(form)
 		}
 	default:
@@ -104,10 +120,58 @@ func (r *historyReads) startAmendment(action history.AmendmentAction) {
 	}
 }
 
+// Preserve the compact same-kind editor as the default for established cash
+// and custody journeys. A deliberate type-change action opens the same
+// generic correction form already used for investment and other activities.
+func (r *historyReads) useGenericReplacement() bool {
+	d := r.detail
+	form := d.amendment
+	ordinary, ok := history.OrdinaryAmendmentOf(d.record.Activity)
+	if !ok || form.investment != nil || form.action != history.CorrectActivity || form.review != nil {
+		return false
+	}
+	for _, id := range ordinary.Holdings {
+		if account := d.record.HoldingAccounts[id]; account != "" && !ordinary.Includes(account) {
+			ordinary.IDs = append(ordinary.IDs, account)
+		}
+	}
+	initial := ordinary.Initial
+	draft := &investmentAmendmentDraft{
+		ordinary: &ordinary, initial: initial, command: initial,
+		quantity: ui.NewTextField(true), note: ui.NewTextField(false), secondaryAmount: ui.NewTextField(true),
+		typeFocus: true,
+	}
+	if note := d.record.Activity.Note; note != nil {
+		draft.note.Editor.SetText(*note)
+	}
+	// Carry the user's same-kind draft when switching, not a saved write.
+	switch initial.Kind {
+	case historyapi.ChangeMoneyAdded, historyapi.ChangeMoneyRemoved:
+		draft.command.Amount = form.amount.Text()
+	case historyapi.ChangeCashTransfer:
+		draft.command.Sent, draft.command.Received, draft.command.Fee = form.amount.Text(), form.received.Text(), form.fee.Text()
+	case historyapi.ChangeFXConversion:
+		draft.command.Sold, draft.command.Bought, draft.command.Fee = form.amount.Text(), form.received.Text(), form.fee.Text()
+	case historyapi.ChangePositionTransfer:
+		draft.command.FromHoldingID, draft.command.ToHoldingID = form.custody.from.String(), form.custody.to.String()
+		draft.command.Quantity = form.amount.Text()
+		draft.note.Editor.SetText(form.custody.note.Text())
+	}
+	form.custody, form.investment = nil, draft
+	form.focus, form.problem = false, i18n.NoMessage
+	form.scroll.Position = layout.Position{}
+	form.seedReplacementFields()
+	r.loadInvestmentReplacement(form)
+	return true
+}
+
 func (r *historyReads) loadInvestmentReplacement(form *historyAmendmentDraft) {
 	original := r.detail.record.Activity
 	form.investment.readFailed = false
 	form.investment.loading = runHistoryRead(&r.workers, r.invalidate, func() (history.InvestmentReplacementSources, error) {
+		if form.investment.ordinary != nil {
+			return history.LoadOrdinaryReplacementSources(r.ctx, r.service, original)
+		}
 		return history.LoadInvestmentReplacementSources(r.ctx, r.service, original)
 	})
 }
@@ -211,6 +275,9 @@ func (p *historyPage) pollAmendment() {
 				if form.action == history.CorrectActivity {
 					focus = &d.linked[3]
 				}
+			}
+			if form.investment != nil {
+				form.investment.quote.stop()
 			}
 			d.amendment = nil
 			p.showPosted(result.value.Activity, notice, focus)

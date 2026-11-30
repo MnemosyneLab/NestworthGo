@@ -291,7 +291,11 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, d *session, p str
 				result = map[string]any{"planId": id, "request": in, "historicalPlan": preview, "targetLabel": target}
 			}
 		case "/record-confirmations", "/quote-confirmations", "/market-jobs":
+			before := s.app.MobileDataVersion()
 			result, err = s.confirm(w, r, d, p)
+			if err == nil && p != "/market-jobs" && before != s.app.MobileDataVersion() {
+				s.notifyDataChanged()
+			}
 		default:
 			http.NotFound(w, r)
 			return

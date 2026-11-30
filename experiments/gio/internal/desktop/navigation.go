@@ -169,6 +169,8 @@ type navigationRequest struct {
 	step                  int
 	recent                *navigationEntry
 	accountsArchived      bool
+	assistantSettings     bool
+	fromAssistant         bool
 	providerSettings      bool
 	settingsProvider      string
 	verifyProductReceipt  bool
@@ -191,7 +193,7 @@ func (s *shell) navigate(gtx layout.Context, request navigationRequest) {
 	if s.accountProduct != nil && (!request.accountProductReceipt || request.target.route != historyRoute || request.target.activity == "") {
 		return
 	}
-	if !gtx.Enabled() || s.settingsPage.confirming || s.confirmingArchive() || s.accountCreationOpen() || s.activeRoute() == accountsRoute && s.accounts != nil && s.accounts.accountActionOpen() || s.accountMaintenanceBlocking() || s.startReconciliationReviewOpen() || s.fundsReservationOpen() || s.fundsPolicyOpen() || s.fundsProductSetupOpen() || s.fundsProductTermsOpen() {
+	if !gtx.Enabled() || s.settingsPage.blocking() || s.confirmingArchive() || s.accountCreationOpen() || s.activeRoute() == accountsRoute && s.accounts != nil && s.accounts.accountActionOpen() || s.accountMaintenanceBlocking() || s.startReconciliationReviewOpen() || s.fundsReservationOpen() || s.fundsPolicyOpen() || s.fundsProductSetupOpen() || s.fundsProductTermsOpen() {
 		return
 	}
 	if s.historyPage != nil && (s.historyPage.cashMovements.writing() || s.historyPage.amendmentUnresolved() || s.historyPage.repeatUnresolved() || s.historyPage.investment.unresolved()) {
@@ -219,7 +221,23 @@ func (s *shell) navigate(gtx layout.Context, request navigationRequest) {
 	} else {
 		request = resolveMaintenanceTarget(request)
 		item := s.routes[request.target.route]
-		if item == nil || !item.available() || (request.recent == nil && entry.target == request.target) {
+		if request.recent == nil && entry.target == request.target {
+			if request.assistantSettings && entry.target.route == settingsRoute && s.settingsPage.active != settingsAgent {
+				s.settingsPage.leave()
+				s.settingsPage.active = settingsAgent
+				s.stage.Position = layout.Position{}
+			}
+			if request.fromAssistant && request.returns != nil && entry.target.route == returnAnalysisRoute && s.returns != nil {
+				if request.returns.display == "" {
+					s.returns.changeTab(request.returns.tab)
+				} else {
+					s.returns.restore(*request.returns)
+					s.returns.enter()
+				}
+			}
+			return
+		}
+		if item == nil || !item.available() {
 			return
 		}
 		if request.target.object != (directoryRef{}) && (request.target.route != directoryRoute || s.directory == nil) {
@@ -278,7 +296,12 @@ func (s *shell) navigate(gtx layout.Context, request navigationRequest) {
 		}
 	}
 	if entry.target.route == historyRoute && s.historyPage != nil && s.historyPage.investment != nil {
-		s.historyPage.investment.draft, s.historyPage.investment.restore = nil, nil
+		f := s.historyPage.investment
+		if f.draft != nil {
+			f.draft.quote.stop()
+			f.draft.retireInlineCatalog()
+		}
+		f.draft, f.restore = nil, nil
 	}
 	if entry.target.route == accountsRoute {
 		s.leaveAccountProduct()
@@ -298,6 +321,10 @@ func (s *shell) navigate(gtx layout.Context, request navigationRequest) {
 			posting.restore = false
 		}
 		if investment := s.accounts.investment; investment != nil {
+			if investment.draft != nil {
+				investment.draft.quote.stop()
+				investment.draft.retireInlineCatalog()
+			}
 			investment.draft = nil
 			investment.restore = nil
 		}
@@ -327,6 +354,10 @@ func (s *shell) navigate(gtx layout.Context, request navigationRequest) {
 	}
 	if entry.target.route == portfolioRoute {
 		if f := s.portfolio.investment; f != nil {
+			if f.draft != nil {
+				f.draft.quote.stop()
+				f.draft.retireInlineCatalog()
+			}
 			f.draft, f.restore = nil, nil
 		}
 		s.portfolio.catalog.cancelDraft()
@@ -356,7 +387,7 @@ func (s *shell) navigate(gtx layout.Context, request navigationRequest) {
 		}
 	}
 	if entry.target.route == settingsRoute {
-		s.settingsPage.credential.clearInput()
+		s.settingsPage.leave()
 	}
 	if request.step != 0 {
 		s.trail.cursor += request.step
@@ -481,6 +512,9 @@ func (s *shell) navigate(gtx layout.Context, request navigationRequest) {
 	if entry.target.route == dataHealthRoute {
 		s.dataHealth.enter(entry.healthScroll, entry.target.health)
 	}
+	if entry.target.route == settingsRoute && request.assistantSettings {
+		s.settingsPage.active = settingsAgent
+	}
 	if entry.target.route == settingsRoute && request.providerSettings {
 		s.settingsPage.active = settingsMarket
 		s.settingsPage.credential.reveal = request.settingsProvider == domain.CoinGeckoProviderKey
@@ -532,6 +566,13 @@ func (s *shell) updateNavigation(gtx layout.Context) {
 		request := *s.pendingNavigation
 		s.pendingNavigation = nil
 		s.navigate(gtx, request)
+		if request.fromAssistant && s.assistantPanel != nil {
+			if s.assistantNavigationMatches(request) {
+				s.assistantPanel.navigationNotice = i18n.AssistantNavigationOpened
+			} else {
+				s.assistantPanel.navigationNotice = i18n.AssistantNavigationStopped
+			}
+		}
 		return
 	}
 	switch {

@@ -20,6 +20,8 @@
 	<string>12</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>27.0</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record a question for the AI assistant. Recording is sent to the configured provider only when you stop.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

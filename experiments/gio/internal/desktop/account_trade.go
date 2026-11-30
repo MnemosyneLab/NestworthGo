@@ -18,6 +18,7 @@ import (
 
 type accountInvestment struct {
 	service                                                      history.InvestmentLedger
+	catalogHost                                                  *portfolioPage
 	buy, sell, dividend, importOpen, custodyOpen, adjustmentOpen widget.Clickable
 	custodyHoldings, adjustmentHoldings, dividendHoldings        map[domain.HoldingID]*widget.Clickable
 	restore                                                      *widget.Clickable
@@ -40,6 +41,11 @@ func (p *accountsPage) investmentRuntime() investmentRuntime {
 
 type accountInvestmentDraft struct {
 	kind                                 domain.ActivityKind
+	createInstrument                     widget.Clickable
+	inlineCatalog                        *portfolioCatalogDraft
+	inlinePending                        <-chan historyResult[domain.Instrument]
+	pendingInstrument                    domain.InstrumentID
+	focusCreate                          bool
 	link                                 func() *domain.ReconciliationLink
 	lockedHolding                        domain.Holding
 	originAction                         *widget.Clickable
@@ -58,6 +64,9 @@ type accountInvestmentDraft struct {
 	selectAccount                        ui.Select
 	accounts                             []domain.Account
 	pickAccount, focusAccount            bool
+	ledgerEntry, accountsLoaded          bool
+	ledgerCaptured                       time.Time
+	accountsLoading                      <-chan historyResult[history.PositionSources]
 	contextualSheet                      bool
 	datePicker                           ui.DatePicker
 	timePicker                           ui.TimePicker
@@ -65,6 +74,7 @@ type accountInvestmentDraft struct {
 	confirm, retryConfirm                widget.Clickable
 	useNow                               widget.Clickable
 	sourceProblem, problem               i18n.MessageID
+	quote                                tradeQuoteState
 	sources                              *history.InvestmentSources
 	loading                              <-chan historyResult[history.InvestmentSources]
 	previewing                           <-chan historyResult[history.ReviewedInvestment]
@@ -216,7 +226,7 @@ func (d *accountInvestmentDraft) labels() tradeLabels {
 		return positionImportLabels
 	}
 	labels := buyLabels
-	if d.existing {
+	if d.existing || d.ledgerEntry {
 		labels.action = i18n.BuyExistingOpen
 		labels.scope = i18n.BuyExistingScope
 	}
@@ -252,6 +262,8 @@ func (d *accountInvestmentDraft) chooseInstrument(id domain.InstrumentID) {
 		}
 	}
 	if d.instrument != id || (d.kind != domain.ActivityCashDividend && d.currency != currency) {
+		d.quote.stop()
+		d.quote.instrument = ""
 		d.instrument, d.problem = id, i18n.NoMessage
 		d.quantity.Editor.SetText("")
 		d.gross.Editor.SetText("")
@@ -264,7 +276,7 @@ func (d *accountInvestmentDraft) chooseInstrument(id domain.InstrumentID) {
 func (d *accountInvestmentDraft) captureTime(now time.Time) {
 	now = now.In(d.sources.Location)
 	d.day, d.time = now.Format(time.DateOnly), now.Format("15:04")
-	if d.kind != domain.ActivityCashDividend || d.link != nil {
+	if d.kind != domain.ActivityCashDividend || d.link != nil || d.ledgerEntry {
 		d.time, d.defaultTime = now.Format(time.TimeOnly), now
 	}
 }
@@ -279,6 +291,10 @@ func (d *accountInvestmentDraft) effectiveAt() time.Time {
 func (f *accountInvestment) loadSources(run investmentRuntime) {
 	d := f.draft
 	d.sources, d.sourceProblem = nil, i18n.NoMessage
+	if d.ledgerEntry && d.account.ID == "" {
+		f.loadLedgerAccounts(run)
+		return
+	}
 	if d.custody != nil {
 		f.loadCustodySources(run)
 		return
@@ -310,7 +326,7 @@ func (f *accountInvestment) preview(run investmentRuntime) {
 		f.previewAdjustment(run, link)
 		return
 	}
-	if d.previewing != nil || d.sources == nil || d.instrument == "" {
+	if d.inlineCatalog != nil || d.previewing != nil || d.sources == nil || d.instrument == "" {
 		return
 	}
 	kind := d.kind
@@ -356,7 +372,7 @@ func (f *accountInvestment) post(run investmentRuntime) {
 }
 
 func (f *accountInvestment) unresolved() bool {
-	return f != nil && f.draft != nil && (f.draft.posting != nil || f.draft.uncertain)
+	return f != nil && f.draft != nil && (f.draft.posting != nil || f.draft.uncertain || f.draft.inlinePending != nil)
 }
 
 func (f *accountInvestment) poll(run investmentRuntime) {
@@ -367,6 +383,8 @@ func (f *accountInvestment) poll(run investmentRuntime) {
 	labels := d.labels()
 	f.pollCustodySources(run)
 	f.pollAdjustmentSources(run)
+	f.pollInlineCatalog(run)
+	f.pollLedgerAccounts(run)
 	select {
 	case result := <-d.loading:
 		d.loading = nil
@@ -383,8 +401,13 @@ func (f *accountInvestment) poll(run investmentRuntime) {
 			d.account = result.value.Account
 			d.existing = len(result.value.Holdings) > 0
 			if d.day == "" {
-				d.captureTime(run.clock())
+				now := run.clock()
+				if d.ledgerEntry {
+					now = d.ledgerCaptured
+				}
+				d.captureTime(now)
 			}
+			createdSelection := d.selectCreatedInstrument()
 			if d.instrument != "" && !slices.ContainsFunc(result.value.Instruments, func(i domain.Instrument) bool { return i.ID == d.instrument }) {
 				d.chooseInstrument("")
 				d.problem = i18n.BuyInstrumentUnavailable
@@ -396,7 +419,7 @@ func (f *accountInvestment) poll(run investmentRuntime) {
 					d.problem = i18n.TradeCurrencyChanged
 				}
 			}
-			if len(result.value.Instruments) == 1 && d.instrument == "" {
+			if !createdSelection && len(result.value.Instruments) == 1 && d.instrument == "" {
 				d.chooseInstrument(result.value.Instruments[0].ID)
 			}
 			if d.kind == domain.ActivityCashDividend && d.link != nil && d.dividendCurrency == "" {
@@ -425,6 +448,7 @@ func (f *accountInvestment) poll(run investmentRuntime) {
 	case result := <-d.posting:
 		d.posting = nil
 		if result.err == nil && result.value.Activity.ID != "" {
+			d.quote.stop()
 			f.draft = nil
 			f.onPosted(result.value.Activity, labels.posted, f.action(d))
 			return

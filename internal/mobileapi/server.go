@@ -151,6 +151,7 @@ type Server struct {
 	sessionEpoch  string
 	registryReady bool
 	registryError error
+	dataChanged   func()
 }
 
 func New(app *application.Service, configPath string, assets fs.FS) *Server {
@@ -186,6 +187,28 @@ func (s *Server) Status() Status {
 	defer s.mu.RUnlock()
 	out := Status{URL: s.config.browserOrigin(), Config: s.config, Running: s.listener != nil, Error: s.lastError}
 	return out
+}
+
+// SetDataChangedListener installs an optional presentation-only notification.
+// It never influences authorization or financial results and runs outside the
+// server's locks after an accepted record/quote confirmation advances the
+// version, or after a mobile latest refresh persists fetched observations.
+func (s *Server) SetDataChangedListener(listener func()) {
+	s.mu.Lock()
+	s.dataChanged = listener
+	s.mu.Unlock()
+	if s.app != nil {
+		s.app.SetMobileMarketChangedListener(listener)
+	}
+}
+
+func (s *Server) notifyDataChanged() {
+	s.mu.RLock()
+	listener := s.dataChanged
+	s.mu.RUnlock()
+	if listener != nil {
+		listener()
+	}
 }
 
 // Configure is desktop-only. The shared token lives in a private settings file;

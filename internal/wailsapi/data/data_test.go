@@ -100,3 +100,43 @@ func TestExportJSONWritesStructuredFile(t *testing.T) {
 		t.Fatalf("permissions = %v", info.Mode())
 	}
 }
+
+func TestSaveSelectionPreservesRequiredSuffixAndNormalizesMissingSuffix(t *testing.T) {
+	app := wailstest.NewService(t)
+	if err := app.CompleteOnboarding(t.Context(), application.OnboardingInput{HouseholdName: "Synthetic save names", BaseCurrency: "USD", MemberNames: []string{"Owner"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, expected string
+		backup         bool
+	}{
+		{"Nestworth Backup 2026-11-30 15-23.nestworth-backup", "Nestworth Backup 2026-11-30 15-23.nestworth-backup", true},
+		{"Synthetic backup", "Synthetic backup.nestworth-backup", true},
+		{"Synthetic.NESTWORTH-BACKUP", "Synthetic.NESTWORTH-BACKUP", true},
+		{"Nestworth.nestworth.json", "Nestworth.nestworth.json", false},
+		{"Synthetic export", "Synthetic export.nestworth.json", false},
+		{"Synthetic.JSON", "Synthetic.JSON", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			service := NewService(app, nil, memoryDialogs{save: filepath.Join(dir, test.name)}, nil)
+			var fileName string
+			var cancelled bool
+			var err error
+			if test.backup {
+				result, createErr := service.CreateBackup()
+				fileName, cancelled, err = result.FileName, result.Cancelled, createErr
+			} else {
+				result, exportErr := service.ExportJSON()
+				fileName, cancelled, err = result.FileName, result.Cancelled, exportErr
+			}
+			if err != nil || cancelled || fileName != test.expected {
+				t.Fatalf("save = %q, cancelled %v, error %v", fileName, cancelled, err)
+			}
+			files, err := os.ReadDir(dir)
+			if err != nil || len(files) != 1 || files[0].Name() != test.expected {
+				t.Fatalf("unexpected destination files: %v, %v", files, err)
+			}
+		})
+	}
+}

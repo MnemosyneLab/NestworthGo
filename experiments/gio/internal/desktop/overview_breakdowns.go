@@ -12,6 +12,7 @@ import (
 	"gioui.org/widget"
 	"github.com/shopspring/decimal"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/charts"
@@ -186,6 +187,7 @@ func (b *overviewBreakdowns) dimensionRow(gtx layout.Context, view ui.View, dim 
 		b.links[scope] = button
 	}
 	view.Focus.Watch(gtx, button)
+	accessibility.RegisterPageActivate(gtx, button, func() { b.open(target, name, button); gtx.Execute(op.InvalidateCmd{}) })
 	if button.Clicked(gtx) {
 		b.open(target, name, button)
 		gtx.Execute(op.InvalidateCmd{})

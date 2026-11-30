@@ -41,7 +41,7 @@ var icons = map[string]string{
 	"circle-check": "CircleCheck", "chevron-up": "ChevronUp", "pencil": "Pencil", "eye": "Eye",
 	"archive": "Archive", "piggy-bank": "PiggyBank", "arrow-up-right": "ArrowUpRight",
 	"arrow-down-right": "ArrowDownRight", "clock": "Clock", "building-2": "Building2",
-	"coins": "Coins", "file-text": "FileText",
+	"coins": "Coins", "file-text": "FileText", "sparkles": "Sparkles",
 }
 
 const (

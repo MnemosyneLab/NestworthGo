@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/history"
@@ -93,6 +94,8 @@ func (form *historyAmendmentDraft) selectReplacement(kind historyapi.ChangeComma
 	if investment.command.Kind == kind {
 		return
 	}
+	investment.quote.stop()
+	investment.quote.instrument = ""
 	investment.command = historyapi.ChangeCommandRequest{Kind: kind, Added: kind == historyapi.ChangePositionAdjustment}
 	if kind == historyapi.ChangeTrade {
 		investment.command.Side = string(domain.TradeBuy)
@@ -100,15 +103,34 @@ func (form *historyAmendmentDraft) selectReplacement(kind historyapi.ChangeComma
 	if kind == investment.initial.Kind {
 		investment.command = investment.initial
 	}
+	form.seedReplacementFields()
+	form.problem = i18n.NoMessage
+}
+
+func (form *historyAmendmentDraft) seedReplacementFields() {
+	investment := form.investment
+	kind := investment.command.Kind
 	amount := investment.command.Amount
-	if kind == historyapi.ChangeTrade {
+	fee := investment.command.Fee
+	secondary := ""
+	switch kind {
+	case historyapi.ChangeTrade:
 		amount = investment.command.Gross
+	case historyapi.ChangeValueUpdate:
+		amount = investment.command.NewValue
+	case historyapi.ChangeDebtDraw, historyapi.ChangeDebtPayment:
+		amount, fee = investment.command.Principal, investment.command.InterestOrFee
+	case historyapi.ChangeCashTransfer:
+		amount, secondary = investment.command.Sent, investment.command.Received
+	case historyapi.ChangeFXConversion:
+		amount, secondary = investment.command.Sold, investment.command.Bought
+	case historyapi.ChangePositionAdjustment:
+		secondary = investment.command.UnitCost
 	}
 	form.amount.Editor.SetText(amount)
-	form.fee.Editor.SetText(investment.command.Fee)
+	form.fee.Editor.SetText(fee)
 	investment.quantity.Editor.SetText(investment.command.Quantity)
-	investment.secondaryAmount.Editor.SetText("")
-	form.problem = i18n.NoMessage
+	investment.secondaryAmount.Editor.SetText(secondary)
 }
 
 func (p *historyPage) replacementFields(view ui.View, form *historyAmendmentDraft, origin *image.Point, busy bool) []layout.Widget {
@@ -132,6 +154,10 @@ func (p *historyPage) replacementFields(view ui.View, form *historyAmendmentDraf
 			options = append(options, ui.Choice{ID: string(kind.kind), Label: l.Text(kind.label)})
 		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			if investment.typeFocus && !busy {
+				gtx.Execute(key.FocusCmd{Tag: &investment.kind.Trigger})
+				investment.typeFocus = false
+			}
 			investment.kind.Layout(gtx, view, ui.PickerField{
 				Label: i18n.AccountRecordType, Origin: *origin, Disabled: busy,
 			}, ui.SelectOptions{Items: options}, string(investment.command.Kind), func(value string) {
@@ -142,6 +168,20 @@ func (p *historyPage) replacementFields(view ui.View, form *historyAmendmentDraf
 	}
 	if isPositionReplacement(investment.command.Kind) {
 		rows = append(rows, investmentReplacementFields(view, form, origin, busy)...)
+		if investment.command.Kind == historyapi.ChangeTrade {
+			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+				var instrument domain.Instrument
+				for _, item := range investment.sources.Holdings {
+					if item.Instrument.ID.String() == investment.command.InstrumentID {
+						instrument = item.Instrument
+						break
+					}
+				}
+				run := tradeQuoteContext{p.reads.ctx, p.reads.service, &p.reads.workers, p.reads.invalidate}
+				return investment.quote.layout(gtx, view, run, instrument, &investment.quantity, &form.amount, investment.sources.OriginalTradeRestricted, busy)
+			})
+		}
+
 	} else {
 		rows = append(rows, cashReplacementFields(view, form, origin, busy)...)
 	}

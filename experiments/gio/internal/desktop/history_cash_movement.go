@@ -30,7 +30,7 @@ type cashMovementDraft struct {
 	timeEdited, secondsPicker                         bool
 	focusReview                                       bool
 	day, time                                         string
-	focusAmount                                       bool
+	focusAmount, valueFromCurrent, ledgerEntry        bool
 	accountPicker, destinationPicker                  ui.Select
 	currencyPicker, toCurrencyPicker                  ui.Select
 	datePicker                                        ui.DatePicker
@@ -69,13 +69,19 @@ func newHistoryCashMovements(ctx context.Context, service cashMovementService, c
 func (p *historyCashMovements) start(movement history.CashMovement) {
 	p.draft = &cashMovementDraft{
 		movement: movement, amount: ui.NewTextField(true), received: ui.NewTextField(true), fee: ui.NewTextField(true),
-		focusAmount: movement == history.CashContribution || movement == history.CashWithdrawal,
-		defaultTime: p.clock().UTC().Truncate(time.Millisecond),
+		note: ui.NewTextField(true), reason: domain.ReasonOther,
+		focusAmount:      movement == history.CashContribution || movement == history.CashWithdrawal,
+		valueFromCurrent: movement == history.CashValueUpdate && p.linked == nil,
+		ledgerEntry:      p.linked == nil && p.account == "",
+		defaultTime:      p.clock().UTC().Truncate(time.Millisecond),
+	}
+	if p.linked == nil && p.account == "" && movement == history.CashContribution {
+		// Preserve the existing contribution entry's default. The general
+		// Reason selector now also exposes every ordinary inflow reason.
+		p.draft.reason = domain.ReasonContribution
 	}
 	if p.linked != nil {
 		p.draft.focusAmount = true
-		p.draft.note = ui.NewTextField(true)
-		p.draft.reason = domain.ReasonOther
 		switch movement {
 		case history.CashValueUpdate:
 			p.draft.amount.Editor.SetText(p.linked.value())
@@ -92,11 +98,6 @@ func (p *historyCashMovements) start(movement history.CashMovement) {
 			}
 		}
 	}
-	if p.account != "" {
-		p.draft.note = ui.NewTextField(true)
-		p.draft.reason = domain.ReasonOther
-	}
-
 	p.loadSources()
 }
 
@@ -111,6 +112,9 @@ func (p *historyCashMovements) loadSources() {
 	d.loading = runHistoryRead(&p.workers, p.invalidate, func() (history.CashMovementSources, error) {
 		if p.linked != nil {
 			return history.LoadCheckpointMovementSources(p.ctx, p.service, d.movement)
+		}
+		if d.ledgerEntry {
+			return history.LoadLedgerCashMovementSources(p.ctx, p.service, d.movement)
 		}
 		return history.LoadCashMovementSources(p.ctx, p.service, d.movement)
 	})
@@ -160,6 +164,9 @@ func (d *cashMovementDraft) receiveSources(sources history.CashMovementSources, 
 			d.chooseSource(cashID)
 		} else if len(sources.Accounts) == 1 {
 			d.chooseSource(sources.Accounts[0].ID)
+		} else if d.ledgerEntry && sources.PreferredCashAccount != "" &&
+			(d.movement == history.CashContribution || d.movement == history.CashWithdrawal || d.movement == history.CashTransfer) {
+			d.chooseSource(sources.PreferredCashAccount)
 		}
 	}
 	if d.movement.Debt() && d.destination != "" {
@@ -260,12 +267,41 @@ func (d *cashMovementDraft) canSelectDestination(id domain.AccountID) bool {
 
 func (d *cashMovementDraft) chooseSource(id domain.AccountID) {
 	changed := d.account != id
+	before, _ := d.accountByID(d.account)
 	d.account, d.problem = id, i18n.NoMessage
 	if !changed {
 		return
 	}
 	after, _ := d.accountByID(id)
 	d.chooseCurrency(after.DefaultCurrency)
+	if d.ledgerEntry && (d.movement == history.CashContribution || d.movement == history.CashWithdrawal) {
+		if after.IsLiability() {
+			d.reason = domain.ReasonOther
+			if after.AccountType == domain.TypeCreditCard {
+				d.reason = domain.ReasonCardPurchase
+				if d.movement == history.CashWithdrawal {
+					d.reason = domain.ReasonCardRefund
+				}
+			}
+		} else if before.IsLiability() {
+			d.reason = domain.ReasonOther
+			if d.movement == history.CashContribution {
+				d.reason = domain.ReasonContribution
+			}
+		}
+	}
+	if d.valueFromCurrent {
+		value := ""
+		if d.sources != nil {
+			if current, ok := d.sources.CurrentValues[id]; ok {
+				value = current.CanonicalAmount()
+			}
+		}
+		d.amount.Editor.SetText(value)
+		if after.IsLiability() {
+			d.reason = domain.ReasonReconciliation
+		}
+	}
 	if d.movement == history.CashTransfer && !d.canSelectDestination(d.destination) {
 		d.chooseDestination("")
 	}
@@ -326,16 +362,13 @@ func (p *historyCashMovements) preview() {
 		Movement: d.movement, Account: d.account, Destination: d.destination,
 		Currency: d.currency, ToCurrency: d.toCurrency,
 		Amount: d.amount.Text(), Received: d.received.Text(), Fee: d.fee.Text(), Date: d.day, Time: d.time, EffectiveAt: d.effectiveAt(),
-	}
-	if p.account != "" {
-		input.Reason, input.Note = d.reason, d.note.Text()
+		Reason: d.reason, Note: d.note.Text(), LedgerEntry: d.ledgerEntry,
 	}
 	if p.linked != nil {
 		input.Link = p.linked.link()
 		if input.Link == nil {
 			return
 		}
-		input.Reason, input.Note = d.reason, d.note.Text()
 	}
 	d.problem = i18n.NoMessage
 	d.previewing = runHistoryRead(&p.workers, p.invalidate, func() (history.ReviewedCashMovement, error) {
@@ -343,12 +376,28 @@ func (p *historyCashMovements) preview() {
 	})
 }
 
+func (p *historyCashMovements) valueCurrent() string {
+	d := p.draft
+	if d == nil || d.movement != history.CashValueUpdate {
+		return ""
+	}
+	if p.linked != nil {
+		return p.linked.value()
+	}
+	if d.sources != nil {
+		if current, ok := d.sources.CurrentValues[d.account]; ok {
+			return current.CanonicalAmount()
+		}
+	}
+	return ""
+}
+
 func (p *historyCashMovements) valueUnchanged() bool {
 	d := p.draft
-	if d.movement != history.CashValueUpdate {
+	if d == nil || d.movement != history.CashValueUpdate {
 		return false
 	}
-	current, err := domain.ParseMoney(p.linked.value(), d.currency)
+	current, err := domain.ParseMoney(p.valueCurrent(), d.currency)
 	if err != nil {
 		return false
 	}

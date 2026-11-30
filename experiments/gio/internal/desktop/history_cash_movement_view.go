@@ -10,6 +10,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/accessibility"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/history"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
@@ -60,12 +61,49 @@ var cashMovementLabels = [...]movementLabels{
 		i18n.HistoryDebtPayment, i18n.LiabilityConfirm, i18n.CashMovementStale, i18n.LiabilityPosted,
 		i18n.CashMovementDelta,
 	},
+	history.CashValueUpdate: {
+		i18n.HistoryValueUpdate, i18n.HistoryValueUpdate, i18n.HistoryRepeatAccount, i18n.ReconciliationNewValue,
+		i18n.CashMovementHistoryRequired, i18n.LiabilityPreview, i18n.CashMovementPreviewFailed,
+		i18n.HistoryValueUpdate, i18n.LiabilityConfirm, i18n.CashMovementStale, i18n.LiabilityPosted,
+		i18n.CashMovementDelta,
+	},
 }
 
 func (p *historyCashMovements) formLabels() movementLabels {
 	movement := p.draft.movement
 	if p.linked == nil || movement == history.CashConversion {
-		return cashMovementLabels[movement]
+		labels := cashMovementLabels[movement]
+		if movement == history.CashValueUpdate {
+			if account, _ := p.draft.accountByID(p.draft.account); account.IsLiability() {
+				labels.amount = i18n.AccountCardBalanceTarget
+			}
+		}
+		if p.draft.ledgerEntry && (movement == history.CashContribution || movement == history.CashWithdrawal) {
+			if account, _ := p.draft.accountByID(p.draft.account); account.IsLiability() {
+				labels.action = i18n.LiabilityDebtIncrease
+				if movement == history.CashWithdrawal {
+					labels.action = i18n.LiabilityDebtDecrease
+				}
+				if reason := p.draft.reason; reason == domain.ReasonCardPurchase || reason == domain.ReasonCardRefund {
+					labels.action = checkpointCashReasonLabel(reason)
+				}
+				labels.review = checkpointCashReasonLabel(p.draft.reason)
+				labels.account, labels.amount = i18n.LiabilityChooseDebt, i18n.HistoryRepeatAmount
+				labels.preview, labels.confirm, labels.posted, labels.delta = i18n.LiabilityPreview, i18n.LiabilityConfirm, i18n.LiabilityPosted, i18n.CashMovementDelta
+				return labels
+			}
+		}
+		if p.draft.ledgerEntry &&
+			(movement == history.CashContribution && p.draft.reason != domain.ReasonContribution ||
+				movement == history.CashWithdrawal && p.draft.reason != domain.ReasonOther) {
+			labels.action = i18n.HistoryCashIn
+			if movement == history.CashWithdrawal {
+				labels.action = i18n.HistoryCashOut
+			}
+			labels.review, labels.amount = checkpointCashReasonLabel(p.draft.reason), i18n.HistoryRepeatAmount
+			labels.preview, labels.confirm, labels.posted, labels.delta = i18n.LiabilityPreview, i18n.LiabilityConfirm, i18n.LiabilityPosted, i18n.CashMovementDelta
+		}
+		return labels
 	}
 	var action i18n.MessageID
 	for _, entry := range p.linked.modes {
@@ -97,6 +135,14 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 	if d.review != nil {
 		return p.layoutReview(gtx, view)
 	}
+	if d.ledgerEntry && (d.movement == history.CashContribution || d.movement == history.CashWithdrawal) {
+		accessibility.RegisterPageFullActivate(gtx, &d.cancel, func() {
+			if p.draft == d && d.review == nil && d.posting == nil && !d.uncertain {
+				p.discard()
+				gtx.Execute(op.InvalidateCmd{})
+			}
+		})
+	}
 	if d.cancel.Clicked(gtx) {
 		p.discard()
 		gtx.Execute(op.InvalidateCmd{})
@@ -124,11 +170,9 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 			}
 			return p.layoutMovementFields(gtx, view, origin, p.clock())
 		}))
-		if p.linked != nil || p.account != "" {
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return d.note.Layout(gtx, view, ui.FieldOptions{Label: i18n.PreviewNotes, Hint: i18n.PreviewNotesHint, Disabled: busy})
-			}))
-		}
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return d.note.Layout(gtx, view, ui.FieldOptions{Label: i18n.PreviewNotes, Hint: i18n.PreviewNotesHint, Disabled: busy})
+		}))
 	} else if !busy && d.sourceError == i18n.NoMessage {
 		message := i18n.ContributionNoAccounts
 		if d.movement == history.CashConversion {
@@ -160,12 +204,20 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 			}
 			buttons = append(buttons, layout.Rigid(view.Button(&d.retrySources, l.Text(i18n.HistoryRetry))))
 		case ready && !busy && (p.linked == nil || p.linked.link() != nil):
-			if p.linked != nil && (p.valueUnchanged() || d.movement == history.CashValueUpdate && d.amount.Text() == "") ||
+			if d.movement == history.CashValueUpdate && (d.account == "" || p.valueUnchanged() || d.amount.Text() == "") ||
 				d.movement.Debt() && (d.account == "" || d.destination == "" || d.amount.Text() == "") {
 				buttons = append(buttons, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return view.PrimaryButton(&d.preview, l.Text(labels.preview))(gtx.Disabled())
 				}))
 				break
+			}
+			if d.ledgerEntry && (d.movement == history.CashContribution || d.movement == history.CashWithdrawal) {
+				accessibility.RegisterPageFullActivate(gtx, &d.preview, func() {
+					if p.draft == d && d.review == nil && d.previewing == nil && d.posting == nil && !d.uncertain {
+						p.preview()
+						gtx.Execute(op.InvalidateCmd{})
+					}
+				})
 			}
 			if d.preview.Clicked(gtx) {
 				p.preview()
@@ -279,7 +331,7 @@ func (p *historyCashMovements) layoutMovementFields(gtx layout.Context, view ui.
 						return layoutCashCurrencyAmount(gtx, view, at, &d.amount, label, &d.currencyPicker, currencyLabel, d.currency, "", d.chooseCurrency)
 					}
 					options := ui.FieldOptions{Label: label, Hint: i18n.AccountCreateAmountHint}
-					if crossCurrency || debt || p.linked != nil {
+					if crossCurrency || debt || p.linked != nil || d.movement == history.CashValueUpdate || account.IsLiability() {
 						return d.amount.LayoutCurrency(gtx, view, options, currency.String())
 					}
 					return d.amount.Layout(gtx, view, options)
@@ -292,20 +344,29 @@ func (p *historyCashMovements) layoutMovementFields(gtx layout.Context, view ui.
 			}
 			if d.movement == history.CashValueUpdate {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					value := p.linked.value()
-					if value == "" {
-						return layout.Dimensions{}
-					}
-					current := portfolioDecimal(view, value) + " " + currency.String()
-					return view.Message(fmt.Sprintf(l.Text(i18n.ReconciliationCurrentValue), current), view.Colors.SecondaryInk)(gtx)
+					return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+						value := p.valueCurrent()
+						if value == "" {
+							return layout.Dimensions{}
+						}
+						if p.linked == nil && account.IsLiability() && value != "0" {
+							value = "-" + value
+						}
+						current := portfolioDecimal(view, value) + " " + currency.String()
+						return view.Message(fmt.Sprintf(l.Text(i18n.ReconciliationCurrentValue), current), view.Colors.SecondaryInk)(gtx)
+					})
 				}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if !p.valueUnchanged() {
-						return layout.Dimensions{}
-					}
-					return view.Message(l.Text(i18n.ReconciliationValueUnchanged), view.Colors.SecondaryInk)(gtx)
+					// Hints occupy space before Reason. Keep its popover
+					// origin in sync with the actual trigger position.
+					return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+						if !p.valueUnchanged() {
+							return layout.Dimensions{}
+						}
+						return view.Message(l.Text(i18n.ReconciliationValueUnchanged), view.Colors.SecondaryInk)(gtx)
+					})
 				}))
 			}
-			if (p.linked != nil || p.account != "") && !conversion && !transfer && !debt {
+			if !conversion && !transfer && !debt {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return p.layoutCashReason(gtx, view, at)
 				}))
@@ -393,7 +454,8 @@ func checkpointCashReasonLabel(reason domain.ActivityReason) i18n.MessageID {
 func (p *historyCashMovements) layoutCashReason(gtx layout.Context, view ui.View, at image.Point) layout.Dimensions {
 	d := p.draft
 	reasons := domain.MoneyOutReasons()
-	liability := p.linked != nil && p.linked.liability
+	account, _ := d.accountByID(d.account)
+	liability := account.IsLiability() || p.linked != nil && p.linked.liability
 	switch {
 	case d.movement == history.CashValueUpdate && liability:
 		return view.Message(liabilityReasonFact(view.Language, domain.ReasonReconciliation), view.Colors.Ink)(gtx)
@@ -534,13 +596,14 @@ func (p *historyCashMovements) layoutReview(gtx layout.Context, view ui.View) la
 		}),
 		layout.Rigid(view.Message(stamp, view.Colors.SecondaryInk)),
 	}
-	if p.linked != nil {
-		if d.movement == history.CashContribution || d.movement == history.CashWithdrawal || d.movement == history.CashValueUpdate {
-			children = append(children, layout.Rigid(view.Message(l.Text(checkpointCashReasonLabel(review.Preview.Activity.Reason)), view.Colors.Ink)))
+	if d.movement == history.CashContribution || d.movement == history.CashWithdrawal || d.movement == history.CashValueUpdate {
+		label := checkpointCashReasonLabel(review.Preview.Activity.Reason)
+		if label != labels.review {
+			children = append(children, layout.Rigid(view.Message(l.Text(label), view.Colors.Ink)))
 		}
-		if note := review.Preview.Activity.Note; note != nil && *note != "" {
-			children = append(children, layout.Rigid(view.Message(*note, view.Colors.Ink)))
-		}
+	}
+	if note := review.Preview.Activity.Note; note != nil && *note != "" {
+		children = append(children, layout.Rigid(view.Message(*note, view.Colors.Ink)))
 	}
 	var endpoints []layout.FlexChild
 	for i, item := range review.Preview.Review {

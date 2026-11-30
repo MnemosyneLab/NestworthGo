@@ -26,6 +26,7 @@ func (p Paths) RootPath() string {
 }
 
 func (p Paths) SettingsPath() string { return p.settings }
+func (p Paths) DatabasePath() string { return p.database }
 
 func dataPaths(dir string) Paths {
 	return Paths{data: dir, database: filepath.Join(dir, "nestworth.db"), settings: filepath.Join(dir, "settings.json")}

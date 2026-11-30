@@ -23,6 +23,8 @@ func TestReconciliationLinkedCurrencyConversionMatchesWails(t *testing.T) {
 	clock := func() time.Time { return accountTestClock }
 	testfixture.SetClock(app, clock)
 	testfixture.SetClock(ref, clock)
+	appendTransferReference(t, app)
+	appendTransferReference(t, ref)
 	adapter, refAPI := reconciliation.NewService(app), reconciliation.NewService(ref)
 	session, refSession := startTestHoldingReconciliation(t, adapter, ids.account), startTestHoldingReconciliation(t, refAPI, refIDs.account)
 	wails := historyapi.NewService(ref)
@@ -77,6 +79,17 @@ func TestReconciliationLinkedCurrencyConversionMatchesWails(t *testing.T) {
 		pickAccountReference(h, "Bought currency", w.boughtCurrency, w.boughtCurrency)
 		settle()
 		setBankField(h, "Sold amount · "+w.soldCurrency, &d.amount, w.sold)
+		assertPageLabel(t, &h.router, "Latest reference · 1 EUR = 1.2 USD")
+		click("Fill from reference rate")
+		expected := "8.44"
+		if w.soldCurrency == "EUR" {
+			expected = "3"
+		}
+		if d.received.Text() != expected || d.amount.Text() != w.sold || d.review != nil {
+			t.Fatalf("linked draft reference = %q / %q, want %q / %q", d.amount.Text(), d.received.Text(), w.sold, expected)
+		}
+		// The execution still takes the user-reviewed actual amounts, not
+		// the suggested quote.
 		setBankField(h, "Bought amount · "+w.boughtCurrency, &d.received, w.bought)
 		setBankField(h, "Fee in source currency (optional) · "+w.soldCurrency, &d.fee, w.fee)
 		click("Preview conversion")

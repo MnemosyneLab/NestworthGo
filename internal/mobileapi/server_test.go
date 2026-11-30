@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -179,6 +180,34 @@ func TestHTTPRecordRepeatedConfirmationAndReceiptAfterNewSession(t *testing.T) {
 	response, raw = f.request(t, "GET", "/operations/"+uuid.NewString(), nil, nil)
 	if response.StatusCode != 200 || !bytes.Contains(raw, []byte("unknown")) {
 		t.Fatalf("absent receipt claimed rejection: %d %s", response.StatusCode, raw)
+	}
+}
+
+func TestDesktopDataChangeNotificationFollowsAcceptedConfirmation(t *testing.T) {
+	f := fixture(t, Permissions{Read: true, Record: true})
+	var notifications atomic.Int32
+	f.s.SetDataChangedListener(func() { notifications.Add(1) })
+	id := uuid.NewString()
+	response, raw := f.request(t, "POST", "/record-previews", application.MobileRecordInput{OperationID: id, Kind: "expense", AccountID: f.account, Amount: "1.2345", Currency: "CNY"}, nil)
+	var plan struct {
+		PlanID string `json:"planId"`
+	}
+	if err := jsoncodec.Unmarshal(raw, &plan); err != nil || response.StatusCode != 200 || plan.PlanID == "" || notifications.Load() != 0 {
+		t.Fatal("unconfirmed preview notified the desktop of a write")
+	}
+	confirm := map[string]string{"planId": plan.PlanID, "operationId": id}
+	response, _ = f.request(t, "POST", "/record-confirmations", confirm, map[string]string{"X-CSRF-Token": "wrong"})
+	if response.StatusCode != 403 || notifications.Load() != 0 {
+		t.Fatal("denied confirmation notified the desktop of a write")
+	}
+	response, _ = f.request(t, "POST", "/record-confirmations", confirm, nil)
+	if response.StatusCode != 200 || notifications.Load() != 1 {
+		t.Fatal("accepted confirmation did not notify the desktop")
+	}
+	f.s.SetDataChangedListener(nil)
+	response, _ = f.request(t, "POST", "/record-confirmations", confirm, nil)
+	if response.StatusCode != 200 || notifications.Load() != 1 {
+		t.Fatal("detached listener was called or receipt retry failed")
 	}
 }
 

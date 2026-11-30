@@ -20,8 +20,9 @@ editors/search/select/date/time controls and a development preview. Directory
 could list, search and rename active institutions through the application
 service. Since that baseline, the desktop has gained Ledger activity,
 durable General settings, the four-language sidebar and live Overview reads.
-The stage records below track which workflows are available
-and which still require acceptance. [Foundation design](foundation.md)
+The checkpoint sections below retain the implementation and acceptance evidence
+at the recorded source revisions. Their historical open items are not current
+status; #310 paired acceptance and the current Stage 7 inventory supersede them. [Foundation design](foundation.md)
 
 ## Implementation boundaries
 
@@ -59,7 +60,7 @@ with read paths, then use the same data to validate writes and reconstruction.
 | 4. Ledger writes and history detail | Implement posting, preview and confirmation, History filters and detail, origin/starting-point workflows, repeat, correction and reversal. Add cross-page invalidation, including external writes. | Identical inputs produce the same preview, stored facts, provenance, linked corrections, balances and ordering. Test duplicate clicks, failures, retry and civil-date boundaries. |
 | 5. Investments, products and tasks | Portfolio overview/holdings, instrument detail, trades and dividends. Available Funds, reservations and product lifecycle. Tasks for upcoming actions, investment review and reconciliation. | Compare lifecycle scenarios, valuation quality and reasons for unavailable actions. Follow links from a task or product through to its supporting facts. |
 | 6. Analytics and maintenance | Wealth History, Return Analysis and Asset Changes, accessible charts and tables, market data and actionable Data Health. | Compare time windows, currencies, provenance, incomplete inputs and empty states. Ensure explicit provider refresh, keyboard access to chart data and authoritative repair results. |
-| 7. Desktop integrations and distribution | Complete advanced Settings workflows, backup/restore/export, mobile pairing, MCP runtime, built-in assistant, credentials, native menus/dialogs, About and shutdown. Assemble the signed distributable and verify update and fallback. | Exercise each integration and restore/restart from a backup. Validate mobile assets, sidecar lifecycle and platform packaging on the supported target. |
+| 7. Supported desktop integrations (opt-in development) | Advanced Settings, backup/restore/export, continuous backup and retention, mobile pairing, MCP runtime, built-in assistant, credentials, native menus/dialogs, About and safe shutdown. | [Current implementation and acceptance inventory](stage7-parity-acceptance.md). Native Mac verification is separate from cloud tests. Signed distribution, update/fallback rehearsal and cutover remain deferred. |
 
 Stage 1 is implemented on the experimental desktop. The current list displays
 kind, civil date and note. Stage 4 adds History filters and activity detail,
@@ -79,7 +80,17 @@ partial sales, liquidations, cash dividends, a positive opening position and
 source selection, plus standard bank-account reservations.
 Stage 6 includes the [read-only Wealth History table](#read-only-wealth-history)
 and the [Return Analysis calendar](#read-only-return-analysis-calendar).
-Stage 7 is paused. Use [navigation history](../../../docs/design/navigation-history.md),
+Stage 7 is implemented in the opt-in development candidate. The initial
+PR #313 cloud suites and isolated launch passed, and Saul reported successful
+native Mac development packaging. On the later `aa2f5ee3` + main
+`eca68d3` combination, native catalog and default filename/output Go tests
+passed repeatedly; the Accounts held-instrument History pointer test still
+failed at a clipped semantic hit target. Native backup output/Verified was observed subsequently, but installed
+restore did not exit the native process; the follow-up defers close until
+the current frame is acknowledged. Native quit/restart remains open. See the
+[entry inventory and acceptance](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30).
+Native compilation, native function automation, paired interactive acceptance
+and formal distribution/default-shell cutover remain separate gates. Use [navigation history](../../../docs/design/navigation-history.md),
 [history and form defaults](../../../docs/design/history-and-form-defaults-ux.md),
 [account interactions](../../../docs/design/account-container-interaction.md) and the
 [design index](../../../docs/design/README.md) for the detailed behavior behind each row.
@@ -1909,7 +1920,7 @@ frozen plan.
 | --- | --- |
 | Paired Gio and Wails Go adapter | Independent SQLite profiles matched the Holdings cash and position, Balance loan, Manual value property and three completeness checkpoints. Filters and keyboard checkbox edits retained hidden selections. Empty selection and Cancel preserved the existing session. An intervening property update to USD 415.4321 invalidated the old preview. The next preview kept the selected IDs and its exact time when confirmed 17 minutes later on the fixture clock. A lost acknowledgement retried the same plan and reopened exactly one mixed receipt. The unrelated account and earlier session and journal matched. |
 | Stock Linux X11 | At 1140×920, five active accounts were selected initially. Deselecting the two filtered bank accounts kept three hidden selections. At 665×480, Shift+Tab and Return retained the filter and selection. Cancel and Return restored the initiating action and opened a fresh default selection. SQLite confirmed that Cancel preserved all published reconciliation and financial rows. Return on a fresh compact review created one session and seven checkpoints. Restart showed the new mixed and prior single-account sessions. SQLite matched the captured timestamp, exact IDs, USD 156 cash, quantity 2, USD 80 owed and USD 410.25 property value. Source hashes matched. |
-| Checks and gaps | Full Gio tests and vet, stock Linux packaging, 90 Wails frontend tests, and focused shared Go and Wails adapter tests passed. Interactive Wails and native Mac acceptance remain open. Stage 7 remains paused. |
+| Checks and gaps | Full Gio tests and vet, stock Linux packaging, 90 Wails frontend tests, and focused shared Go and Wails adapter tests passed. Interactive Wails and native Mac acceptance remain open. At this historical checkpoint Stage 7 was paused; see [current Stage 7](stage7-parity-acceptance.md). |
 
 #### Linked product valuation reopen regression
 
@@ -2235,7 +2246,7 @@ Data Health. The domain checks cumulative amounts in date order while retaining
 the preset and custom bucket positions expected by Wails. See [ordinary source
 availability rules](#ordinary-source-availability-rules) for rule editing and
 same-horizon readback. Broader reservation management and eligible grouped
-product undo remain open. Stage 7 remains paused.
+product undo remain open. At this historical checkpoint Stage 7 was paused; see [current Stage 7](stage7-parity-acceptance.md).
 
 | Check | Evidence |
 | --- | --- |
@@ -3293,7 +3304,8 @@ and the [`20fc2e0d` reconciliation journal run](https://github.com/MnemosyneLab/
    runbook](stage6-desktop-qa.md) for compact focus and exact readback. Keep
    interactive Wails, native macOS, VoiceOver, Wayland and IME separate from CI.
 
-External enrollment and permissions stay paused with Stage 7.
+External enrollment and permissions were paused at this historical checkpoint;
+see [Stage 7 integration acceptance](stage7-parity-acceptance.md).
 
 #### Additional analysis filters and effective dates
 
@@ -3369,30 +3381,17 @@ choices remain selected.
 
 ### Stage 6 exit gates
 
-- Close the remaining capabilities listed in the [page-by-page parity matrix](parity.md).
-  Stage 6 still has detailed missing evidence and residual Ledger verification
-  from Asset Changes, instrument catalog work, and additional provider and
-  coverage recovery cases.
-- Run paired regressions in the interactive Wails and Gio apps with matching
-  disposable inputs. Cover Return Calendar detail → Asset Changes with the
-  selected day, account, instrument, currency, native valuation and cash
-  filters; Change drivers → Contribution with the same filters and effective
-  range; and Back to the originating selection and focus. The
-  [paired macOS run](stage6-desktop-qa.md#macos-acceptance-on-november-26-2026)
-  covered Contribution → Ledger with native valuation, the Harbor dividend and
-  the broader currency breakdown.
-  The [second macOS run](stage6-desktop-qa.md#macos-card-statements-market-performance-and-refresh)
-  covered the portfolio day handoffs and mixed latest refresh with local
-  providers. Paired macOS also covered the [account-filtered Ledger chain](stage6-desktop-qa.md#macos-account-filtered-return-and-ledger-chain)
-  and [expired historical plans and retries](stage6-desktop-qa.md#macos-historical-repair-expiry-and-retry).
-  Additional acceptance covers residual Ledger cases and Wealth History
-  comparisons with missing inputs and their quote or FX provenance.
-  Check the exact values, scopes, failures, coverage and readback after reopen.
-- Exercise wide and compact layouts and keyboard traversal on the target
-  platforms. Native macOS with VoiceOver and IME, Linux Wayland and paired
-  native startup, navigation and memory measurements remain open. Workflow
-  entries label the existing packaged Linux X11, adapter and hosted CI evidence.
-  Stage 7 remains paused.
+#310 subsequently recorded A1–D3 paired native acceptance plus the D4
+specialist sample. See the [current evidence reconciliation](stage7-parity-acceptance.md#stage-1-6-evidence-reconciliation)
+for the actual supported entry inventory. The detailed sections below preserve
+the earlier run conditions and outstanding items **as of their recorded build**.
+Do not reopen already-tested historical items solely because they occur in
+an older checkpoint.
+
+Current release gates are distinct: opt-in Stage 7 integrations need the
+candidate-specific native Mac run; Linux/Wayland and VoiceOver specialist
+work, real-dataset migration, official distribution and cutover remain out of
+scope for this development PR.
 
 #### Five highest-priority paired desktop flows
 
@@ -3496,6 +3495,49 @@ tour. The packaged preview repeated those workflows on isolated profiles.
 | Wealth History evidence | On a fresh priced fixture, November 24 showed USD 125 known net contribution, assets coverage 1/2, quote date November 1 and the named missing AUD exchange rate for Synthetic Australian cash. A read-only query through the Wails Go adapter matched the subtotal, quote date, missing account and coverage. |
 | First launch and analysis writes | Fingerprinted SQLite rows before launch, after the initial Overview, after Wealth History and after Return Calendar. First launch attached the shared Settings store and added the durable settings row and its financial-source revision record. Wealth History changed no SQLite table. Return Calendar materialized 24 daily snapshots and 48 items and advanced the snapshot state through the shared analysis service. Accounts, activities, holdings, source quotes and settings matched across both analysis reads. |
 | Platform verification | Packaged Linux X11 and the full Gio module suite with vet passed. Native macOS, VoiceOver and IME acceptance remain open. |
+
+## Stage 7 implementation and verification
+
+The candidate is still the fixed-identity Gio preview. It connects the
+existing shared application services and runtime owners, adding the
+toolkit-specific settings, recovery, assistant and native window adapters.
+The [entry-by-entry coverage](stage7-parity-acceptance.md) distinguishes
+already supported Stage 1–6 behavior, new implementation, cloud evidence,
+and the exact native Mac acceptance still to run. See the detailed
+[startup](stage7-startup-recovery.md), [Settings](stage7-settings-qa.md),
+[MCP](stage7-mcp-qa.md), [mobile](stage7-mobile-qa.md),
+[assistant](stage7-assistant-qa.md) and [native QA](stage7-native-qa.md)
+records for the independent fixture procedures. On the first PR #313
+candidate, the full Gio nested-module tests and vet, affected shared Go
+suites, Wails frontend (2,322 tests), fixed Linux preview build and isolated
+actual launch, duplicate-lock, close and reopen smoke passed. On Mac mini
+27.2 (arm64, SDK 27.2), the same SHA compiled and packaged successfully;
+the native Go suite reported two reproducible interaction regressions,
+and native backup Save/quit findings remained open. Saul subsequently
+built the clean `aa2f5ee3` + `eca68d3` combination and passed three Mac
+runs of catalog and filename/output Go checks; the Accounts pointer test
+still failed, with precise clipping diagnostic that prompted a targeted
+test interaction correction. He also verified actual backup output and
+Verified UI, but the installed restore did not exit. The subsequent
+`ccfe6de7` + `eca68d3` native build passed the two targeted regressions
+three times, the full Gio Go suite and development packaging. The restore
+still did not exit. Saul's AppKit sample, Go goroutine dump and lifecycle
+trace independently localized the failure: successful restore result,
+acknowledged frame, owner-matched `performClose:` and Gio ClosingEvent,
+followed by window detachment but no DestroyEvent. The new candidate
+observes the owning AppKit window's actual WillClose, retires application
+UI ownership and keeps a single Gio event reader draining during normal
+Go shutdown, even if native view deallocation is delayed. These prior
+native results and portable regressions are not native clean restore,
+quit, restart or full interactive Mac acceptance of the new candidate.
+[Follow-up evidence](stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30)
+distinguishes the previous candidate, updated cloud tests, required native
+re-run and still-open paired interactive QA. The bounded assistant
+UI-control differences are explicit in those records.
+
+No signed distributable, release identity change, default-shell change, or
+real-data migration is part of Stage 7's development candidate. #311's
+removal of automated Darwin build stays in place; keep Linux Gio CI.
 
 ## Moving from the preview to a desktop build
 

@@ -55,6 +55,9 @@ func (r *historyReads) hasPotentialRowActions(activity domain.Activity) bool {
 	if _, ok := history.CashAmendment(activity); ok {
 		return true
 	}
+	if _, ok := history.OrdinaryAmendmentOf(activity); ok {
+		return true
+	}
 	if _, ok := history.CustodyAmendment(activity); ok {
 		return true
 	}
@@ -147,6 +150,13 @@ func historyCorrectLabel(activity domain.Activity) i18n.MessageID {
 	return i18n.HistoryCorrectAction
 }
 
+func historyCorrectionLabel(record *history.Detail) i18n.MessageID {
+	if record.GenericAmendment {
+		return i18n.HistoryCorrectActivity
+	}
+	return historyCorrectLabel(record.Activity)
+}
+
 func (p *historyPage) layoutRowActionToggle(gtx layout.Context, view ui.View, button *widget.Clickable, summary string, open bool) layout.Dimensions {
 	label := view.Language.Text(i18n.MarketMoreActions)
 	name := fmt.Sprintf(view.Language.Text(i18n.HistoryRowMoreActions), summary)
@@ -194,7 +204,7 @@ func (p *historyPage) layoutRowActionChoices(gtx layout.Context, view ui.View, m
 		button *widget.Clickable
 	}{
 		{historyRowRepeat, i18n.HistoryRepeatAction, &menu.repeat},
-		{historyRowCorrect, historyCorrectLabel(record.Activity), &menu.correct},
+		{historyRowCorrect, historyCorrectionLabel(record), &menu.correct},
 		{historyRowReverse, i18n.HistoryReverseAction, &menu.reverse},
 	} {
 		if !r.allowsRowAction(record, item.action) {

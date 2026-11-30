@@ -1,6 +1,20 @@
 # Gio desktop preview
 
-The Gio preview opens its own Nestworth ledger. An empty profile opens household setup. **Overview** reads the current valuation. **Accounts** browses accounts by institution, creates total-balance, manual-valuation and empty Holdings accounts, and supports account settings, archive and restore. Bank account details can reconcile a native balance, and Holdings account details can reconcile cash by currency. **Settings → Appearance** edits general display preferences. **Activity → Ledger activity** can start history for an existing household without positive positions. It filters saved records and previews and records contributions, withdrawals, cash transfers and currency conversion within a Holdings account. Eligible cash movements can be corrected or reversed from their details. **Directory** manages members, institutions and groups. The [desktop migration roadmap](docs/roadmap.md) tracks the remaining Wails workflows.
+The Gio opt-in development preview opens its own isolated Nestworth ledger.
+An empty profile opens household setup (including restore from an existing
+backup); new households create History atomically. **Overview**, **Accounts**,
+**Available funds**, **Investment assets**, **Tasks & checks**, **Ledger
+activity**, analysis, and data maintenance use the shared Go application
+services. Settings exposes the supported local desktop integrations described
+below. See the [migration roadmap](docs/roadmap.md), [parity checklist](docs/parity.md)
+and [Stage 7 acceptance](docs/stage7-parity-acceptance.md) for the current
+PR #313 candidate, SHA-specific cloud suite and packaged launch evidence,
+and the [native Mac follow-up](docs/stage7-parity-acceptance.md#native-follow-up-on-pr-313-2026-11-30).
+Development bundle compilation, automated regression, native interactive
+acceptance and formal cutover remain separate gates.
+
+Wails remains the shipping desktop. This preview is not an official release,
+a migration of real household data, or a replacement of the release app.
 
 ## Checking an interrupted transfer
 
@@ -21,12 +35,26 @@ shows both. Ledger activity keeps its recorded civil dates.
 
 **Market data** sets the FX refresh provider and quote cache duration. Save,
 replace, or remove a CoinGecko key in its own card. The stored key stays in the
-local database. **Data → Recalculate all data** rebuilds daily snapshots,
-current balances and returns from recorded facts after History has started.
-The result reports the date range, snapshot days and days with incomplete coverage.
-**Diagnostics** sets the application file log level and shows
-the log path in the active Gio profile. **About** shows the version, build,
-license, and preview app identity.
+local database. **AI / MCP** configures built-in AI models, provider credentials,
+usage and the independent local MCP server. Keys are never read back as
+plaintext; configure and enable only explicitly. The assistant opens from the
+workspace toolbar, with separate request access mode and local conversation
+history. As in the current Wails host, the AI runtime binds to an existing
+household at process startup; after first creating a household, reopen the
+same isolated profile before configuring AI. **Mobile access** uses the shared mobile server and embedded mobile
+assets for pairing and token revocation. Saving access settings or enabling a
+runtime is separate from a general preference draft.
+
+**Data** creates a verified local backup, exports JSON, inspects and explicitly
+confirms a selected backup, and rebuilds derived history and balances. Restore
+quiesces the active runtime and requires reopening the same isolated profile.
+Continuous backup and optional history retention use the shared separate local
+configuration and explicit review. For development QA leave real cloud
+accounts disconnected; use the controlled local fixtures described in
+[Stage 7 acceptance](docs/stage7-parity-acceptance.md).
+**Diagnostics** sets the application file log level and shows the log path in the
+active Gio profile. **About** shows the version, build, license, and preview
+app identity.
 
 **Save changes** applies the shared draft across tabs. **Discard changes**
 returns to saved preferences. **Restore all preference defaults** asks for
@@ -308,45 +336,31 @@ setup. An existing ledger opens and saves to the Gio profile. The
 `nestworth.db.instance-lock` file can remain after quit. Its operating-system
 lock is released with the session.
 
-### Use a local Wails copy on macOS
+### Paired development QA on synthetic Wails-format copies
 
-1. Quit Wails and Gio completely. Move any existing Gio `data` directory
-   aside as a backup. Use independent files in the standard Gio directory.
-2. From the repository root, create the SQLite copy and bring over the
-   presentation settings. Use the actual Wails source directory if you
-   configured a custom location.
+Use the fixed development bundles and the [shared fixture exporter](docs/stage6-desktop-qa.md)
+to prepare independent closed synthetic copies. Do not copy a real Wails
+installation into the Gio preview for this acceptance. Keep production
+data, credentials, sidecars and release apps outside the run.
 
-   ```sh
-   (
-     set -e
-     wails_data="$HOME/Library/Application Support/Nestworth"
-     gio_data="$HOME/Library/Application Support/com.nestworth.gio/data"
-     install -d -m 700 "$gio_data"
-     test -z "$(ls -A "$gio_data")"
-     /usr/bin/sqlite3 -readonly "$wails_data/nestworth.db" ".backup \"$gio_data/nestworth.db\""
-     chmod 600 "$gio_data/nestworth.db"
-     if test -f "$wails_data/settings.json"; then
-       install -m 600 "$wails_data/settings.json" "$gio_data/settings.json"
-     fi
-   )
-   ```
+```sh
+qa_root=$(mktemp -d)
+NESTWORTH_STAGE6_QA_DIR="$qa_root" go -C experiments/gio test -mod=readonly \
+  -run '^TestExportStage6DesktopFixtures$' -count=1 -v ./internal/desktop
+sh experiments/gio/preview-macos.sh --build-only
+```
 
-   SQLite's `.backup` includes committed changes in the source WAL. Gio creates
-   its own SQLite sidecars and lock. Copying just the main database while
-   a nonempty WAL remains can lose transactions. Keep the copy local and
-   private because a Wails database may contain stored provider keys. The copy
-   consists of the ledger and presentation settings. Keychain and external
-   service settings stay with the original installation.
-3. Build with `sh experiments/gio/preview-macos.sh --build-only` and
-   double-click `bin/gio/Nestworth Gio.app`, or run
-   `open "bin/gio/Nestworth Gio.app"`. Subsequent normal launches reopen the
-   copy.
+Follow the [fixed-identity native QA procedure](../../docs/development/local-workflow.md#isolated-native-development-qa)
+and [Stage 7 entry-specific reports](docs/stage7-parity-acceptance.md#candidate-test-evidence-and-native-handoff).
+Verify both override paths and the synthetic household before launching;
+retain them across quit and reopen. Migration and production cutover are
+separate, deferred gates.
 
 ### Run an independent onboarding test
 
 Use the same database and settings overrides as Wails to give a synthetic
-test a fresh directory. Omit these overrides when opening the normal Gio
-profile.
+test a fresh directory. Keep the explicit overrides throughout the QA
+run, including relaunch.
 
 ```sh
 gio_run=$(mktemp -d)
@@ -356,8 +370,9 @@ sh experiments/gio/preview-linux.sh
 ```
 
 Use `preview-macos.sh` in the same command on macOS. An empty ledger opens
-household setup. Enter a household name and an initial member, and decide
-whether to start History. Creation opens Accounts. Reopening the same
+household setup. Enter a synthetic household name and an initial member,
+and choose the History civil day/timezone. Creation opens Accounts with
+History Origin committed atomically. Reopening the same
 database loads the saved household.
 
 ## Wealth History
@@ -407,8 +422,8 @@ spans one amount, paragraph or other text label at a time.
 **Household net worth trend** shows the shared daily series. Choose a period or
 expand **Daily valuation data** to read the values by date. Coverage links
 open Data health for the period or day. **Open Wealth history** goes to
-the analysis page. Before History starts, the card links to the existing
-starting-point workflow in Ledger activity.
+the analysis page. Current household setup creates History Origin before
+the ledger workspace is reachable.
 
 In **Data health**, inspect a snapshot finding to see its dates and blocking
 inputs. A ready finding offers **Preview snapshot repair**. Confirm to rebuild
@@ -483,23 +498,27 @@ recorded local date and optional note. The first request reads up to 50 rows.
 If the service returns a continuation, load the next page to see older rows.
 A failed read offers a retry and keeps previously displayed rows available.
 
-Newly created profiles include a small set of posted sample activities.
-Opening a ledger that contains no activities shows the
-empty state. The route only reads the ledger.
+Opening a ledger with no recorded activity shows the empty state. **Record
+change** opens reviewed supported posting workflows. Existing records expose
+eligible repeat, correction and reversal; linked/product records preserve
+their owning workflow and guarded historical evidence.
 
 ## macOS
 
-On Apple Silicon with Python 3 and the repository's Go and Xcode toolchain,
-run this command from the repository root:
+On Apple Silicon with Python 3, the repository's pinned Go/Xcode, Node,
+pnpm and Wails CLI toolchains, run the first-time frontend setup if needed.
+The preview builds the current shared mobile React assets before embedding
+them in the Gio executable; this does not build or replace the shipping
+Wails application. Follow the synthetic override procedure above:
 
 ```sh
 sh experiments/gio/preview-macos.sh
 ```
 
-The launcher builds and opens `bin/gio/Nestworth Gio.app`. To return to the
-same profile later, double-click that bundle in Finder or run
-`open "bin/gio/Nestworth Gio.app"` from the repository root. Use
-`sh experiments/gio/preview-macos.sh --build-only` to build without launching.
+The launcher builds and opens `bin/gio/Nestworth Gio.app` with the fixed
+`com.nestworth.gio` identity. Use `--build-only` to build without launching.
+For QA relaunch with verified synthetic overrides (Finder launch alone does
+not preserve shell overrides). Do not use the release bundle path.
 
 ## Linux
 
@@ -530,7 +549,10 @@ sh experiments/gio/preview-linux.sh
 ```
 
 The launcher prints the installed executable path under `bin/gio/`.
-Running that executable directly reopens the saved profile.
+The normal Linux Go-only preview remains available. For controlled mobile
+QA, add `--with-mobile-assets` to build the shared frontend first. A
+source-only build without mobile assets fails closed for mobile pairing.
+Keep synthetic path overrides on direct executable relaunch.
 
 ### Optional X11 troubleshooting
 

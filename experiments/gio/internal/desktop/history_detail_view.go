@@ -147,7 +147,7 @@ func (p *historyPage) layoutDetail(gtx layout.Context, view ui.View) layout.Dime
 			}))
 		}
 		if known.Amendable {
-			correct := historyCorrectLabel(known.Activity)
+			correct := historyCorrectionLabel(known)
 			action := func(button *widget.Clickable, label i18n.MessageID) layout.FlexChild {
 				return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if d.amendmentFocus == button {

@@ -54,6 +54,20 @@ func fromSettings(s settings.Settings) Values {
 
 func Default() Values { return fromSettings(settings.Default()) }
 
+// ReadPresentation reads only the standalone settings file. It never attaches
+// the database or writes recovered/default settings, so it is safe for the
+// blocked startup window whose process already owns the profile lock.
+func ReadPresentation(path string) Values {
+	if path == "" {
+		return Default()
+	}
+	current, err := settings.NewStore(path).Load()
+	if err != nil {
+		return Default()
+	}
+	return fromSettings(current)
+}
+
 type Service struct {
 	store *settings.Store
 	app   *application.Service
@@ -241,3 +255,7 @@ func (s *Service) persist(current, next settings.Settings) error {
 	}
 	return s.store.Save(next)
 }
+
+// Store returns the already attached shared store for desktop backup and
+// credential adapters. Presentation code must not read secret values from it.
+func (s *Service) Store() *settings.Store { return s.store }

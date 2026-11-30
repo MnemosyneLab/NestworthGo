@@ -46,6 +46,7 @@ func newPortfolioCatalogDraft(item domain.Instrument, button *widget.Clickable) 
 		d.fields[i].Editor.SetText(value)
 	}
 	d.config = newPortfolioInstrumentConfig(item)
+	d.defaultCurrency = d.config.currency
 	return d
 }
 

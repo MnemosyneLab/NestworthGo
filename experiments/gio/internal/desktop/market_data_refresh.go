@@ -33,6 +33,7 @@ type marketLatestResult struct {
 type marketLatest struct {
 	service               marketLatestService
 	request               <-chan historyResult[marketLatestResult]
+	done                  <-chan struct{}
 	stop                  context.CancelFunc
 	stopping              bool
 	progress              *marketLatestProgress
@@ -80,11 +81,14 @@ func (p *marketDataPage) startLatest(target marketLatestTarget) {
 	progress := &marketLatestProgress{}
 	r.stop, r.progress, r.last, r.result, r.err = stop, progress, target, nil, nil
 	r.stopping = false
+	done := make(chan struct{})
+	r.done = done
 	tracked := application.WithRefreshProgress(ctx, func(item application.SyncItemProgress) {
 		progress.record(item)
 		p.invalidate()
 	})
 	r.request = runHistoryRead(&p.workers, p.invalidate, func() (marketLatestResult, error) {
+		defer close(done)
 		var data application.RefreshResult
 		var err error
 		switch {
@@ -106,7 +110,7 @@ func (p *marketDataPage) updateLatest() bool {
 	select {
 	case response := <-r.request:
 		r.stop()
-		r.request, r.stop, r.stopping = nil, nil, false
+		r.request, r.stop, r.stopping, r.done = nil, nil, false, nil
 		r.result, r.err = &response.value, response.err
 		return true
 	default:

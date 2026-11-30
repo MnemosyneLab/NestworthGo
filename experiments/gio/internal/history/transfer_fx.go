@@ -21,12 +21,7 @@ func TransferFXAmount(amount domain.Money, target domain.CurrencyCode, quote dom
 	case quote.BaseCurrency == target && quote.QuoteCurrency == source:
 		// Divide directly at the target scale. Rounding a reciprocal or
 		// an intermediate decimal can change which side of a tie wins.
-		units, remainder := amount.Amount().Shift(places).QuoRem(rate, 0)
-		switch tie := remainder.Add(remainder).Cmp(rate); {
-		case tie > 0, tie == 0 && units.Coefficient().Bit(0) == 1:
-			units = units.Add(decimal.NewFromInt(1))
-		}
-		result = units.Shift(-places)
+		result = dividePositiveRoundBank(amount.Amount(), rate, places)
 	default:
 		return domain.Money{}, &domain.Error{Code: domain.ErrValidation}
 	}

@@ -290,6 +290,10 @@ func (p *accountsPage) accountTile(gtx layout.Context, view ui.View, row account
 		button = new(widget.Clickable)
 		p.buttons[account.ID] = button
 	}
+	accessibility.RegisterPageActivate(gtx, button, func() {
+		p.open(navigationTarget{route: accountsRoute, account: account.ID}, account.Name, button)
+		gtx.Execute(op.InvalidateCmd{})
+	})
 	if button.Clicked(gtx) {
 		p.open(navigationTarget{route: accountsRoute, account: account.ID}, account.Name, button)
 		gtx.Execute(op.InvalidateCmd{})

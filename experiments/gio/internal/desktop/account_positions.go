@@ -160,7 +160,16 @@ func (p *accountsPage) accountPositionRows(view ui.View, account domain.Account,
 		}))
 		if open {
 			for _, row := range group.rows {
+				index := first + len(rows)
 				rows = append(rows, p.accountHoldingRow(view, account, row, group.key))
+				// Back restores the saved list offset first. A narrower window or
+				// changed detail rows can place the holding outside the viewport.
+				// Register exact controls for the existing focus-reveal path, even
+				// when virtualization does not draw this row on the first frame.
+				p.trackDetailActionRow(&positions.actions[row.member.HoldingID].toggle, index)
+				if p.openInstrument != nil {
+					p.trackDetailActionRow(portfolioButton(p.instruments, row.instrument.InstrumentID), index)
+				}
 				if positions.visit.expanded == row.member.HoldingID {
 					rows = append(rows, p.accountHoldingTrend(view, *row.instrument)...)
 				}
