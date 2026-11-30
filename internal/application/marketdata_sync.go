@@ -81,10 +81,16 @@ func (r SyncRequest) Equivalent(other SyncRequest) bool {
 	return a.Scope == b.Scope && a.InstrumentID == b.InstrumentID && a.CurrencyA == b.CurrencyA && a.CurrencyB == b.CurrencyB && a.ForceRecheck == b.ForceRecheck
 }
 
+// SyncBlocker records a safe reason and optional evidence for one sync problem.
+// Dates identify a single applicable range when available.
 type SyncBlocker struct {
 	TargetKey string
 	Code      string
 	Reason    string
+	Label     string
+	Provider  string
+	StartDate string
+	EndDate   string
 }
 
 type SyncItemProgress struct {
@@ -278,14 +284,10 @@ func (s *Service) previewMarketDataSync(ctx context.Context, request SyncRequest
 	maxDays := s.historyMaxDays()
 	for _, need := range instruments {
 		if len(need.UnavailableRanges) > 0 {
-			preview.Unresolved = append(preview.Unresolved, SyncBlocker{TargetKey: instrumentTargetKey(need.InstrumentID), Code: "coingecko_history_limit_365_days", Reason: "coingecko_history_limit_365_days"})
+			preview.Unresolved = append(preview.Unresolved, s.syncInstrumentPlanBlocker(ctx, household.ID, need, need.UnavailableRanges, "coingecko_history_limit_365_days", "coingecko_history_limit_365_days"))
 		}
 		if need.RouteStatus != domain.InstrumentRouteOK {
-			preview.Unresolved = append(preview.Unresolved, SyncBlocker{
-				TargetKey: instrumentTargetKey(need.InstrumentID),
-				Code:      need.RouteStatus,
-				Reason:    need.SkipReason,
-			})
+			preview.Unresolved = append(preview.Unresolved, s.syncInstrumentPlanBlocker(ctx, household.ID, need, need.MissingRanges, need.RouteStatus, need.SkipReason))
 			continue
 		}
 		capped := CapHistoryRanges(need.FetchRanges, maxDays)
@@ -463,9 +465,13 @@ func CapHistoryRanges(ranges []DateRange, maxDays int) []DateRange {
 }
 
 func (s *Service) planFXHistoryRanges(ctx context.Context, householdID domain.HouseholdID, plan HistoryRepairPlan, request SyncRequest) ([]fxHistoryTask, []SyncBlocker) {
+	fx := SyncItemProgress{TargetKey: "fx"}
+	if request.Scope == SyncScopeFX {
+		fx.Label = fxPairKey(domain.CurrencyCode(request.CurrencyA), domain.CurrencyCode(request.CurrencyB))
+	}
 	prefs, err := s.repository.ListFXPreferences(ctx, householdID)
 	if err != nil {
-		return nil, []SyncBlocker{{TargetKey: "fx", Code: string(domain.ErrUnavailable), Reason: "fx_preferences"}}
+		return nil, []SyncBlocker{newSyncBlocker(fx, string(domain.ErrUnavailable), "fx_preferences")}
 	}
 	hasProviderPreference := false
 	for _, preference := range prefs {
@@ -478,6 +484,7 @@ func (s *Service) planFXHistoryRanges(ctx context.Context, householdID domain.Ho
 		return nil, nil
 	}
 	providerKey := s.FXProviderKey()
+	fx.Provider = providerKey
 	if providerKey == "" {
 		if !request.ForceRecheck {
 			agentDates, agentErr := s.agentFXDailyDates(ctx, householdID)
@@ -503,7 +510,7 @@ func (s *Service) planFXHistoryRanges(ctx context.Context, householdID domain.Ho
 				}
 			}
 		}
-		return nil, []SyncBlocker{{TargetKey: "fx", Code: string(domain.ErrUnavailable), Reason: "provider_not_configured"}}
+		return nil, []SyncBlocker{newSyncBlocker(fx, string(domain.ErrUnavailable), "provider_not_configured")}
 	}
 	maxDays := s.historyMaxDays()
 	tasks := make([]fxHistoryTask, 0)
@@ -515,11 +522,11 @@ func (s *Service) planFXHistoryRanges(ctx context.Context, householdID domain.Ho
 	}
 	coverage, err := s.repository.ListFXHistoryCoverage(ctx, householdID)
 	if err != nil {
-		return nil, []SyncBlocker{{TargetKey: "fx", Code: string(domain.ErrUnavailable), Reason: "fx_coverage"}}
+		return nil, []SyncBlocker{newSyncBlocker(fx, string(domain.ErrUnavailable), "fx_coverage")}
 	}
 	agentDates, err := s.agentFXDailyDates(ctx, householdID)
 	if err != nil {
-		return nil, []SyncBlocker{{TargetKey: "fx", Code: string(domain.ErrUnavailable), Reason: "agent_fx_coverage"}}
+		return nil, []SyncBlocker{newSyncBlocker(fx, string(domain.ErrUnavailable), "agent_fx_coverage")}
 	}
 	byPair := make(map[string]domain.FXHistoryCoverage, len(coverage))
 	for _, item := range coverage {
@@ -534,8 +541,9 @@ func (s *Service) planFXHistoryRanges(ctx context.Context, householdID domain.Ho
 		if request.Scope == SyncScopeFX && !fxPreferenceMatches(preference, request) {
 			continue
 		}
-		item := byPair[fxPairKey(preference.CurrencyA, preference.CurrencyB)]
 		pair := fxPairKey(preference.CurrencyA, preference.CurrencyB)
+		item := byPair[pair]
+		pairDetail := SyncItemProgress{TargetKey: "fx:" + pair, Label: pair, Provider: providerKey}
 		item.DailyReferenceDates = append(item.DailyReferenceDates, agentDates[pair]...)
 		start := origin
 		closes := make([]domain.OracleClose, 0, len(item.DailyReferenceDates))
@@ -547,20 +555,20 @@ func (s *Service) planFXHistoryRanges(ctx context.Context, householdID domain.Ho
 		} else {
 			windowDays, _, windowErr := nextOpeningAnchorWindowForDates(item.DailyReferenceDates, item.NoObservationDates, origin)
 			if windowErr != nil {
-				blockers = append(blockers, SyncBlocker{TargetKey: fxIdentityKey(FXMarketIdentity{BaseCurrency: preference.CurrencyA, QuoteCurrency: preference.CurrencyB}), Code: string(domain.ErrValidation), Reason: "invalid_origin"})
+				blockers = append(blockers, newSyncBlocker(pairDetail, string(domain.ErrValidation), "invalid_origin"))
 				continue
 			}
 			if windowDays > 0 {
 				start, windowErr = openingAnchorWindowStart(origin, windowDays)
 				if windowErr != nil {
-					blockers = append(blockers, SyncBlocker{TargetKey: fxIdentityKey(FXMarketIdentity{BaseCurrency: preference.CurrencyA, QuoteCurrency: preference.CurrencyB}), Code: string(domain.ErrValidation), Reason: "invalid_origin"})
+					blockers = append(blockers, newSyncBlocker(pairDetail, string(domain.ErrValidation), "invalid_origin"))
 					continue
 				}
 			}
 		}
 		dates, dateErr := domain.InclusiveMarketDates(start, end)
 		if dateErr != nil {
-			blockers = append(blockers, SyncBlocker{TargetKey: fxIdentityKey(FXMarketIdentity{BaseCurrency: preference.CurrencyA, QuoteCurrency: preference.CurrencyB}), Code: string(domain.ErrValidation), Reason: "invalid_range"})
+			blockers = append(blockers, newSyncBlocker(pairDetail, string(domain.ErrValidation), "invalid_range"))
 			continue
 		}
 		closeSet := indexStrings(item.DailyReferenceDates)

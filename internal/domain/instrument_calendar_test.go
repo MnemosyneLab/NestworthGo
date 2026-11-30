@@ -26,6 +26,31 @@ func TestInstrumentCalendarCoversEveryType(t *testing.T) {
 	}
 }
 
+func TestThanksgiving2026RequiresNoUSExchangeClose(t *testing.T) {
+	t.Parallel()
+	for _, market := range []string{"NASDAQ", "NYSE", "ARCA", "BZX"} {
+		instrument := Instrument{Type: InstrumentETF, MarketCode: &market}
+		if !InstrumentClosedCarry(instrument, "2026-11-25", USEquityThanksgiving2026, nil) {
+			t.Fatalf("%s did not carry the Wednesday close through Thanksgiving", market)
+		}
+		if InstrumentClosedCarry(instrument, "2026-11-24", USEquityThanksgiving2026, nil) || InstrumentClosedCarry(instrument, "2026-11-25", "2026-11-27", nil) {
+			t.Fatalf("%s carried over a trading day", market)
+		}
+		if YahooEquityCloseMayBePending(InstrumentETF, market, USEquityThanksgiving2026, "2026-11-27") || !YahooEquityCloseMayBePending(InstrumentETF, market, "2026-11-27", "2026-11-27") {
+			t.Fatalf("%s confused the holiday with Friday's early close", market)
+		}
+	}
+	for _, market := range []string{"", "US", "HKEX"} {
+		instrument := Instrument{Type: InstrumentStock, MarketCode: &market}
+		if InstrumentClosedCarry(instrument, "2026-11-25", USEquityThanksgiving2026, nil) {
+			t.Fatalf("market without verified closure %q carried forward", market)
+		}
+	}
+	if InstrumentExchangeHoliday(InstrumentCrypto, "NASDAQ", USEquityThanksgiving2026) {
+		t.Fatal("equity holiday stopped crypto history")
+	}
+}
+
 func TestReviewPerformanceClosedCarryPreservesDatesAndCalendarSpan(t *testing.T) {
 	_, instrument := reviewFixture(t)
 	instrument.Type = InstrumentBankInvestmentProduct

@@ -15,8 +15,10 @@ import (
 
 func marketWorkStatus(status string) i18n.MessageID {
 	switch status {
-	case "planned", "pending":
+	case "planned":
 		return i18n.MarketWorkPlanned
+	case "pending":
+		return i18n.MarketWorkPending
 	case "running":
 		return i18n.MarketWorkRunning
 	case "fetched", "committed":
@@ -27,6 +29,8 @@ func marketWorkStatus(status string) i18n.MessageID {
 		return i18n.MarketWorkSkipped
 	case "failed":
 		return i18n.MarketWorkFailed
+	case "blocked":
+		return i18n.HealthBlocking
 	case "rate_limited":
 		return i18n.MarketWorkRateLimited
 	case "cancelled":
@@ -35,17 +39,6 @@ func marketWorkStatus(status string) i18n.MessageID {
 		return i18n.HealthRepairPartial
 	}
 	return i18n.NoMessage
-}
-
-func marketWorkLines(view ui.View, item application.SyncItemProgress) []string {
-	lines := syncItemLines(view, item)
-	if status := marketWorkStatus(item.Status); status != i18n.NoMessage {
-		lines = append(lines, view.Language.Text(status))
-	}
-	if reason := healthReason(item.Detail); reason != i18n.NoMessage {
-		lines = append(lines, view.Language.Text(reason))
-	}
-	return lines
 }
 
 func (p *marketDataPage) marketOperations(gtx layout.Context, view ui.View) layout.Dimensions {
@@ -255,20 +248,30 @@ func (p *marketDataPage) layoutMarketOperation(gtx layout.Context, view ui.View)
 	}
 	l := view.Language
 	title := l.Text(i18n.MarketLatestDetails)
-	lines := p.marketLatestStatus(view)
-	items := p.marketLatestItems(view)
-	var blockers []application.SyncBlocker
+	var content layout.Widget
 	if sheet.kind == marketSyncDetails {
 		title = l.Text(i18n.MarketSyncDetails)
-		lines = p.marketHistoricalStatus(view)
-		job := p.sync.job
-		items = append([]application.SyncItemProgress(nil), job.Items...)
-		if job.Current != nil {
-			items = append([]application.SyncItemProgress{*job.Current}, items...)
+		content = marketOperationList(view, &sheet.sheet.list, title, p.marketHistoricalStatus(view), p.sync.historicalDetails(), nil)
+	} else {
+		lines, items := p.marketLatestStatus(view), p.marketLatestItems(view)
+		content = func(gtx layout.Context) layout.Dimensions {
+			return analysisResultList(gtx, view, &sheet.sheet.list, title, 1+len(items), func(gtx layout.Context, i int) layout.Dimensions {
+				if i == 0 {
+					return healthRepairLines(gtx, view, lines)
+				}
+				item := items[i-1]
+				rows := syncItemLines(view, item)
+				if status := marketWorkStatus(item.Status); status != i18n.NoMessage {
+					rows = append(rows, l.Text(status))
+				}
+				if reason := healthReason(item.Detail); reason != i18n.NoMessage {
+					rows = append(rows, l.Text(reason))
+				}
+				return healthRepairLines(gtx, view, rows)
+			})
 		}
-		blockers = job.Blockers
 	}
-	sheet.sheet.layout(gtx, view, title, marketOperationList(view, sheet, title, lines, items, blockers, nil), i18n.NoMessage)
+	sheet.sheet.layout(gtx, view, title, content, i18n.NoMessage)
 	return nil
 }
 
@@ -282,8 +285,7 @@ func (p *marketDataPage) layoutMarketSyncPreview(gtx layout.Context, view ui.Vie
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	var lines []string
-	var items []application.SyncItemProgress
-	var blockers []application.SyncBlocker
+	var details marketSyncViewDetails
 	action := i18n.NoMessage
 	switch {
 	case job.previewRead != nil:
@@ -294,12 +296,8 @@ func (p *marketDataPage) layoutMarketSyncPreview(gtx layout.Context, view ui.Vie
 			action = i18n.HistoryRetry
 		}
 	case plan != nil:
-		lines = append(lines, l.Text(i18n.HealthRepairDescription),
-			fmt.Sprintf(l.Text(i18n.HealthRepairRequestCount), plan.EstimatedRequestCount),
-			fmt.Sprintf(l.Text(i18n.HealthRepairTargetCount), plan.InstrumentTargets, plan.FXTargets),
-			fmt.Sprintf(l.Text(i18n.HealthRepairLatestCount), plan.LatestInstrumentCount, plan.LatestFXCount),
-			fmt.Sprintf(l.Text(i18n.HealthRepairSnapshotCount), plan.SnapshotWorkEstimate))
-		items, blockers = plan.Items, plan.Unresolved
+		lines = marketRepairPlanLines(l, *plan)
+		details = job.previewDetails()
 		if plan.EstimatedRequestCount > 0 || plan.SnapshotWorkEstimate > 0 || plan.LatestInstrumentCount > 0 || plan.LatestFXCount > 0 {
 			action = i18n.MarketStartSync
 		} else {
@@ -324,32 +322,8 @@ func (p *marketDataPage) layoutMarketSyncPreview(gtx layout.Context, view ui.Vie
 		force = analysisToggle(view, &sheet.force, l.Text(i18n.MarketForceHistory), sheet.request.ForceRecheck)
 	}
 	title := l.Text(i18n.MarketSyncPreview)
-	sheet.sheet.layout(gtx, view, title, marketOperationList(view, sheet, title, lines, items, blockers, force), action)
+	sheet.sheet.layout(gtx, view, title, marketOperationList(view, &sheet.sheet.list, title, lines, details, force), action)
 	return nil
-}
-
-func marketOperationList(view ui.View, sheet *marketOperationSheet, title string, lines []string, items []application.SyncItemProgress, blockers []application.SyncBlocker, option layout.Widget) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		return analysisResultList(gtx, view, &sheet.sheet.list, title, 1+len(items)+len(blockers), func(gtx layout.Context, i int) layout.Dimensions {
-			switch {
-			case i == 0:
-				rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions { return healthRepairLines(gtx, view, lines) })}
-				if option != nil {
-					rows = append(rows, ui.Rigid(option))
-				}
-				return (ui.Column{Gap: 8}).Layout(gtx, rows...)
-			case i <= len(items):
-				return healthRepairLines(gtx, view, marketWorkLines(view, items[i-1]))
-			default:
-				blocker := blockers[i-1-len(items)]
-				reason := healthReason(blocker.Reason)
-				if reason == i18n.NoMessage {
-					reason = i18n.HealthRepairBlocked
-				}
-				return view.Message(view.Language.Text(reason), view.Colors.WarningInk)(gtx)
-			}
-		})
-	}
 }
 
 func (p *marketDataPage) marketLatestItems(view ui.View) []application.SyncItemProgress {

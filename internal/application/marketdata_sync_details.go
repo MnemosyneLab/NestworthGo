@@ -52,11 +52,23 @@ func refreshDetail(target refreshTarget) SyncItemProgress {
 }
 
 func (s *Service) syncHistoryDetail(ctx context.Context, household domain.HouseholdID, target, provider string, rng DateRange) SyncItemProgress {
-	item := SyncItemProgress{TargetKey: target, Provider: provider, Kind: "history_fx", Label: strings.TrimPrefix(target, "fx:"), Status: "planned", Detail: "missing_or_recheck", StartDate: string(rng.Start), EndDate: string(rng.End)}
-	if strings.HasPrefix(target, "instrument:") {
-		item.Kind = "history_instrument"
-		id := domain.InstrumentID(strings.TrimPrefix(target, "instrument:"))
+	var record *domain.Instrument
+	if key, found := strings.CutPrefix(target, "instrument:"); found {
+		id := domain.InstrumentID(key)
 		if instrument, err := s.repository.Instrument(ctx, household, id); err == nil {
+			record = &instrument
+		}
+	}
+	return syncHistoryItem(target, provider, rng, record)
+}
+
+func syncHistoryItem(target, provider string, rng DateRange, instrument *domain.Instrument) SyncItemProgress {
+	item := SyncItemProgress{TargetKey: target, Provider: provider, Status: "planned", Detail: "missing_or_recheck", StartDate: string(rng.Start), EndDate: string(rng.End)}
+	if pair, found := strings.CutPrefix(target, "fx:"); found {
+		item.Kind, item.Label = "history_fx", pair
+	} else {
+		item.Kind = "history_instrument"
+		if instrument != nil {
 			item.Label = instrument.DisplayLabel()
 			if instrument.ProviderSymbol != nil {
 				item.Symbol = *instrument.ProviderSymbol
@@ -64,6 +76,37 @@ func (s *Service) syncHistoryDetail(ctx context.Context, household domain.Househ
 		}
 	}
 	return item
+}
+
+func (s *Service) syncInstrumentHistoryItem(ctx context.Context, household domain.HouseholdID, task instrumentHistoryTask) (SyncItemProgress, *domain.Instrument) {
+	instrument := task.instrument
+	if instrument == nil {
+		if record, err := s.repository.Instrument(ctx, household, task.need.InstrumentID); err == nil {
+			instrument = &record
+		}
+	}
+	item := syncHistoryItem(instrumentTargetKey(task.need.InstrumentID), strings.ToLower(task.identity.ProviderKey), task.rng, instrument)
+	if item.Label == "" {
+		item.Label = task.need.ProviderSymbol
+	}
+	return item, instrument
+}
+
+func newSyncBlocker(item SyncItemProgress, code, reason string) SyncBlocker {
+	return SyncBlocker{TargetKey: item.TargetKey, Code: code, Reason: reason, Label: item.Label,
+		Provider: item.Provider, StartDate: item.StartDate, EndDate: item.EndDate}
+}
+
+func (s *Service) syncInstrumentPlanBlocker(ctx context.Context, household domain.HouseholdID, need InstrumentRepairNeed, ranges []DateRange, code, reason string) SyncBlocker {
+	var rng DateRange
+	if len(ranges) == 1 {
+		rng = ranges[0]
+	}
+	item := s.syncHistoryDetail(ctx, household, instrumentTargetKey(need.InstrumentID), need.ProviderKey, rng)
+	if item.Label == "" {
+		item.Label = need.ProviderSymbol
+	}
+	return newSyncBlocker(item, code, reason)
 }
 
 func (s *Service) beginSyncItem(job *syncJobState, item SyncItemProgress) {

@@ -904,6 +904,10 @@ func historicalInstrumentCoverageCompleteAtMarketDate(instrument domain.Instrume
 			if _, verifiedClose := closes[date]; verifiedClose {
 				continue
 			}
+			// A verified exchange closure supersedes a legacy pending fetch.
+			if domain.InstrumentExchangeHoliday(domain.InstrumentType(item.InstrumentType), item.Market, date) {
+				continue
+			}
 			if _, pending := unverified[date]; pending {
 				return false
 			}

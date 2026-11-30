@@ -212,7 +212,7 @@ func (s *Service) ScanMarketDataHealth(ctx context.Context) (MarketDataHealthRep
 	if from, to, ok := dirtySnapshotRange(state, plan); ok {
 		filtered := issues[:0]
 		for _, issue := range issues {
-			if issue.Reason == "snapshot_inputs_ready" && issue.RangeStart >= from && issue.RangeStart <= to {
+			if snapshotRepairReady(issue) && issue.RangeStart >= from && issue.RangeStart <= to {
 				continue
 			}
 			filtered = append(filtered, issue)

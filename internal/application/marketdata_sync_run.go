@@ -59,7 +59,8 @@ func (s *Service) runMarketDataSync(ctx context.Context, job *syncJobState, requ
 		needs := filterInstrumentNeeds(plan.Instruments, request)
 		for _, need := range needs {
 			if len(need.UnavailableRanges) > 0 {
-				s.recordBlocker(job, instrumentTargetKey(need.InstrumentID), "coingecko_history_limit_365_days", "coingecko_history_limit_365_days")
+				blocker := s.syncInstrumentPlanBlocker(ctx, household, need, need.UnavailableRanges, "coingecko_history_limit_365_days", "coingecko_history_limit_365_days")
+				s.recordBlocker(job, blocker)
 			}
 		}
 		instrumentTasks = s.instrumentHistoryTasksFromNeeds(needs)
@@ -142,9 +143,10 @@ func (s *Service) runMarketDataSync(ctx context.Context, job *syncJobState, requ
 		through = plan.YesterdayLocal
 	}
 	rebuilt, rebuildErr := s.rebuildDirtySnapshots(ctx, through)
+	snapshotItem := SyncItemProgress{TargetKey: "snapshots"}
 	if rebuildErr != nil && !aborted(ctx) {
 		job.rebuildErr = true
-		s.recordBlocker(job, "snapshots", string(domain.ErrHistoryUpdateFailed), "rebuild_failed")
+		s.recordBlocker(job, newSyncBlocker(snapshotItem, string(domain.ErrHistoryUpdateFailed), "rebuild_failed"))
 	}
 	s.publishSync(job, SyncEventProgress, func() {
 		job.snapshot.SnapshotDaysRebuilt = rebuilt
@@ -164,15 +166,16 @@ func (s *Service) runMarketDataSync(ctx context.Context, job *syncJobState, requ
 	}
 	// Finishing a rebuild is not proof that its valuation inputs were complete.
 	if stateErr != nil {
-		s.recordBlocker(job, "snapshots", string(domain.ErrHistoryUpdateFailed), "snapshot_verification_failed")
+		s.recordBlocker(job, newSyncBlocker(snapshotItem, string(domain.ErrHistoryUpdateFailed), "snapshot_verification_failed"))
 	} else {
 		snapshots, verifyErr := s.repository.ListDailyValuationSnapshots(ctx, household, time.Time{}, time.Time{})
 		if verifyErr != nil {
-			s.recordBlocker(job, "snapshots", string(domain.ErrHistoryUpdateFailed), "snapshot_verification_failed")
+			s.recordBlocker(job, newSyncBlocker(snapshotItem, string(domain.ErrHistoryUpdateFailed), "snapshot_verification_failed"))
 		} else {
 			for _, snapshot := range snapshots {
 				if snapshot.LocalDate >= plan.OriginLocalDate && snapshot.LocalDate <= plan.YesterdayLocal && !snapshot.Complete {
-					s.recordBlocker(job, "snapshots", string(domain.ErrHistoryUpdateFailed), "snapshot_incomplete")
+					snapshotItem.StartDate, snapshotItem.EndDate = snapshot.LocalDate, snapshot.LocalDate
+					s.recordBlocker(job, newSyncBlocker(snapshotItem, string(domain.ErrHistoryUpdateFailed), "snapshot_incomplete"))
 					break
 				}
 			}
@@ -281,7 +284,9 @@ func (s *Service) runInstrumentHistoryPhase(ctx context.Context, job *syncJobSta
 				return false
 			}
 			if reason := stopped[providerKey]; reason != "" {
-				s.recordItem(job, instrumentTargetKey(task.need.InstrumentID), "instrument", "skipped", reason, providerKey)
+				item, _ := s.syncInstrumentHistoryItem(ctx, job.snapshot.HouseholdID, task)
+				item.Kind = "instrument"
+				s.recordItem(job, item, "skipped", reason)
 				continue
 			}
 			ok := s.fetchAndCommitInstrumentRange(ctx, job, task, stopped)
@@ -300,7 +305,9 @@ func (s *Service) runFXHistoryPhase(ctx context.Context, job *syncJobState, hous
 		}
 		providerKey := strings.ToLower(task.identity.ProviderKey)
 		if reason := stopped[providerKey]; reason != "" {
-			s.recordItem(job, fxIdentityKey(task.identity), "fx", "skipped", reason, providerKey)
+			item := syncHistoryItem(fxIdentityKey(task.identity), providerKey, task.rng, nil)
+			item.Kind = "fx"
+			s.recordItem(job, item, "skipped", reason)
 			continue
 		}
 		if !s.fetchAndCommitFXRange(ctx, job, householdID, task, stopped) && aborted(ctx) {
@@ -311,31 +318,25 @@ func (s *Service) runFXHistoryPhase(ctx context.Context, job *syncJobState, hous
 }
 
 func (s *Service) fetchAndCommitInstrumentRange(ctx context.Context, job *syncJobState, task instrumentHistoryTask, stopped map[string]string) bool {
-	providerKey := strings.ToLower(task.identity.ProviderKey)
-	target := instrumentTargetKey(task.need.InstrumentID)
+	item, inst := s.syncInstrumentHistoryItem(ctx, job.snapshot.HouseholdID, task)
+	target, providerKey := item.TargetKey, item.Provider
 	registry := s.syncMarketRegistry(ctx)
 	if registry == nil {
-		s.recordBlocker(job, target, string(domain.ErrUnavailable), "provider_not_configured")
+		s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrUnavailable), "provider_not_configured"))
 		return true
 	}
 	provider, err := registry.Resolve(task.identity.ProviderKey)
 	if err != nil {
-		s.recordBlocker(job, target, string(domain.ErrUnavailable), "provider_not_configured")
+		s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrUnavailable), "provider_not_configured"))
 		return true
 	}
 	history, ok := provider.(InstrumentHistoryProvider)
 	if !ok {
-		s.recordBlocker(job, target, string(domain.ErrUnavailable), "instrument_history_unsupported")
+		s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrUnavailable), "instrument_history_unsupported"))
 		return true
 	}
 	identity := task.identity
 	var metal *domain.Instrument
-	inst := task.instrument
-	if inst == nil {
-		if record, err := s.repository.Instrument(ctx, job.snapshot.HouseholdID, task.need.InstrumentID); err == nil {
-			inst = &record
-		}
-	}
 	if inst != nil {
 		identity.QuoteCurrency = inst.QuoteCurrency
 		if inst.UsesMetalConversion() {
@@ -347,10 +348,9 @@ func (s *Service) fetchAndCommitInstrumentRange(ctx context.Context, job *syncJo
 			identity.Market = instrumentMarket(*inst)
 		}
 	}
-	item := s.syncHistoryDetail(ctx, job.snapshot.HouseholdID, target, providerKey, task.rng)
 	s.beginSyncItem(job, item)
 	defer s.publishSync(job, SyncEventProgress, func() { job.snapshot.Current = nil })
-	outcome, fetchErr := s.fetchInstrumentHistoryWithRetry(ctx, job, history, identity, task.rng, providerKey, stopped, target)
+	outcome, fetchErr := s.fetchInstrumentHistoryWithRetry(ctx, job, history, identity, task.rng, item, stopped)
 	if aborted(ctx) {
 		return false
 	}
@@ -358,20 +358,22 @@ func (s *Service) fetchAndCommitInstrumentRange(ctx context.Context, job *syncJo
 		return true
 	}
 	if outcome.Status == MappingUnsupported || outcome.Status == MappingInvalid {
-		s.recordBlocker(job, target, string(outcome.Status), outcome.Reason)
-		s.recordItem(job, target, "instrument", "blocked", outcome.Reason, providerKey)
+		s.recordBlocker(job, newSyncBlocker(item, string(outcome.Status), outcome.Reason))
+		item.Kind = "instrument"
+		s.recordItem(job, item, "blocked", outcome.Reason)
 		return true
 	}
 	if err := RefuseFailClosedInstrumentHistory(outcome); err != nil {
-		s.recordBlocker(job, target, "unsupported_price_basis", "refusing_fail_closed_history")
-		s.recordItem(job, target, "instrument", "blocked", "unsupported_price_basis", providerKey)
+		s.recordBlocker(job, newSyncBlocker(item, "unsupported_price_basis", "refusing_fail_closed_history"))
+		item.Kind = "instrument"
+		s.recordItem(job, item, "blocked", "unsupported_price_basis")
 		return true
 	}
 	if metal != nil {
 		var conversionErr error
 		outcome, conversionErr = s.convertMetalHistory(ctx, job, *metal, task.rng, outcome, stopped)
 		if conversionErr != nil {
-			s.recordBlocker(job, target, string(domain.ErrUnavailable), "metal_fx_history_unavailable")
+			s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrUnavailable), "metal_fx_history_unavailable"))
 			return !aborted(ctx)
 		}
 		identity.QuoteCurrency = metal.QuoteCurrency
@@ -391,7 +393,7 @@ func (s *Service) fetchAndCommitInstrumentRange(ctx context.Context, job *syncJo
 		outcome.Batch.PendingRanges = missing
 	}
 	if !s.jobMayWrite(job) {
-		s.recordBlocker(job, target, string(domain.ErrBackupRestoreBusy), "workspace_fenced")
+		s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrBackupRestoreBusy), "workspace_fenced"))
 		return false
 	}
 	result, persistErr := s.persistInstrumentHistory(ctx, job, CommitInstrumentHistoryRequest{
@@ -404,10 +406,10 @@ func (s *Service) fetchAndCommitInstrumentRange(ctx context.Context, job *syncJo
 	}, metal)
 	if persistErr != nil {
 		if isWorkspaceFence(persistErr) || aborted(ctx) {
-			s.recordBlocker(job, target, string(domain.ErrBackupRestoreBusy), "workspace_fenced")
+			s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrBackupRestoreBusy), "workspace_fenced"))
 			return false
 		}
-		s.recordBlocker(job, target, string(domain.ErrUnavailable), "persist_failed")
+		s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrUnavailable), "persist_failed"))
 		return true
 	}
 	s.publishSync(job, SyncEventItem, func() {
@@ -418,12 +420,16 @@ func (s *Service) fetchAndCommitInstrumentRange(ctx context.Context, job *syncJo
 		}
 		job.snapshot.CompletedTargets++
 		if outcome.Reason == HistoryPendingCloseReason && len(outcome.Batch.PendingRanges) > 0 {
-			job.snapshot.Blockers = append(job.snapshot.Blockers, SyncBlocker{
-				TargetKey: target, Code: "history_pending", Reason: HistoryPendingCloseReason,
-			})
+			blocker := newSyncBlocker(item, "history_pending", HistoryPendingCloseReason)
+			blocker.StartDate, blocker.EndDate = "", ""
+			if len(outcome.Batch.PendingRanges) == 1 {
+				rng := outcome.Batch.PendingRanges[0]
+				blocker.StartDate, blocker.EndDate = string(rng.Start), string(rng.End)
+			}
+			job.snapshot.Blockers = append(job.snapshot.Blockers, blocker)
 			for _, pending := range outcome.Batch.PendingRanges {
 				pendingItem := item
-				pendingItem.Status, pendingItem.Detail = "blocked", ""
+				pendingItem.Status, pendingItem.Detail = "blocked", HistoryPendingCloseReason
 				pendingItem.StartDate, pendingItem.EndDate = string(pending.Start), string(pending.End)
 				job.snapshot.Items = append(job.snapshot.Items, pendingItem)
 			}
@@ -443,22 +449,23 @@ func (s *Service) fetchAndCommitInstrumentRange(ctx context.Context, job *syncJo
 func (s *Service) fetchAndCommitFXRange(ctx context.Context, job *syncJobState, householdID domain.HouseholdID, task fxHistoryTask, stopped map[string]string) bool {
 	providerKey := strings.ToLower(task.identity.ProviderKey)
 	target := fxIdentityKey(task.identity)
+	item := syncHistoryItem(target, providerKey, task.rng, nil)
 	registry := s.syncMarketRegistry(ctx)
 	if registry == nil {
-		s.recordBlocker(job, target, string(domain.ErrUnavailable), "provider_not_configured")
+		s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrUnavailable), "provider_not_configured"))
 		return true
 	}
 	provider, err := registry.Resolve(task.identity.ProviderKey)
 	if err != nil {
-		s.recordBlocker(job, target, string(domain.ErrUnavailable), "provider_not_configured")
+		s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrUnavailable), "provider_not_configured"))
 		return true
 	}
 	history, ok := provider.(FXHistoryProvider)
 	if !ok {
-		s.recordBlocker(job, target, string(domain.ErrUnavailable), "fx_history_unsupported")
+		s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrUnavailable), "fx_history_unsupported"))
 		return true
 	}
-	s.beginSyncItem(job, s.syncHistoryDetail(ctx, job.snapshot.HouseholdID, target, providerKey, task.rng))
+	s.beginSyncItem(job, item)
 	defer s.publishSync(job, SyncEventProgress, func() { job.snapshot.Current = nil })
 	outcome, fetchErr := s.fetchFXHistoryWithRetry(ctx, job, history, task.identity, task.rng, providerKey, stopped)
 	if aborted(ctx) {
@@ -468,15 +475,15 @@ func (s *Service) fetchAndCommitFXRange(ctx context.Context, job *syncJobState, 
 		return true
 	}
 	if outcome.Status == MappingUnsupported || outcome.Status == MappingInvalid {
-		s.recordBlocker(job, target, string(outcome.Status), outcome.Reason)
+		s.recordBlocker(job, newSyncBlocker(item, string(outcome.Status), outcome.Reason))
 		return true
 	}
 	if err := RefuseFailClosedFXHistory(outcome); err != nil {
-		s.recordBlocker(job, target, "unsupported_mapping", "refusing_fail_closed_history")
+		s.recordBlocker(job, newSyncBlocker(item, "unsupported_mapping", "refusing_fail_closed_history"))
 		return true
 	}
 	if !s.jobMayWrite(job) {
-		s.recordBlocker(job, target, string(domain.ErrBackupRestoreBusy), "workspace_fenced")
+		s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrBackupRestoreBusy), "workspace_fenced"))
 		return false
 	}
 	result, persistErr := s.persistFXHistory(ctx, job, CommitFXHistoryRequest{
@@ -487,10 +494,10 @@ func (s *Service) fetchAndCommitFXRange(ctx context.Context, job *syncJobState, 
 	})
 	if persistErr != nil {
 		if isWorkspaceFence(persistErr) || aborted(ctx) {
-			s.recordBlocker(job, target, string(domain.ErrBackupRestoreBusy), "workspace_fenced")
+			s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrBackupRestoreBusy), "workspace_fenced"))
 			return false
 		}
-		s.recordBlocker(job, target, string(domain.ErrUnavailable), "persist_failed")
+		s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrUnavailable), "persist_failed"))
 		return true
 	}
 	s.publishSync(job, SyncEventItem, func() {
@@ -511,7 +518,7 @@ func (s *Service) fetchAndCommitFXRange(ctx context.Context, job *syncJobState, 
 	return true
 }
 
-func (s *Service) fetchInstrumentHistoryWithRetry(ctx context.Context, job *syncJobState, history InstrumentHistoryProvider, identity InstrumentMarketIdentity, rng DateRange, providerKey string, stopped map[string]string, target string) (MappingOutcome[InstrumentDailyObservation], error) {
+func (s *Service) fetchInstrumentHistoryWithRetry(ctx context.Context, job *syncJobState, history InstrumentHistoryProvider, identity InstrumentMarketIdentity, rng DateRange, item SyncItemProgress, stopped map[string]string) (MappingOutcome[InstrumentDailyObservation], error) {
 	var last MappingOutcome[InstrumentDailyObservation]
 	for attempt := 1; attempt <= SyncMaxTransientAttempts; attempt++ {
 		if aborted(ctx) {
@@ -521,7 +528,7 @@ func (s *Service) fetchInstrumentHistoryWithRetry(ctx context.Context, job *sync
 		if err == nil {
 			return outcome, nil
 		}
-		handle := s.classifyProviderFetchError(ctx, job, err, providerKey, target, stopped)
+		handle := s.classifyProviderFetchError(ctx, job, err, item, stopped)
 		if handle == fetchStopProvider || handle == fetchFail {
 			return MappingOutcome[InstrumentDailyObservation]{}, err
 		}
@@ -529,7 +536,7 @@ func (s *Service) fetchInstrumentHistoryWithRetry(ctx context.Context, job *sync
 			return MappingOutcome[InstrumentDailyObservation]{}, ctx.Err()
 		}
 		if attempt == SyncMaxTransientAttempts {
-			s.recordBlocker(job, target, string(domain.ErrProviderUnavailable), "transient_retries_exhausted")
+			s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrProviderUnavailable), "transient_retries_exhausted"))
 			return last, err
 		}
 		if sleepErr := s.sleepSync(ctx, syncBackoff(attempt)); sleepErr != nil {
@@ -541,6 +548,7 @@ func (s *Service) fetchInstrumentHistoryWithRetry(ctx context.Context, job *sync
 }
 
 func (s *Service) fetchFXHistoryWithRetry(ctx context.Context, job *syncJobState, history FXHistoryProvider, identity FXMarketIdentity, rng DateRange, providerKey string, stopped map[string]string) (MappingOutcome[FXDailyObservation], error) {
+	item := syncHistoryItem(fxIdentityKey(identity), providerKey, rng, nil)
 	var last MappingOutcome[FXDailyObservation]
 	for attempt := 1; attempt <= SyncMaxTransientAttempts; attempt++ {
 		if aborted(ctx) {
@@ -550,7 +558,7 @@ func (s *Service) fetchFXHistoryWithRetry(ctx context.Context, job *syncJobState
 		if err == nil {
 			return outcome, nil
 		}
-		handle := s.classifyProviderFetchError(ctx, job, err, providerKey, fxIdentityKey(identity), stopped)
+		handle := s.classifyProviderFetchError(ctx, job, err, item, stopped)
 		if handle == fetchStopProvider || handle == fetchFail {
 			return MappingOutcome[FXDailyObservation]{}, err
 		}
@@ -558,7 +566,7 @@ func (s *Service) fetchFXHistoryWithRetry(ctx context.Context, job *syncJobState
 			return MappingOutcome[FXDailyObservation]{}, ctx.Err()
 		}
 		if attempt == SyncMaxTransientAttempts {
-			s.recordBlocker(job, fxIdentityKey(identity), string(domain.ErrProviderUnavailable), "transient_retries_exhausted")
+			s.recordBlocker(job, newSyncBlocker(item, string(domain.ErrProviderUnavailable), "transient_retries_exhausted"))
 			return last, err
 		}
 		if sleepErr := s.sleepSync(ctx, syncBackoff(attempt)); sleepErr != nil {
@@ -578,30 +586,30 @@ const (
 	fetchAbort
 )
 
-func (s *Service) classifyProviderFetchError(ctx context.Context, job *syncJobState, err error, providerKey, target string, stopped map[string]string) fetchHandle {
+func (s *Service) classifyProviderFetchError(ctx context.Context, job *syncJobState, err error, item SyncItemProgress, stopped map[string]string) fetchHandle {
 	if aborted(ctx) {
 		return fetchAbort
 	}
 	code := providerErrorCode(err)
 	switch code {
 	case domain.ErrProviderRateLimit:
-		stopped[providerKey] = "rate_limited"
+		stopped[item.Provider] = "rate_limited"
 		next := s.clock().Add(time.Hour)
 		s.publishSync(job, SyncEventItem, func() {
 			job.rateLimited = true
 			job.snapshot.NextEligibilityAt = &next
-			job.snapshot.Blockers = append(job.snapshot.Blockers, SyncBlocker{TargetKey: target, Code: string(code), Reason: "rate_limited"})
-			job.snapshot.Items = append(job.snapshot.Items, SyncItemProgress{TargetKey: target, Status: "rate_limited", Provider: providerKey})
+			job.snapshot.Blockers = append(job.snapshot.Blockers, newSyncBlocker(item, string(code), "rate_limited"))
+			job.snapshot.Items = append(job.snapshot.Items, SyncItemProgress{TargetKey: item.TargetKey, Status: "rate_limited", Provider: item.Provider})
 		})
 		return fetchStopProvider
 	case domain.ErrProviderAuthentication:
-		stopped[providerKey] = "authentication"
-		s.recordBlocker(job, target, string(code), "provider_authentication")
+		stopped[item.Provider] = "authentication"
+		s.recordBlocker(job, newSyncBlocker(item, string(code), "provider_authentication"))
 		return fetchStopProvider
 	case domain.ErrProviderUnavailable:
 		return fetchRetry
 	default:
-		s.recordBlocker(job, target, string(code), "provider_error")
+		s.recordBlocker(job, newSyncBlocker(item, string(code), "provider_error"))
 		return fetchFail
 	}
 }
@@ -614,7 +622,7 @@ func (s *Service) runSyncLatest(ctx context.Context, job *syncJobState, request 
 		var err error
 		targets, err = s.syncLatestTargets(ctx, request)
 		if err != nil {
-			s.recordBlocker(job, "latest", string(domain.ErrUnavailable), "latest_plan_failed")
+			s.recordBlocker(job, SyncBlocker{TargetKey: "latest", Code: string(domain.ErrUnavailable), Reason: "latest_plan_failed"})
 			return
 		}
 	}
@@ -633,15 +641,23 @@ func (s *Service) runSyncLatest(ctx context.Context, job *syncJobState, request 
 			provider = s.syncFXProvider(ctx)
 		}
 		if reason := stopped[strings.ToLower(provider)]; reason != "" {
-			s.recordItem(job, target.key, string(kind), "skipped", reason, provider)
+			detail.Kind, detail.Provider = string(kind), provider
+			s.recordItem(job, detail, "skipped", reason)
 			continue
 		}
 		selected = append(selected, target)
 	}
+	var failedDetails map[string]SyncItemProgress
 	ctx = WithRefreshProgress(ctx, func(item SyncItemProgress) {
 		if item.Status == "running" {
 			s.beginSyncItem(job, item)
 		} else {
+			if item.Status == string(RefreshFailed) || item.Status == string(RefreshRateLimited) {
+				if failedDetails == nil {
+					failedDetails = make(map[string]SyncItemProgress)
+				}
+				failedDetails[item.TargetKey] = item
+			}
 			s.publishSync(job, SyncEventItem, func() { job.snapshot.Items = append(job.snapshot.Items, item); job.snapshot.Current = nil })
 		}
 	})
@@ -662,13 +678,15 @@ func (s *Service) runSyncLatest(ctx context.Context, job *syncJobState, request 
 		}
 	}
 	s.publishSync(job, SyncEventProgress, func() { job.snapshot.CompletedRequests += s.latestRequestEstimate(ctx, completed) })
-	s.applyLatestRefreshResult(job, result)
+	s.applyLatestRefreshResult(job, result, failedDetails)
 }
 
-func (s *Service) applyLatestRefreshResult(job *syncJobState, result RefreshResult) {
+func (s *Service) applyLatestRefreshResult(job *syncJobState, result RefreshResult, failedDetails map[string]SyncItemProgress) {
 	for _, item := range result.Items {
 		if item.Status == RefreshFailed || item.Status == RefreshRateLimited {
-			s.recordBlocker(job, item.TargetKey, string(item.ErrorCode), "latest_failed")
+			detail := failedDetails[item.TargetKey]
+			detail.TargetKey = item.TargetKey
+			s.recordBlocker(job, newSyncBlocker(detail, string(item.ErrorCode), "latest_failed"))
 		}
 		if item.Status == RefreshRateLimited {
 			s.publishSync(job, SyncEventItem, func() {
@@ -727,21 +745,22 @@ func (s *Service) jobMayWrite(job *syncJobState) bool {
 	return s.workspaceIdentity() == job.workspace
 }
 
-func (s *Service) recordBlocker(job *syncJobState, target, code, reason string) {
+func (s *Service) recordBlocker(job *syncJobState, blocker SyncBlocker) {
 	s.publishSync(job, SyncEventItem, func() {
-		job.snapshot.Blockers = append(job.snapshot.Blockers, SyncBlocker{TargetKey: target, Code: code, Reason: reason})
-		if current := job.snapshot.Current; current != nil && current.TargetKey == target {
+		job.snapshot.Blockers = append(job.snapshot.Blockers, blocker)
+		if current := job.snapshot.Current; current != nil && current.TargetKey == blocker.TargetKey {
 			item := *current
 			item.Status = "failed"
-			item.Detail = code
+			item.Detail = blocker.Code
 			job.snapshot.Items = append(job.snapshot.Items, item)
 		}
 	})
 }
 
-func (s *Service) recordItem(job *syncJobState, target, kind, status, detail, provider string) {
+func (s *Service) recordItem(job *syncJobState, item SyncItemProgress, status, detail string) {
+	item.Status, item.Detail = status, detail
 	s.publishSync(job, SyncEventItem, func() {
-		job.snapshot.Items = append(job.snapshot.Items, SyncItemProgress{TargetKey: target, Kind: kind, Status: status, Detail: detail, Provider: provider})
+		job.snapshot.Items = append(job.snapshot.Items, item)
 	})
 }
 

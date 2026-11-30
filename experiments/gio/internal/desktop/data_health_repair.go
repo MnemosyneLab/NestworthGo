@@ -31,7 +31,12 @@ type dataHealthRepair struct {
 	cancelRead   <-chan historyResult[bool]
 	stopPreview  context.CancelFunc
 	plan         *application.SyncPlanPreview
+	planSource   *application.SyncPlanPreview
+	planDetails  marketSyncViewDetails
 	job          application.SyncJobSnapshot
+	jobDetails   marketSyncViewDetails
+	detailsJobID string
+	detailsSeq   int
 	problem      i18n.MessageID
 	revision     atomic.Uint64
 	seenRevision uint64
@@ -93,6 +98,27 @@ func (r *dataHealthRepair) retirePreview() {
 		r.stopPreview()
 	}
 	r.stopPreview, r.previewRead, r.plan = nil, nil, nil
+	r.planSource, r.planDetails = nil, marketSyncViewDetails{}
+}
+
+func (r *dataHealthRepair) previewDetails() marketSyncViewDetails {
+	if r.plan == nil {
+		return marketSyncViewDetails{}
+	}
+	if r.plan != r.planSource {
+		r.planSource = r.plan
+		r.planDetails = groupMarketSyncDetails(nil, r.plan.Items, r.plan.Unresolved)
+	}
+	return r.planDetails
+}
+
+func (r *dataHealthRepair) historicalDetails() marketSyncViewDetails {
+	job := r.job
+	if job.JobID != r.detailsJobID || job.Sequence != r.detailsSeq {
+		r.detailsJobID, r.detailsSeq = job.JobID, job.Sequence
+		r.jobDetails = groupMarketSyncDetails(job.Current, job.Items, job.Blockers)
+	}
+	return r.jobDetails
 }
 
 func (p *dataHealthPage) updateRepair() {

@@ -33,35 +33,22 @@ func (p *dataHealthPage) layoutRepair(gtx layout.Context, view ui.View) {
 		action = i18n.NoMessage
 	}
 	l := view.Language
-	repair.sheet.layout(gtx, view, l.Text(i18n.HealthRepairTitle), func(gtx layout.Context) layout.Dimensions {
-		return analysisResultList(gtx, view, &repair.sheet.list, l.Text(i18n.HealthRepairTitle), 1+len(plan.Items)+len(plan.Unresolved), func(gtx layout.Context, index int) layout.Dimensions {
-			if index == 0 {
-				labels := []string{
-					l.Text(i18n.HealthRepairDescription),
-					fmt.Sprintf(l.Text(i18n.HealthRepairRequestCount), plan.EstimatedRequestCount),
-					fmt.Sprintf(l.Text(i18n.HealthRepairTargetCount), plan.InstrumentTargets, plan.FXTargets),
-					fmt.Sprintf(l.Text(i18n.HealthRepairLatestCount), plan.LatestInstrumentCount, plan.LatestFXCount),
-					fmt.Sprintf(l.Text(i18n.HealthRepairSnapshotCount), plan.SnapshotWorkEstimate),
-				}
-				if len(plan.Unresolved) > 0 {
-					labels = append(labels, fmt.Sprintf(l.Text(i18n.HealthRepairBlockedCount), len(plan.Unresolved)))
-				}
-				if action == i18n.NoMessage {
-					labels = append(labels, l.Text(i18n.HealthRepairNoWork))
-				}
-				return healthRepairLines(gtx, view, labels)
-			}
-			if index <= len(plan.Items) {
-				return healthRepairLines(gtx, view, syncItemLines(view, plan.Items[index-1]))
-			}
-			blocker := plan.Unresolved[index-1-len(plan.Items)]
-			message := healthReason(blocker.Reason)
-			if message == i18n.NoMessage {
-				message = i18n.HealthRepairBlocked
-			}
-			return view.Message(l.Text(message), view.Colors.SecondaryInk)(gtx)
-		})
-	}, action)
+	lines := marketRepairPlanLines(l, plan)
+	if action == i18n.NoMessage {
+		lines = append(lines, l.Text(i18n.HealthRepairNoWork))
+	}
+	title := l.Text(i18n.HealthRepairTitle)
+	repair.sheet.layout(gtx, view, title, marketOperationList(view, &repair.sheet.list, title, lines, repair.previewDetails(), nil), action)
+}
+
+func marketRepairPlanLines(l i18n.Language, plan application.SyncPlanPreview) []string {
+	return []string{
+		l.Text(i18n.HealthRepairDescription),
+		fmt.Sprintf(l.Text(i18n.HealthRepairRequestCount), plan.EstimatedRequestCount),
+		fmt.Sprintf(l.Text(i18n.HealthRepairTargetCount), plan.InstrumentTargets, plan.FXTargets),
+		fmt.Sprintf(l.Text(i18n.HealthRepairLatestCount), plan.LatestInstrumentCount, plan.LatestFXCount),
+		fmt.Sprintf(l.Text(i18n.HealthRepairSnapshotCount), plan.SnapshotWorkEstimate),
+	}
 }
 
 func (p *dataHealthPage) repairProgress(gtx layout.Context, view ui.View) layout.Dimensions {
