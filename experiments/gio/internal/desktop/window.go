@@ -95,6 +95,7 @@ func Run(ctx context.Context, service *application.Service, prefs *preferences.S
 	onboarding.read()
 	shell := newShell(wordmark, mark, ledgerPages{directory: directory, history: timeline, overview: overview, wealthHistory: wealthHistory, returns: returns, assets: assets, marketData: marketData, dataHealth: dataHealth, funds: funds, tasks: tasks, accounts: accounts, portfolio: portfolio, prefs: state,
 		version: service.MobileDataVersion})
+	shell.historyLedgerWatch = startHistoryLedgerWatcher(ctx, service.MobileDataVersion, clock, window.Invalidate)
 	shell.attachAssistant(ctx, integrations.Assistant, window.Invalidate)
 	if integrations.Mobile != nil {
 		shell.settingsPage.mobile.service = integrations.Mobile
@@ -131,6 +132,7 @@ func Run(ctx context.Context, service *application.Service, prefs *preferences.S
 	stopUI := sync.OnceFunc(func() {
 		stopWatching()
 		cancelUI()
+		<-shell.historyLedgerWatch.done
 		service.CancelMarketDataSyncAndWait()
 		state.wait()
 		directory.wait()
