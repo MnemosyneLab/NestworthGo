@@ -482,18 +482,18 @@ func TestGioAssistantFullLedgerDraftPreviewAndCancel(t *testing.T) {
 				return n.Name == i18n.English.Text(i18n.HistoryRecordChange) && (n.TargetRef != "" || len(n.Actions) > 0)
 			}))
 		} else {
-			for _, step := range [][3]string{{i18n.English.Text(i18n.HistoryRecordChange), "activate", ""}, {"Receiving account", "select_option", "Harbor Checking"}, {i18n.English.Text(i18n.ContributionAmount), "set_value", "1.23"}, {i18n.English.Text(i18n.ContributionPreview), "activate", ""}} {
+			for _, step := range [][3]string{{i18n.English.Text(i18n.HistoryRecordChange), "activate", ""}, {"Receiving account", "select_option", "Harbor Checking"}, {i18n.English.Text(i18n.HistoryRepeatAmount), "set_value", "1.23"}, {i18n.English.Text(i18n.LiabilityPreview), "activate", ""}} {
 				if e := act(step[0], step[1], step[2]); e != nil {
 					t.Logf("failed step %v", step)
 					return assistant.Completion{}, e
 				}
 			}
-			page, _, e := observe(i18n.English.Text(i18n.ContributionConfirm), "")
+			page, _, e := observe(i18n.English.Text(i18n.LiabilityConfirm), "")
 			if e != nil {
 				return assistant.Completion{}, e
 			}
 			confirmProtected.Store(!slices.ContainsFunc(page.Nodes, func(n assistant.PageNode) bool {
-				return n.Name == i18n.English.Text(i18n.ContributionConfirm) && (n.TargetRef != "" || len(n.Actions) > 0)
+				return n.Name == i18n.English.Text(i18n.LiabilityConfirm) && (n.TargetRef != "" || len(n.Actions) > 0)
 			}))
 		}
 		return assistant.Completion{Text: "Synthetic draft inspected", History: []byte("synthetic provider state")}, nil

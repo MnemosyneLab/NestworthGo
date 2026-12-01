@@ -75,11 +75,8 @@ func (p *historyCashMovements) start(movement history.CashMovement) {
 		ledgerEntry:      p.linked == nil && p.account == "",
 		defaultTime:      p.clock().UTC().Truncate(time.Millisecond),
 	}
-	if p.linked == nil && p.account == "" && movement == history.CashContribution {
-		// Preserve the existing contribution entry's default. The general
-		// Reason selector now also exposes every ordinary inflow reason.
-		p.draft.reason = domain.ReasonContribution
-	}
+	// A fresh global Money added draft starts with Other, like Wails.
+	// Explicit reasons and restored/reviewed or scoped drafts are not reset.
 	if p.linked != nil {
 		p.draft.focusAmount = true
 		switch movement {
@@ -284,10 +281,8 @@ func (d *cashMovementDraft) chooseSource(id domain.AccountID) {
 				}
 			}
 		} else if before.IsLiability() {
+			// A liability-specific reason cannot describe an ordinary asset entry.
 			d.reason = domain.ReasonOther
-			if d.movement == history.CashContribution {
-				d.reason = domain.ReasonContribution
-			}
 		}
 	}
 	if d.valueFromCurrent {

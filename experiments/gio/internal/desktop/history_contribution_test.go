@@ -89,6 +89,7 @@ func TestContributionReviewRetryAndHistoryMatchWails(t *testing.T) {
 	finish()
 	d := c.draft
 	pickAccountReference(h, "Receiving account", "Harbor", "Harbor Checking · USD")
+	chooseLedgerContribution(h, finish)
 	selected := d.account
 	if selected == "" {
 		t.Fatal("the workflow did not bind an eligible account")
@@ -117,6 +118,7 @@ func TestContributionReviewRetryAndHistoryMatchWails(t *testing.T) {
 	finish()
 	d = c.draft
 	pickAccountReference(h, "Receiving account", "Harbor", "Harbor Checking · USD")
+	chooseLedgerContribution(h, finish)
 	h.click("Effective date", true)
 	h.press(key.NameLeftArrow)
 	h.press(key.NameReturn)
@@ -273,6 +275,7 @@ func TestContributionRequiresNewPreviewAndRejectsUnavailableAccount(t *testing.T
 	finish()
 	d := c.draft
 	id := d.account
+	chooseLedgerContribution(h, finish)
 	setBankField(h, "Contribution amount", &d.amount, "25")
 	if _, err := history.ReviewCashMovement(ctx, fault, history.CashMovementInput{Account: id, Amount: "25", Date: "2026-10-31", Time: "23:59"}); err == nil {
 		t.Fatal("a timestamp before the History Origin was reviewed")
@@ -301,6 +304,7 @@ func TestContributionRequiresNewPreviewAndRejectsUnavailableAccount(t *testing.T
 	h.click("Record change", false)
 	finish()
 	d = c.draft
+	chooseLedgerContribution(h, finish)
 	setBankField(h, "Contribution amount", &d.amount, "25")
 	h.click("Preview contribution", false)
 	finish()
@@ -341,4 +345,13 @@ func cashMovementHarness(t *testing.T, service interface {
 	h.click("Ledger activity", false)
 	finish()
 	return cashMovements, timeline, h, finish
+}
+
+// Contribution-specific tests intentionally select the reason; the global
+// Money added default is Other and both remain valid external inflows.
+func chooseLedgerContribution(h *previewHarness, finish func()) {
+	h.t.Helper()
+	h.click("Reason", true)
+	h.click("Cash contribution", false)
+	finish()
 }

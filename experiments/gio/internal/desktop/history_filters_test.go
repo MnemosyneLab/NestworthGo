@@ -247,6 +247,7 @@ func TestHistoryFiltersAndDetailsMatchWailsAndPreserveVisits(t *testing.T) {
 	finish()
 	draft := page.cashMovements.draft
 	pick("Receiving account", "Harbor", "Harbor Checking · USD")
+	chooseLedgerContribution(h, finish)
 	setBankField(h, "Contribution amount", &draft.amount, "3")
 	h.click("Preview contribution", false)
 	finish()
