@@ -134,3 +134,6 @@ replace github.com/waltwang/nestworth-go/providers/einoopenai => ../../providers
 
 // Pinned go-text source with file-backed sbix for the macOS system emoji face.
 replace github.com/go-text/typesetting v0.3.5 => ./third_party/go-text-typesetting
+
+// Pinned Gio source with Metal mask atlas lifetime management on macOS.
+replace gioui.org v0.10.3 => ./third_party/gioui

@@ -58,3 +58,5 @@ jobs:
           go test -mod=readonly -count=1 ./...
       - name: Test the patched font dependency
         run: go test -mod=readonly -count=1 github.com/go-text/typesetting/font github.com/go-text/typesetting/fontscan
+      - name: Test the patched Gio renderer
+        run: go test -mod=readonly -count=1 gioui.org/gpu
