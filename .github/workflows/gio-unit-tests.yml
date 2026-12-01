@@ -56,3 +56,7 @@ jobs:
           # snapshot can read the default profile. Never enable them in CI.
           unset NESTWORTH_GIO_SNAPSHOT_DIR NESTWORTH_STAGE6_QA_DIR NESTWORTH_GIO_TITLEBAR_FIXTURE_DIR
           go test -mod=readonly -count=1 ./...
+      - name: Test the patched font dependency
+        run: go test -mod=readonly -count=1 github.com/go-text/typesetting/font github.com/go-text/typesetting/fontscan
+      - name: Test the patched Gio renderer
+        run: go test -mod=readonly -count=1 gioui.org/gpu

@@ -1,0 +1,312 @@
+--- a/gpu/gpu.go
++++ b/gpu/gpu.go
+@@ -16,0 +17 @@
++	"runtime"
+@@ -58,0 +60 @@
++	maskAtlases                            *maskAtlasLifetime
+@@ -337 +339,7 @@
+-	return NewWithDevice(d)
++	g, err := NewWithDevice(d)
++	if runtime.GOOS == "darwin" && err == nil {
++		if _, metal := api.(driver.Metal); metal {
++			g.(*gpu).maskAtlases = new(maskAtlasLifetime)
++		}
++	}
++	return g, err
+@@ -369,0 +378,5 @@
++	if lifetime := g.maskAtlases; lifetime != nil {
++		lifetime.mu.Lock()
++		defer lifetime.mu.Unlock()
++		g.scheduleMaskTrim(time.Time{})
++	}
+@@ -379,0 +393,4 @@
++	if lifetime := g.maskAtlases; lifetime != nil {
++		lifetime.mu.Lock()
++		defer lifetime.mu.Unlock()
++	}
+@@ -381 +398,5 @@
+-	return g.frame(target)
++	err := g.frame(target)
++	if g.maskAtlases != nil && err == nil {
++		g.observeMaskDemand(time.Now())
++	}
++	return err
+--- /dev/null
++++ b/gpu/mask_atlas.go
+@@ -0,0 +1,121 @@
++// SPDX-License-Identifier: Unlicense OR MIT
++
++package gpu
++
++import (
++	"image"
++	"sync"
++	"time"
++)
++
++const maskTrimDelay = 3 * time.Second
++
++// The macOS Metal renderer serializes atlas retirement with encoding and device
++// teardown. Retirement needs no drawable and does not request another frame.
++type maskAtlasLifetime struct {
++	mu     sync.Mutex
++	timer  *time.Timer
++	trimAt time.Time
++}
++
++// atlasAllocationSize keeps the existing 5% headroom, with positive dimensions
++// even for a degenerate packed entry and no rounding beyond the device limit.
++func atlasAllocationSize(required image.Point, limit int) image.Point {
++	return image.Pt(
++		min(limit, max(1, required.X+required.X/20)),
++		min(limit, max(1, required.Y+required.Y/20)),
++	)
++}
++
++func (f *FBO) release() {
++	if f.tex != nil {
++		f.tex.Release()
++	}
++	*f = FBO{}
++}
++
++func (s *fboSet) observeMaskDemand(sizes []image.Point, limit int, now time.Time) {
++	for i := range s.fbos {
++		f := &s.fbos[i]
++		if f.tex == nil {
++			continue
++		}
++		underused := i >= len(sizes)
++		if !underused {
++			target := atlasAllocationSize(sizes[i], limit)
++			underused = 2*int64(target.X)*int64(target.Y) <= int64(f.size.X)*int64(f.size.Y)
++		}
++		switch {
++		case !underused:
++			f.trimAfter = time.Time{}
++		case f.trimAfter.IsZero():
++			f.trimAfter = now.Add(maskTrimDelay)
++		}
++	}
++}
++
++func (g *gpu) observeMaskDemand(now time.Time) {
++	r := g.renderer
++	stencil := r.pather.stenciler
++	limit := g.ctx.Caps().MaxTextureSize
++	stencil.fbos.observeMaskDemand(r.packer.sizes, limit, now)
++	stencil.intersections.observeMaskDemand(r.intersections.sizes, limit, now)
++	g.scheduleMaskTrim(g.nextMaskTrim())
++}
++
++func (g *gpu) nextMaskTrim() time.Time {
++	stencil := g.renderer.pather.stenciler
++	var next time.Time
++	for _, set := range [...]*fboSet{&stencil.fbos, &stencil.intersections} {
++		for i := range set.fbos {
++			t := set.fbos[i].trimAfter
++			if !t.IsZero() && (next.IsZero() || t.Before(next)) {
++				next = t
++			}
++		}
++	}
++	return next
++}
++
++func (g *gpu) scheduleMaskTrim(at time.Time) {
++	lifetime := g.maskAtlases
++	if lifetime.trimAt.Equal(at) {
++		return
++	}
++	if lifetime.timer != nil {
++		lifetime.timer.Stop()
++		lifetime.timer = nil
++	}
++	lifetime.trimAt = at
++	if !at.IsZero() {
++		lifetime.timer = time.AfterFunc(time.Until(at), g.trimMaskAtlases)
++	}
++}
++
++func (g *gpu) trimMaskAtlases() {
++	lifetime := g.maskAtlases
++	lifetime.mu.Lock()
++	defer lifetime.mu.Unlock()
++	now := time.Now()
++	if lifetime.trimAt.IsZero() || now.Before(lifetime.trimAt) {
++		// Rendering or teardown may have replaced an already running timer.
++		return
++	}
++	stencil := g.renderer.pather.stenciler
++	for _, set := range [...]*fboSet{&stencil.fbos, &stencil.intersections} {
++		set.trimMasks(now)
++	}
++	g.scheduleMaskTrim(g.nextMaskTrim())
++}
++
++func (s *fboSet) trimMasks(now time.Time) {
++	for i := range s.fbos {
++		f := &s.fbos[i]
++		if !f.trimAfter.IsZero() && !now.Before(f.trimAfter) {
++			// Metal command buffers retain the native resources they use until
++			// completion. Release the renderer's owner; resize will allocate
++			// from actual demand when another frame needs this entry.
++			f.release()
++		}
++	}
++}
+--- /dev/null
++++ b/gpu/mask_atlas_test.go
+@@ -0,0 +1,116 @@
++// SPDX-License-Identifier: Unlicense OR MIT
++
++package gpu
++
++import (
++	"image"
++	"testing"
++	"time"
++
++	"gioui.org/gpu/internal/driver"
++)
++
++type testMaskTexture struct {
++	driver.Texture
++	releases int
++	done     chan struct{}
++}
++
++func (t *testMaskTexture) Release() {
++	t.releases++
++	if t.done != nil {
++		close(t.done)
++	}
++}
++
++type testMaskDevice struct {
++	driver.Device
++	size    image.Point
++	created int
++}
++
++func (d *testMaskDevice) Caps() driver.Caps {
++	return driver.Caps{MaxTextureSize: 8192}
++}
++
++func (d *testMaskDevice) NewTexture(_ driver.TextureFormat, width, height int, _, _ driver.TextureFilter, _ driver.BufferBinding) (driver.Texture, error) {
++	d.size = image.Pt(width, height)
++	d.created++
++	return new(testMaskTexture), nil
++}
++
++func TestMaskAtlasKeepsHeadroomWithinLimits(t *testing.T) {
++	for _, test := range []struct{ requested, want image.Point }{
++		{image.Pt(0, 1), image.Pt(1, 1)},
++		{image.Pt(20, 40), image.Pt(21, 42)},
++		{image.Pt(8192, 8191), image.Pt(8192, 8192)},
++	} {
++		if got := atlasAllocationSize(test.requested, 8192); got != test.want {
++			t.Errorf("%v: got %v, want %v", test.requested, got, test.want)
++		}
++	}
++}
++
++func TestMaskAtlasReusesRapidDemandAndRecreatesAfterRetirement(t *testing.T) {
++	large, small := []image.Point{image.Pt(2048, 4096)}, []image.Point{image.Pt(800, 1000)}
++	var set fboSet
++	var dev testMaskDevice
++	start := time.Unix(1, 0)
++
++	set.resize(&dev, driver.TextureFormatFloat, large)
++	original := set.fbos[0].tex.(*testMaskTexture)
++	set.observeMaskDemand(small, 8192, start)
++	set.trimMasks(start.Add(maskTrimDelay - time.Millisecond))
++	set.resize(&dev, driver.TextureFormatFloat, large)
++	set.observeMaskDemand(large, 8192, start.Add(time.Second))
++	set.trimMasks(start.Add(maskTrimDelay))
++	if original.releases != 0 || dev.created != 1 {
++		t.Fatal("rapid regrowth replaced a usable texture")
++	}
++
++	start = start.Add(time.Minute)
++	set.observeMaskDemand(nil, 8192, start)
++	set.observeMaskDemand(small, 8192, start.Add(time.Second))
++	set.trimMasks(start.Add(maskTrimDelay))
++	if original.releases != 1 || set.fbos[0].tex != nil {
++		t.Fatal("persistent low demand did not retire the large texture")
++	}
++
++	set.resize(&dev, driver.TextureFormatFloat, small)
++	if dev.created != 2 || dev.size != image.Pt(840, 1050) {
++		t.Fatalf("first resumed frame used wrong size: %v after %d allocations", dev.size, dev.created)
++	}
++	set.observeMaskDemand(small, 8192, start.Add(time.Minute))
++	set.trimMasks(start.Add(2 * time.Minute))
++	resumed := set.fbos[0].tex.(*testMaskTexture)
++	if resumed.releases != 0 {
++		t.Fatal("matching demand caused repeated retirement")
++	}
++	set.delete(&dev, 0)
++	if original.releases != 1 || resumed.releases != 1 {
++		t.Fatal("teardown should release each texture exactly once")
++	}
++}
++
++func TestMaskAtlasRetiresWithoutSubmittingAnotherFrame(t *testing.T) {
++	at := time.Now()
++	texture := &testMaskTexture{done: make(chan struct{})}
++	stencil := &stenciler{intersections: fboSet{fbos: []FBO{{tex: texture, trimAfter: at}}}}
++	g := &gpu{
++		renderer:    &renderer{pather: &pather{stenciler: stencil}},
++		maskAtlases: new(maskAtlasLifetime),
++	}
++	g.maskAtlases.mu.Lock()
++	g.scheduleMaskTrim(at)
++	g.maskAtlases.mu.Unlock()
++	select {
++	case <-texture.done:
++	case <-time.After(5 * time.Second):
++		t.Fatal("timer did not retire the unused texture")
++	}
++	g.maskAtlases.mu.Lock()
++	defer g.maskAtlases.mu.Unlock()
++	if !g.maskAtlases.trimAt.IsZero() || g.maskAtlases.timer != nil || stencil.intersections.fbos[0].tex != nil {
++		t.Fatal("retirement left a live texture or timer")
++	}
++}
+--- a/gpu/path.go
++++ b/gpu/path.go
+@@ -11,0 +12 @@
++	"time"
+@@ -97,2 +98,3 @@
+-	size image.Point
+-	tex  driver.Texture
++	trimAfter time.Time
++	size      image.Point
++	tex       driver.Texture
+@@ -260,18 +262,3 @@
+-		// Resizing or recreating FBOs can introduce rendering stalls.
+-		// Avoid if the space waste is not too high.
+-		resize := sz.X > f.size.X || sz.Y > f.size.Y
+-		waste := float32(sz.X*sz.Y) / float32(f.size.X*f.size.Y)
+-		resize = resize || waste > 1.2
+-		if resize {
+-			if f.tex != nil {
+-				f.tex.Release()
+-			}
+-			// Add 5% extra space in each dimension to minimize resizing.
+-			sz = sz.Mul(105).Div(100)
+-			max := ctx.Caps().MaxTextureSize
+-			if sz.Y > max {
+-				sz.Y = max
+-			}
+-			if sz.X > max {
+-				sz.X = max
+-			}
++		if f.tex == nil || sz.X > f.size.X || sz.Y > f.size.Y {
++			f.release()
++			sz = atlasAllocationSize(sz, ctx.Caps().MaxTextureSize)
+@@ -293,2 +280 @@
+-		f := s.fbos[i]
+-		f.tex.Release()
++		s.fbos[i].release()

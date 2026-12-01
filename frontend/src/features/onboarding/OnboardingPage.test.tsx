@@ -6,7 +6,6 @@ import { createTestQueryClient } from "@/test/queryClient";
 import { selectValues } from "@/test/catalog";
 import i18n from "@/i18n";
 import { OnboardingPage } from "./OnboardingPage";
-import { localDateInTimeZone } from "@/features/history/historyStartDate";
 
 const supportedCurrencies = vi.fn();
 const inspectBackup = vi.fn();
@@ -117,25 +116,31 @@ describe("OnboardingPage", () => {
   });
 
   it("passes an explicitly selected past History start and timezone into onboarding", async () => {
-    renderPage();
-    const form = screen.getByRole("form", { name: "Onboarding" });
-    await userEvent.type(within(form).getByLabelText(/household name/i), "The Tans");
-    await userEvent.type(within(form).getByLabelText("Member 1 name"), "Alice");
-    await userEvent.click(within(form).getByRole("button", { name: "Choose an earlier start date" }));
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const today = localDateInTimeZone(timezone)!;
-    const selected = `${today.slice(0, 7)}-01`;
-    await userEvent.click(within(form).getByLabelText("Start date"));
-    const calendar = await screen.findByRole("grid");
-    await userEvent.click(calendar.querySelector(`[data-day="${selected}"] button`) as HTMLElement);
-    await userEvent.click(within(form).getByRole("button", { name: /get started/i }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    try {
+      renderPage();
+      const form = screen.getByRole("form", { name: "Onboarding" });
+      await userEvent.type(within(form).getByLabelText(/household name/i), "The Tans");
+      await userEvent.type(within(form).getByLabelText("Member 1 name"), "Alice");
+      await userEvent.click(within(form).getByRole("button", { name: "Choose an earlier start date" }));
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const selected = "2026-11-30";
+      await userEvent.click(within(form).getByLabelText("Start date"));
+      await userEvent.click(screen.getByRole("button", { name: /previous month/i }));
+      const calendar = await screen.findByRole("grid");
+      await userEvent.click(calendar.querySelector(`[data-day="${selected}"] button`) as HTMLElement);
+      await userEvent.click(within(form).getByRole("button", { name: /get started/i }));
 
-    expect(completeOnboarding).toHaveBeenCalledWith(expect.objectContaining({
-      householdName: "The Tans",
-      memberNames: ["Alice"],
-      timezone,
-      historyStartDate: selected,
-    }));
+      expect(completeOnboarding).toHaveBeenCalledWith(expect.objectContaining({
+        householdName: "The Tans",
+        memberNames: ["Alice"],
+        timezone,
+        historyStartDate: selected,
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("marks today in the History timezone and disables the next civil date", async () => {

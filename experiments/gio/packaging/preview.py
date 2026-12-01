@@ -101,6 +101,10 @@ def build(with_mobile_assets=False):
         shutil.copyfile(REPO / "assets/brand/favicon.png", resources / "mark.png")
         for notice in ("LICENSE", "NOTICE.md"):
             shutil.copyfile(REPO / "frontend/public/bank-logos" / notice, resources / f"bank-logos-{notice}")
+        shutil.copyfile(GIO / "third_party/gioui/LICENSE", resources / "gio-LICENSE")
+        typesetting = GIO / "third_party/go-text-typesetting"
+        shutil.copyfile(typesetting / "LICENSE", resources / "go-text-typesetting-LICENSE")
+        shutil.copyfile(typesetting / "harfbuzz/LICENSE", resources / "harfbuzz-LICENSE")
         subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-ldflags",
                         "-X gioui.org/app.ID=" + APP_ID, "-o", executable, "."],
                        cwd=GIO, env=env, check=True)

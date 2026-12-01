@@ -381,7 +381,13 @@ func TestGioMCPExternalFinancialPosting(t *testing.T) {
 	t.Cleanup(func() { overview.workers.Wait(); ledger.model.Wait(); ledger.reads.workers.Wait() })
 	h := newShellHarnessWithPages(t, ledgerPages{overview: overview, history: ledger, version: service.MobileDataVersion})
 	h.shell.prefs.saved.Language = settings.LanguageEnglish
-	runtime.attach(h.shell, func() {})
+	wake := make(chan struct{}, 1)
+	t.Cleanup(attachExternalIntegrations(h.shell, Integrations{MCP: runtime}, func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}))
 	if _, err := runtime.server.Enable(mcpserver.ReadWrite); err != nil {
 		t.Fatal(err)
 	}
@@ -437,14 +443,16 @@ func TestGioMCPExternalFinancialPosting(t *testing.T) {
 	if err != nil || len(afterPreview) != len(before) || runtime.events.data.Load() != 0 {
 		t.Fatal("abandoned preview changed the ledger or refresh generation")
 	}
+	h.click("Ledger activity", false)
+	settle()
 	args := map[string]any{"operationId": uuid.NewString(), "input": map[string]string{"planId": preview()}}
 	gioMCPCall(t, client, "commit_plan", args)
-	gioMCPCall(t, client, "commit_plan", args)
-	settle()
-	if overview.current == nil || overview.current.value.NetWorth.String() != "12.3456" {
-		t.Fatal("external posting did not refresh the open Overview")
+	select {
+	case <-wake:
+	default:
+		t.Fatal("the MCP commit did not request a frame on the open ledger")
 	}
-	h.click("Ledger activity", false)
+	gioMCPCall(t, client, "commit_plan", args)
 	settle()
 	rows := ledger.model.Rows()
 	if len(rows) != len(before)+1 || runtime.events.data.Load() != 1 {
@@ -452,6 +460,11 @@ func TestGioMCPExternalFinancialPosting(t *testing.T) {
 	}
 	if rows[0].Note == nil || *rows[0].Note != "Synthetic MCP receipt" {
 		t.Fatal("Ledger did not show the intended external activity")
+	}
+	h.click("Overview", false)
+	settle()
+	if overview.current == nil || overview.current.value.NetWorth.String() != "12.3456" {
+		t.Fatal("external posting did not refresh Overview")
 	}
 }
 
