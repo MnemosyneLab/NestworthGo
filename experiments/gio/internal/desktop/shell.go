@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"image"
-	"time"
 
 	"gioui.org/font"
 	"gioui.org/io/event"
@@ -125,6 +124,7 @@ type shell struct {
 	trail                                 navigationTrail
 	ledgerVersion                         func() string
 	seenLedgerVersion                     string
+	historyLedgerWatch                    *historyLedgerWatcher
 	externalMCP, externalMobile           *externalWorkspaceEvents
 	seenExternalMCP, seenExternalMobile   uint64
 	seenExternalReconciliation            uint64
@@ -680,6 +680,9 @@ func newShell(wordmark, mark image.Image, pages ledgerPages) *shell {
 }
 
 func (s *shell) layout(gtx layout.Context) layout.Dimensions {
+	if s.historyLedgerWatch != nil {
+		defer s.updateHistoryLedgerWatch(gtx.Now)
+	}
 	backup := &s.settingsPage.backup
 	backup.update()
 	cloud := &s.settingsPage.cloud
@@ -1221,8 +1224,13 @@ func (s *shell) observeLedger(gtx layout.Context) {
 		return
 	}
 	switch s.activeRoute() {
-	case overviewRoute, accountsRoute, historyRoute, portfolioRoute, fundsRoute, tasksRoute:
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second)})
+	case historyRoute:
+		if s.historyLedgerWatch != nil {
+			return
+		}
+		fallthrough
+	case overviewRoute, accountsRoute, portfolioRoute, fundsRoute, tasksRoute:
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(ledgerPollInterval)})
 	}
 }
 

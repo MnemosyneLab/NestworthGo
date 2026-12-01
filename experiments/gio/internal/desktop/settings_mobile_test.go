@@ -85,7 +85,13 @@ func TestSettingsMobileAccessDraftRetryAndExternalRecordRefresh(t *testing.T) {
 	h.size = image.Pt(1120, 960)
 	p := h.shell.settingsPage
 	p.mobile.service = server
-	detach := attachExternalIntegrations(h.shell, Integrations{Mobile: &pilot.MobileAccess{Server: server}}, func() {})
+	wake := make(chan struct{}, 1)
+	detach := attachExternalIntegrations(h.shell, Integrations{Mobile: &pilot.MobileAccess{Server: server}}, func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
 	t.Cleanup(detach)
 	m := &p.mobile
 	settle := func() {
@@ -207,16 +213,26 @@ func TestSettingsMobileAccessDraftRetryAndExternalRecordRefresh(t *testing.T) {
 	if code != 403 || app.MobileDataVersion() != before {
 		t.Fatal("denied mobile confirmation changed the ledger")
 	}
+	click("Ledger activity")
 	for range 2 {
 		code, data = settingsMobileRequest(t, url, "/record-confirmations", http.MethodPost, confirm, grant.Token, grant.CSRF)
 		if code != 200 || !bytes.Contains(data, []byte("committed")) {
 			t.Fatal("mobile confirmation/retry did not read the durable receipt")
 		}
 	}
+	select {
+	case <-wake:
+	default:
+		t.Fatal("the mobile commit did not request a frame on the open ledger")
+	}
 	settle()
 	if h.shell.externalMobile == nil || h.shell.seenExternalMobile == 0 || h.shell.seenExternalMobile != h.shell.externalMobile.data.Load() {
 		t.Fatal("the desktop frame did not consume the mobile write notification")
 	}
+	if len(timeline.model.Rows()) == 0 || timeline.model.Rows()[0].Note == nil || *timeline.model.Rows()[0].Note != "Synthetic mobile receipt" {
+		t.Fatal("the open Ledger did not display the external receipt")
+	}
+	click("Overview")
 	if overview.current == nil || overview.current.value.NetWorth.String() != "77.125" {
 		t.Fatal("Overview did not reread the mobile committed value")
 	}
