@@ -106,8 +106,8 @@ func (u *settingsAIUsage) layout(gtx layout.Context, view ui.View, prefs *prefer
 	}
 	return settingsFlow(gtx, view, ui.Space12,
 		func(gtx layout.Context, view ui.View) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
-				layout.Rigid(view.Body(ui.TextHeading, l.Text(i18n.AISettingsUsageTitle), view.Colors.Ink)),
+			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
+				layout.Flexed(1, view.Body(ui.TextHeading, l.Text(i18n.AISettingsUsageTitle), view.Colors.Ink)),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if u.read != nil {
 						gtx = gtx.Disabled()
@@ -187,7 +187,7 @@ func (u *settingsAIUsage) filters(gtx layout.Context, view ui.View, prefs *prefe
 	}
 	return settingsFlow(gtx, view, ui.Space12,
 		func(gtx layout.Context, view ui.View) layout.Dimensions {
-			return (ui.Grid{MinColumn: 168, Gap: ui.Space8, MaxColumns: 2}).Layout(gtx, view, len(options), func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
+			return (ui.Grid{MinColumn: 168, Gap: ui.Space8, MaxColumns: 4}).Layout(gtx, view, len(options), func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
 				return options[i](gtx, view)
 			})
 		},
@@ -216,6 +216,7 @@ func (u *settingsAIUsage) filters(gtx layout.Context, view ui.View, prefs *prefe
 			if u.query.Timezone != zone && u.query.Timezone != time.UTC.String() {
 				zones = append(zones, ui.Choice{ID: u.query.Timezone, Label: u.query.Timezone})
 			}
+			gtx = ui.LimitWidth(gtx, 208)
 			return aiUsagePicker(gtx, view, &u.timezone, i18n.AISettingsUsageTimezone, zones, u.query.Timezone, func(value string) { u.change(gtx, &u.query.Timezone, value) })
 		},
 		func(gtx layout.Context, view ui.View) layout.Dimensions {

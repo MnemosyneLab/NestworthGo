@@ -482,18 +482,18 @@ func TestGioAssistantFullLedgerDraftPreviewAndCancel(t *testing.T) {
 				return n.Name == i18n.English.Text(i18n.HistoryRecordChange) && (n.TargetRef != "" || len(n.Actions) > 0)
 			}))
 		} else {
-			for _, step := range [][3]string{{i18n.English.Text(i18n.HistoryRecordChange), "activate", ""}, {"Receiving account", "select_option", "Harbor Checking"}, {i18n.English.Text(i18n.ContributionAmount), "set_value", "1.23"}, {i18n.English.Text(i18n.ContributionPreview), "activate", ""}} {
+			for _, step := range [][3]string{{i18n.English.Text(i18n.HistoryRecordChange), "activate", ""}, {"Receiving account", "select_option", "Harbor Checking"}, {i18n.English.Text(i18n.HistoryRepeatAmount), "set_value", "1.23"}, {i18n.English.Text(i18n.LiabilityPreview), "activate", ""}} {
 				if e := act(step[0], step[1], step[2]); e != nil {
 					t.Logf("failed step %v", step)
 					return assistant.Completion{}, e
 				}
 			}
-			page, _, e := observe(i18n.English.Text(i18n.ContributionConfirm), "")
+			page, _, e := observe(i18n.English.Text(i18n.LiabilityConfirm), "")
 			if e != nil {
 				return assistant.Completion{}, e
 			}
 			confirmProtected.Store(!slices.ContainsFunc(page.Nodes, func(n assistant.PageNode) bool {
-				return n.Name == i18n.English.Text(i18n.ContributionConfirm) && (n.TargetRef != "" || len(n.Actions) > 0)
+				return n.Name == i18n.English.Text(i18n.LiabilityConfirm) && (n.TargetRef != "" || len(n.Actions) > 0)
 			}))
 		}
 		return assistant.Completion{Text: "Synthetic draft inspected", History: []byte("synthetic provider state")}, nil
@@ -540,5 +540,50 @@ func TestGioAssistantFullLedgerDraftPreviewAndCancel(t *testing.T) {
 	after, err := app.ListActivityPage(t.Context(), domain.ActivityQuery{Limit: 50})
 	if err != nil || len(before.Activities) != len(after.Activities) || page.record.open || cash.draft != nil {
 		t.Fatal("preview/cancel wrote or retained draft")
+	}
+}
+
+func TestAssistantStatusNoticeAndExpandedDraft(t *testing.T) {
+	fixture := newGioAssistantFixture(t)
+	r := fixture.open(t, nil)
+	defer r.Close()
+	h := newShellHarness(t)
+	h.size = image.Pt(1280, 800)
+	h.shell.attachAssistant(t.Context(), r, nil)
+	a := h.shell.assistantPanel
+	defer a.workers.Wait()
+	h.frame()
+	a.trigger.Click()
+	waitGioAssistant(t, h, func() bool { return a.open && a.loaded && a.pending == nil })
+	if msg := a.statusNotice(); msg != i18n.AssistantSetup && msg != i18n.AssistantDisabled {
+		t.Fatalf("unexpected initial status %v", msg)
+	}
+	enableGioAssistant(t, r)
+	a.nextRead = time.Time{}
+	waitGioAssistant(t, h, func() bool { return a.status.Available && a.pending == nil })
+	if a.statusNotice() != i18n.NoMessage {
+		t.Fatal("configured assistant incorrectly shows a notice")
+	}
+	a.prompt.Editor.SetText("Synthetic draft across presentation changes")
+	h.frame()
+	a.expand.Click()
+	h.frame()
+	if !a.expanded || a.prompt.Text() != "Synthetic draft across presentation changes" {
+		t.Fatal("expanded draft lost")
+	}
+	h.size = image.Pt(900, 680)
+	h.frame()
+	if !a.open || a.prompt.Text() != "Synthetic draft across presentation changes" {
+		t.Fatal("compact draft lost")
+	}
+	h.size = image.Pt(1280, 800)
+	h.frame()
+	a.expand.Click()
+	h.frame()
+	if a.expanded || a.prompt.Text() != "Synthetic draft across presentation changes" {
+		t.Fatal("collapse lost draft")
+	}
+	if fixture.calls.Load() != 0 {
+		t.Fatal("layout triggered provider")
 	}
 }

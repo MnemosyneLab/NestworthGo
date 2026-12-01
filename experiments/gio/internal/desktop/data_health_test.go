@@ -108,7 +108,7 @@ func TestDataHealthRecheckMatchesWails(t *testing.T) {
 	if err != nil || !want.Healthy || want.IssueCount != 0 || health.report == nil || !reflect.DeepEqual(marketdata.HealthReportDTO(*health.report), want) {
 		t.Fatalf("rechecked Gio report = %+v, Wails = %+v, %v", health.report, want, err)
 	}
-	assertPageLabel(t, &h.router, "No outstanding gaps")
+	assertPageLabel(t, &h.router, "All data is healthy")
 	h.click("Back", false)
 	market.workers.Wait()
 	h.frame()

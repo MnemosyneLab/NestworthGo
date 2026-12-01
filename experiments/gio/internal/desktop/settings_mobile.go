@@ -227,7 +227,6 @@ func (m *settingsMobile) card(gtx layout.Context, view ui.View, prefs *preferenc
 
 func (m *settingsMobile) form(gtx layout.Context, view ui.View, prefs *preferenceState) layout.Dimensions {
 	l := view.Language
-	gtx = ui.LimitWidth(gtx, 520)
 	if prefs.busy || m.busy() {
 		gtx = gtx.Disabled()
 	}
@@ -301,7 +300,7 @@ func (m *settingsMobile) form(gtx layout.Context, view ui.View, prefs *preferenc
 			}
 			return (ui.Wrap{Gap: ui.Space8}).Layout(gtx, 2, func(gtx layout.Context, i int) layout.Dimensions {
 				if i == 0 {
-					return view.Button(&m.apply, l.Text(i18n.MobileApply))(gtx)
+					return view.PrimaryButton(&m.apply, l.Text(i18n.MobileApply))(gtx)
 				}
 				if m.config() == m.status.Config {
 					gtx = gtx.Disabled()

@@ -41,6 +41,7 @@ func (f *accountInvestment) startLedgerInvestment(run investmentRuntime, kind do
 func (f *accountInvestment) loadLedgerAccounts(run investmentRuntime) {
 	d := f.draft
 	d.sources, d.accounts, d.loading, d.sourceProblem = nil, nil, nil, i18n.NoMessage
+	d.ledgerPositions = nil
 	d.accountsLoaded = false
 	d.accountsLoading = runHistoryRead(run.workers, run.invalidate, func() (history.PositionSources, error) {
 		return history.LoadPositionSources(run.ctx, f.service)
@@ -61,6 +62,25 @@ func (f *accountInvestment) pollLedgerAccounts(run investmentRuntime) {
 		}
 		d.accountsLoaded = true
 		d.accounts = ledgerInvestmentAccounts(result.value, d.kind)
+		d.ledgerPositions = &result.value
+		if d.day == "" {
+			d.captureTime(d.ledgerCaptured)
+		}
+		if d.kind == domain.ActivityCashDividend {
+			items := result.value.Holdings
+			at := slices.IndexFunc(items, func(item history.PositionHolding) bool { return item.Holding.ID == d.ledgerDividendHolding })
+			if at < 0 && len(items) == 1 {
+				at = 0
+			}
+			if at >= 0 {
+				d.ledgerDividendHolding, d.account = items[at].Holding.ID, items[at].Account
+				f.loadSources(run)
+			} else {
+				d.ledgerDividendHolding, d.account = "", domain.Account{}
+				d.chooseInstrument("")
+			}
+			return
+		}
 		if d.account.ID != "" {
 			at := slices.IndexFunc(d.accounts, func(a domain.Account) bool { return a.ID == d.account.ID })
 			if at >= 0 {

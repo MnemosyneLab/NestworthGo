@@ -79,7 +79,7 @@ func TestLedgerCustodyTransferMatchesWailsAndRestoresScope(t *testing.T) {
 		if len(d.custody.sources.Accounts) != 2 {
 			t.Fatal("wrong set of custody accounts")
 		}
-		h.click("Source holding", true)
+		h.click("From holding", true)
 		finish()
 		for _, row := range d.custody.sources.Holdings {
 			if row.Holding.ID == ids.holding {
@@ -87,7 +87,7 @@ func TestLedgerCustodyTransferMatchesWailsAndRestoresScope(t *testing.T) {
 				break
 			}
 		}
-		h.click("Destination account", true)
+		h.click("To account", true)
 		finish()
 		if label := findPageLabel(&h.router, "Harbor Brokerage"); label != nil && label.Desc.Bounds.In(ledger.record.overlay.Panel) {
 			t.Fatalf("same account was offered as the destination: %v", label.Desc)

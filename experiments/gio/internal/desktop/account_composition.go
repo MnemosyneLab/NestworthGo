@@ -87,10 +87,9 @@ func (p *accountsPage) accountComposition(view ui.View, composition *domain.Acco
 				rows = append(rows, ui.Rigid(labeledRow(view, row.Label+" · "+amount, row.Label, amount, view.Colors.Ink)))
 			}
 		}
-		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.AccountCompositionHint), view.Colors.SecondaryInk)),
-			ui.Rigid(d.chart.table.layout(view, len(composition.Details), func() charts.Table {
-				return accountCompositionTable(view, composition, d.chart.selected)
-			})))
+		rows = append(rows, ui.Rigid(d.chart.table.layout(view, len(composition.Details), func() charts.Table {
+			return accountCompositionTable(view, composition, d.chart.selected)
+		})), ui.Rigid(view.Message(l.Text(i18n.AccountCompositionHint), view.Colors.SecondaryInk)))
 		if d.detail && remainder {
 			label := fmt.Sprintf(l.Text(i18n.AccountCompositionExpand), len(composition.Details))
 			if d.expanded {
@@ -110,9 +109,13 @@ func accountCompositionSpec(view ui.View, c *domain.AccountComposition, detail, 
 	l := view.Language
 	spec := charts.DonutSpec{
 		Label:         l.Text(i18n.AccountCompositionTitle),
+		BalancedSlots: true,
 		CenterCaption: l.Text(i18n.OverviewKnownSubtotal), CenterValue: accountCompositionMoney(view, c.TotalExact, c.Currency),
 		NotDrawn: l.Text(i18n.WealthAllocationNotDrawn), ZeroTotal: l.Text(i18n.AccountCompositionEmpty),
 		Messages: charts.Messages{Missing: l.Text(i18n.OverviewNoValue), Selected: l.Text(i18n.ChartSelected), Empty: l.Text(i18n.AccountCompositionUnavailable)},
+	}
+	if c.Complete {
+		spec.CenterCaption = l.Text(i18n.AccountValuedSubtotal)
 	}
 	items := c.Types
 	remainder := false

@@ -238,6 +238,12 @@ func (r *historyReads) enterDetail(id domain.ActivityID, state historyDetailStat
 	if state.linked > 0 {
 		r.detail.restoreFocus = &r.detail.linked[state.linked-1]
 	}
+	if r.detail.restoreFocus == nil && !state.contextual && id == r.posted.ID {
+		// Posting opened a full receipt, not a row Details sheet. Its
+		// always-present Back control is the safe first keyboard stop,
+		// including while the exact detail read is still loading.
+		return &r.detail.back
+	}
 	return r.detail.restoreFocus
 }
 

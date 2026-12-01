@@ -23,6 +23,14 @@ import (
 func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run investmentRuntime) layout.Dimensions {
 	l := view.Language
 	d := f.draft
+	if d.pendingSide != "" && d.review == nil && d.previewing == nil {
+		d.chooseInstrument("")
+		d.kind = d.pendingSide
+		d.pendingSide = ""
+		d.focusAccount = true
+		d.problem = i18n.NoMessage
+		f.loadLedgerAccounts(run)
+	}
 	labels := d.labels()
 	if d.inlineCatalog != nil {
 		gtx, view = view.Measure(gtx, 690)
@@ -49,24 +57,47 @@ func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run inv
 		}
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	if d.sources != nil && d.previewing == nil && d.useNow.Clicked(gtx) {
+	_, zone := d.investmentClock()
+	if zone != nil && d.previewing == nil && d.useNow.Clicked(gtx) {
 		d.captureTime(run.clock())
 		d.problem = i18n.NoMessage
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	origin := view.Origin
+	ledgerDividend := d.ledgerEntry && d.kind == domain.ActivityCashDividend
+	ledgerTrade := d.ledgerEntry && (d.kind == domain.ActivityBuy || d.kind == domain.ActivitySell)
+	generalRecord := d.generalRecordForm()
 	children := []layout.FlexChild{}
-	if !d.contextualSheet {
+	if !d.contextualSheet && !generalRecord {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return fieldPosition(gtx, &origin, tradeTitle(view, labels.action))
+		}))
+	}
+	if ledgerTrade {
+		children = append(children, layout.Rigid(func(g layout.Context) layout.Dimensions {
+			side := string(d.kind)
+			d.selectSide.Layout(g, view, ui.PickerField{Label: i18n.LedgerTradeSide, Origin: origin, Disabled: d.previewing != nil || d.accountsLoading != nil, Next: &d.selectAccount.Trigger}, ui.SelectOptions{Items: []ui.Choice{{ID: string(domain.ActivityBuy), Label: l.Text(i18n.HistoryBuy)}, {ID: string(domain.ActivitySell), Label: l.Text(i18n.HistorySell)}}}, side, func(id string) {
+				kind := domain.ActivityKind(id)
+				if kind == d.kind || (kind != domain.ActivityBuy && kind != domain.ActivitySell) {
+					return
+				}
+				d.pendingSide = kind
+				g.Execute(op.InvalidateCmd{})
+			})
+			origin.Y += g.Dp(ui.PickerHeight + 8)
+			return layout.Dimensions{Size: image.Pt(g.Constraints.Max.X, g.Dp(ui.PickerHeight))}
 		}))
 	}
 	if d.custody != nil {
 		children = append(children, f.custodyFields(view, &origin)...)
 	} else if d.adjustment != nil {
 		children = append(children, f.adjustmentFields(view, &origin)...)
+	} else if ledgerDividend {
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, &origin, f.layoutLedgerDividendHolding(view, origin, run))
+		}))
 	} else if d.pickAccount {
-		if len(d.accounts) != 0 {
+		if len(d.accounts) != 0 || ledgerTrade {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return fieldPosition(gtx, &origin, f.layoutImportAccount(view, origin, run))
 			}))
@@ -76,7 +107,8 @@ func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run inv
 			return fieldPosition(gtx, &origin, view.Message(d.account.Name+" · "+d.account.DefaultCurrency.String(), view.Colors.Ink))
 		}))
 	}
-	if d.custody == nil && d.adjustment == nil && d.sources != nil && len(d.sources.Instruments) != 0 {
+
+	if !ledgerDividend && d.custody == nil && d.adjustment == nil && d.sources != nil && len(d.sources.Instruments) != 0 {
 		if d.kind == domain.ActivityPositionTransfer {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return fieldPosition(gtx, &origin, view.Message(l.Text(i18n.PositionImportHelp), view.Colors.SecondaryInk))
@@ -121,18 +153,40 @@ func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run inv
 			}))
 		}
 	}
+	if ledgerDividend {
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, &origin, d.layoutInvestmentAmounts(view, origin))
+		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, &origin, view.Message(l.Text(i18n.DividendNetHint), view.Colors.SecondaryInk))
+		}))
+	} else if ledgerTrade && (d.sources == nil || len(d.sources.Instruments) == 0) {
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, &origin, d.layoutInvestmentInstrument(view, origin))
+		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, &origin, d.layoutInvestmentAmounts(view, origin))
+		}))
+	}
 	if d.sources != nil && len(d.sources.Instruments) == 0 && f.canCreateInlineInstrument(d) {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return f.inlineInstrumentAction(gtx, view)
 		}))
 	}
-	if d.investmentFieldsVisible() {
+	if d.investmentFieldsVisible() || (ledgerDividend || ledgerTrade) && zone != nil {
 		children = append(children,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return d.layoutInvestmentTime(gtx, view, origin, run.clock())
 			}),
-			layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionTimezone), d.sources.Location), view.Colors.SecondaryInk)),
+			layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionTimezone), zone), view.Colors.SecondaryInk)),
 		)
+		if generalRecord {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				msg := l.Text(i18n.LedgerManualLocalTime)
+				if captured := d.effectiveAt(); !captured.IsZero() {
+					msg = fmt.Sprintf(l.Text(i18n.LedgerCapturedLocalTime), captured.In(zone).Format("2006-01-02 15:04:05.000"))
+				}
+				return view.Message(msg, view.Colors.SecondaryInk)(gtx)
+			}))
+		}
 		if d.kind != domain.ActivityCashDividend || d.link != nil || d.ledgerEntry {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.W.Layout(gtx, view.Button(&d.useNow, l.Text(i18n.LiabilityUseNow)))
@@ -160,16 +214,19 @@ func (f *accountInvestment) layoutForm(gtx layout.Context, view ui.View, run inv
 		buttons := []layout.FlexChild{layout.Rigid(view.Button(&d.cancel, l.Text(i18n.InstitutionsCancel)))}
 		if d.sourceProblem != i18n.NoMessage {
 			buttons = append(buttons, layout.Rigid(view.Button(&d.retry, l.Text(i18n.HistoryRetry))))
-		} else if d.investmentFieldsVisible() {
+		} else if d.investmentFieldsVisible() || ledgerDividend || ledgerTrade {
 			buttons = append(buttons, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				// Editors and pickers above consume this frame's changes before
 				// Review freezes the draft, even when the last edit and click arrive together.
-				if d.previewing == nil && d.preview.Clicked(gtx) {
+				if d.previewing == nil && d.investmentFieldsVisible() && d.investmentInputComplete() && d.preview.Clicked(gtx) {
 					f.preview(run)
 					gtx.Execute(op.InvalidateCmd{})
 				}
-				if d.previewing != nil || !d.investmentInputComplete() {
+				if d.previewing != nil || !d.investmentFieldsVisible() || !d.investmentInputComplete() {
 					gtx = gtx.Disabled()
+				}
+				if generalRecord {
+					return view.ButtonOf(&d.preview, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: l.Text(i18n.LedgerPreview), Name: l.Text(labels.review)})(gtx)
 				}
 				return view.PrimaryButton(&d.preview, l.Text(labels.review))(gtx)
 			}))
@@ -220,7 +277,7 @@ func (f *accountInvestment) layoutImportAccount(view ui.View, origin image.Point
 		items = append(items, ui.Choice{ID: account.ID.String(), Label: account.Name + " · " + account.DefaultCurrency.String()})
 	}
 	return func(gtx layout.Context) layout.Dimensions {
-		if d.focusAccount && gtx.Enabled() {
+		if d.focusAccount && gtx.Enabled() && len(items) > 0 && d.accountsLoading == nil {
 			gtx.Execute(key.FocusCmd{Tag: &d.selectAccount.Trigger})
 			d.focusAccount = false
 		}
@@ -228,7 +285,7 @@ func (f *accountInvestment) layoutImportAccount(view ui.View, origin image.Point
 		if d.ledgerEntry && (d.kind == domain.ActivityBuy || d.kind == domain.ActivitySell) {
 			label = i18n.LedgerSettlementAccount
 		}
-		field := ui.PickerField{Label: label, Origin: origin, Disabled: d.previewing != nil, Next: &d.selectInstrument.Trigger}
+		field := ui.PickerField{Label: label, Origin: origin, Disabled: d.previewing != nil || d.accountsLoading != nil || len(items) == 0, Next: &d.selectInstrument.Trigger}
 		d.selectAccount.Layout(gtx, view, field, ui.SelectOptions{Items: items, Searchable: true}, d.account.ID.String(), func(id string) {
 			if id == d.account.ID.String() {
 				return
@@ -245,14 +302,51 @@ func (f *accountInvestment) layoutImportAccount(view ui.View, origin image.Point
 	}
 }
 
+func (f *accountInvestment) layoutLedgerDividendHolding(view ui.View, origin image.Point, run investmentRuntime) layout.Widget {
+	d := f.draft
+	var items []ui.Choice
+	if d.ledgerPositions != nil {
+		for _, item := range d.ledgerPositions.Holdings {
+			label := custodyHoldingLabel(view, item)
+			items = append(items, ui.Choice{ID: item.Holding.ID.String(), Label: label, SearchText: item.Account.Name + " " + item.Instrument.Name + " " + label})
+		}
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		if d.focusAccount && gtx.Enabled() && len(items) > 0 {
+			gtx.Execute(key.FocusCmd{Tag: &d.selectLedgerHolding.Trigger})
+			d.focusAccount = false
+		}
+		field := ui.PickerField{Label: i18n.QuantityAdjustHolding, Origin: origin, Disabled: d.previewing != nil || len(items) == 0, Next: &d.gross.Editor}
+		d.selectLedgerHolding.Layout(gtx, view, field, ui.SelectOptions{Items: items, Searchable: true}, d.ledgerDividendHolding.String(), func(id string) {
+			if d.ledgerPositions == nil || id == d.ledgerDividendHolding.String() {
+				return
+			}
+			for _, item := range d.ledgerPositions.Holdings {
+				if item.Holding.ID.String() == id {
+					d.chooseInstrument("")
+					d.ledgerDividendHolding, d.account = item.Holding.ID, item.Account
+					d.focusInput = true
+					f.loadSources(run)
+					return
+				}
+			}
+		})
+		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(60))}
+	}
+}
+
 func (d *accountInvestmentDraft) layoutInvestmentInstrument(view ui.View, origin image.Point) layout.Widget {
 	if d.lockedHolding.ID != "" {
 		instrument := d.sources.Instruments[0]
 		item := history.PositionHolding{Holding: d.sources.Holdings[instrument.ID], Instrument: instrument, Account: d.account}
 		return view.Message(fmt.Sprintf(view.Language.Text(i18n.QuantityAdjustLocked), custodyHoldingLabel(view, item)), view.Colors.Ink)
 	}
-	items := make([]ui.Choice, 0, len(d.sources.Instruments))
-	for _, item := range d.sources.Instruments {
+	var items []ui.Choice
+	var instruments []domain.Instrument
+	if d.sources != nil {
+		instruments = d.sources.Instruments
+	}
+	for _, item := range instruments {
 		label := item.SelectionLabel()
 		if holding, ok := d.sources.Holdings[item.ID]; ok {
 			label += " · " + fmt.Sprintf(view.Language.Text(i18n.AccountQuantity), portfolioDecimal(view, holding.Quantity.Canonical()))
@@ -260,11 +354,11 @@ func (d *accountInvestmentDraft) layoutInvestmentInstrument(view ui.View, origin
 		items = append(items, ui.Choice{ID: item.ID.String(), Label: label, SearchText: item.Name + " " + label})
 	}
 	return func(gtx layout.Context) layout.Dimensions {
-		if d.focusInput && d.instrument == "" && gtx.Enabled() {
+		if d.focusInput && d.instrument == "" && gtx.Enabled() && len(items) > 0 {
 			gtx.Execute(key.FocusCmd{Tag: &d.selectInstrument.Trigger})
 			d.focusInput = false
 		}
-		field := ui.PickerField{Label: i18n.BuyInstrument, Origin: origin, Disabled: d.previewing != nil, Next: &d.quantity.Editor}
+		field := ui.PickerField{Label: i18n.BuyInstrument, Origin: origin, Disabled: d.previewing != nil || len(items) == 0, Next: &d.quantity.Editor}
 		if d.kind == domain.ActivityCashDividend {
 			field.Next = &d.gross.Editor
 		}
@@ -305,6 +399,24 @@ func (d *accountInvestmentDraft) layoutInvestmentAmounts(view ui.View, origin im
 		if currency == "" {
 			currency = d.account.DefaultCurrency.String()
 		}
+		if d.ledgerEntry && (d.kind == domain.ActivityBuy || d.kind == domain.ActivitySell) {
+			at := origin
+			return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx,
+				layout.Rigid(func(g layout.Context) layout.Dimensions {
+					return fieldPosition(g, &at, func(g layout.Context) layout.Dimensions {
+						return d.quantity.Layout(g, view, ui.FieldOptions{Label: labels.quantity, Disabled: disabled})
+					})
+				}),
+				layout.Rigid(func(g layout.Context) layout.Dimensions {
+					return fieldPosition(g, &at, func(g layout.Context) layout.Dimensions {
+						return layoutLedgerFixedMoney(g, view, at, &d.gross, &d.grossCurrencyPicker, ui.FieldOptions{Label: labels.gross, Disabled: disabled}, domain.CurrencyCode(currency), true)
+					})
+				}),
+				layout.Rigid(func(g layout.Context) layout.Dimensions {
+					return layoutLedgerFixedMoney(g, view, at, &d.fee, &d.feeCurrencyPicker, ui.FieldOptions{Label: i18n.BuyFee, Disabled: disabled}, domain.CurrencyCode(currency), true)
+				}),
+			)
+		}
 		count := 3
 		if d.kind == domain.ActivityPositionTransfer {
 			count = 2
@@ -326,13 +438,13 @@ func (d *accountInvestmentDraft) layoutInvestmentAmounts(view ui.View, origin im
 }
 
 func (d *accountInvestmentDraft) layoutInvestmentTime(gtx layout.Context, view ui.View, origin image.Point, now time.Time) layout.Dimensions {
-	zone := d.sources.Location
+	historyOrigin, zone := d.investmentClock()
 	today := now.In(zone).Format(time.DateOnly)
 	weekStart := time.Monday
 	if view.WeekStart == "sunday" {
 		weekStart = time.Sunday
 	}
-	dates := ui.DateOptions{Min: d.sources.Origin.StartedAt.In(zone).Format(time.DateOnly), Today: today, Max: today, WeekStart: weekStart, Format: view.DateFormat}
+	dates := ui.DateOptions{Min: historyOrigin.StartedAt.In(zone).Format(time.DateOnly), Today: today, Max: today, WeekStart: weekStart, Format: view.DateFormat}
 	var timeOrigin image.Point
 	return layout.Flex{Gap: gtx.Dp(8)}.Layout(gtx,
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {

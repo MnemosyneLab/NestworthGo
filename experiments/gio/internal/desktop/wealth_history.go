@@ -99,6 +99,7 @@ type wealthHistoryPage struct {
 	returnDetail                         *wealthDetail
 	detailFocus                          event.Tag
 	coverageEvidence                     [2]widget.Clickable
+	coverageAccounts                     widget.Clickable
 	openHistory                          func(history.Filters, event.Tag)
 	changeTab                            widget.Clickable
 	allocationTab, accountsTab, trendTab widget.Clickable

@@ -129,13 +129,29 @@ func (p *historyCashMovements) formLabels() movementLabels {
 }
 
 func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layout.Dimensions {
+	d := p.draft
+	if d.review == nil {
+		return p.layoutDraft(gtx, view, false)
+	}
+	if !d.ledgerEntry || p.linked != nil {
+		return p.layoutReview(gtx, view)
+	}
+	// Reviewed values are frozen. To make any change, use Back to details,
+	// which discards the reviewed plan before any new submission.
+	return settingsFlow(gtx, view, 12, func(g layout.Context, v ui.View) layout.Dimensions {
+		return p.layoutDraft(g.Disabled(), v, true)
+	}, func(g layout.Context, v ui.View) layout.Dimensions {
+		return v.Surface(g, ui.SurfaceSpec{Fill: v.Colors.HoverSurface}, func(g layout.Context) layout.Dimensions {
+			return layout.UniformInset(12).Layout(g, func(g layout.Context) layout.Dimensions { return p.layoutReview(g, v) })
+		})
+	})
+}
+
+func (p *historyCashMovements) layoutDraft(gtx layout.Context, view ui.View, frozen bool) layout.Dimensions {
 	d, l := p.draft, view.Language
 	labels := p.formLabels()
 	gtx, view = view.Measure(gtx, 640)
-	if d.review != nil {
-		return p.layoutReview(gtx, view)
-	}
-	if d.ledgerEntry && (d.movement == history.CashContribution || d.movement == history.CashWithdrawal) {
+	if !frozen && d.ledgerEntry && (d.movement == history.CashContribution || d.movement == history.CashWithdrawal) {
 		accessibility.RegisterPageFullActivate(gtx, &d.cancel, func() {
 			if p.draft == d && d.review == nil && d.posting == nil && !d.uncertain {
 				p.discard()
@@ -143,17 +159,20 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 			}
 		})
 	}
-	if d.cancel.Clicked(gtx) {
+	if !frozen && d.cancel.Clicked(gtx) {
 		p.discard()
 		gtx.Execute(op.InvalidateCmd{})
 		return layout.Dimensions{}
 	}
 	origin := view.Origin
-	children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return fieldPosition(gtx, &origin, func(gtx layout.Context) layout.Dimensions {
-			return view.Label(gtx, l.Text(labels.action), 19, font.Medium, view.Colors.Ink)
-		})
-	})}
+	var children []layout.FlexChild
+	if !d.ledgerEntry {
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, &origin, func(gtx layout.Context) layout.Dimensions {
+				return view.Label(gtx, l.Text(labels.action), 19, font.Medium, view.Colors.Ink)
+			})
+		}))
+	}
 	busy := d.loading != nil || d.previewing != nil
 	ready := d.sources != nil && d.sourceError == i18n.NoMessage && len(d.sources.Accounts) > 0
 	if ready && p.linked != nil {
@@ -194,6 +213,9 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 	if busy {
 		children = append(children, layout.Rigid(view.Message(l.Text(i18n.HistoryLoading), view.Colors.SecondaryInk)))
 	}
+	if frozen {
+		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
+	}
 	children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		buttons := []layout.FlexChild{layout.Rigid(view.Button(&d.cancel, l.Text(i18n.InstitutionsCancel)))}
 		switch {
@@ -207,7 +229,7 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 			if d.movement == history.CashValueUpdate && (d.account == "" || p.valueUnchanged() || d.amount.Text() == "") ||
 				d.movement.Debt() && (d.account == "" || d.destination == "" || d.amount.Text() == "") {
 				buttons = append(buttons, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return view.PrimaryButton(&d.preview, l.Text(labels.preview))(gtx.Disabled())
+					return cashPreviewButton(view, d, labels)(gtx.Disabled())
 				}))
 				break
 			}
@@ -223,7 +245,7 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 				p.preview()
 				gtx.Execute(op.InvalidateCmd{})
 			}
-			buttons = append(buttons, layout.Rigid(view.PrimaryButton(&d.preview, l.Text(labels.preview))))
+			buttons = append(buttons, layout.Rigid(cashPreviewButton(view, d, labels)))
 		}
 		if d.sourceError == i18n.NoMessage && d.problem != i18n.NoMessage {
 			buttons = append(buttons, layout.Flexed(1, view.Message(l.Text(d.problem), view.Colors.ErrorInk)))
@@ -233,12 +255,55 @@ func (p *historyCashMovements) layoutForm(gtx layout.Context, view ui.View) layo
 	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
 }
 
+func (p *historyCashMovements) layoutLedgerDebtFields(view ui.View, at *image.Point) []layout.FlexChild {
+	d := p.draft
+	var debts, cash []ui.Choice
+	for _, account := range d.sources.Accounts {
+		choice := ui.Choice{ID: account.ID.String(), Label: account.Name + " · " + account.DefaultCurrency.String(), SearchText: account.Name}
+		if account.IsLiability() {
+			debts = append(debts, choice)
+		} else {
+			cash = append(cash, choice)
+		}
+	}
+	return []layout.FlexChild{
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, at, func(g layout.Context) layout.Dimensions {
+				field := ui.PickerField{Label: i18n.LiabilityChooseDebt, Origin: *at, Disabled: !g.Enabled(), Next: &d.accountPicker.Trigger}
+				d.destinationPicker.Layout(g, view, field, ui.SelectOptions{Items: debts, Searchable: true}, d.destination.String(), func(value string) {
+					if d.destination != domain.AccountID(value) {
+						d.destination, d.problem = domain.AccountID(value), i18n.NoMessage
+						d.amount.Editor.SetText("")
+						d.fee.Editor.SetText("")
+						g.Execute(op.InvalidateCmd{})
+					}
+				})
+				return layout.Dimensions{Size: image.Pt(g.Constraints.Max.X, g.Dp(ui.PickerHeight))}
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, at, func(g layout.Context) layout.Dimensions {
+				field := ui.PickerField{Label: i18n.LiabilityChooseCash, Origin: *at, Disabled: !g.Enabled(), Previous: &d.destinationPicker.Trigger, Next: &d.amount.Editor}
+				d.accountPicker.Layout(g, view, field, ui.SelectOptions{Items: cash, Searchable: true}, d.account.String(), func(value string) {
+					d.chooseSource(domain.AccountID(value))
+				})
+				return layout.Dimensions{Size: image.Pt(g.Constraints.Max.X, g.Dp(ui.PickerHeight))}
+			})
+		}),
+	}
+}
+
 func (p *historyCashMovements) layoutMovementFields(gtx layout.Context, view ui.View, origin image.Point, now time.Time) layout.Dimensions {
 	const pickerHeight = 60
 	d := p.draft
 	l := view.Language
 	gap := gtx.Dp(16)
 	width := (gtx.Constraints.Max.X - gap) / 2
+	standalone := d.ledgerEntry && p.linked == nil
+	if standalone {
+		width = gtx.Constraints.Max.X
+	}
+	var primaryHeight int
 	account, found := d.accountByID(d.account)
 	destination, hasDestination := d.accountByID(d.destination)
 	transfer, conversion := d.movement == history.CashTransfer, d.movement == history.CashConversion
@@ -248,200 +313,277 @@ func (p *historyCashMovements) layoutMovementFields(gtx layout.Context, view ui.
 	sourceEditable := !debt && !linkedTransfer && found && account.TrackingMode == domain.TrackingHoldings && (p.linked == nil || p.linked.currency == "" || conversion)
 	targetEditable := conversion || (transfer && !linkedTransfer && hasDestination && destination.TrackingMode == domain.TrackingHoldings)
 	labels := p.formLabels()
-	return layout.Flex{Gap: gap}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
-			at := origin
-			var children []layout.FlexChild
-			var destinations []ui.Choice
-			if linkedTransfer {
-				children = p.layoutCheckpointTransferFields(view, &at)
-			} else {
-				var items []ui.Choice
-				for _, item := range d.sources.Accounts {
-					if debt && item.IsLiability() {
-						continue
-					}
-					name := item.Name
-					if item.TrackingMode != domain.TrackingHoldings {
-						name += " · " + item.DefaultCurrency.String()
-					}
-					choice := ui.Choice{ID: item.ID.String(), Label: name, SearchText: item.Name}
-					items = append(items, choice)
-					if transfer && history.CanTransferTo(account, item) {
-						destinations = append(destinations, choice)
-					}
+	primary := func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
+		at := origin
+		var children []layout.FlexChild
+		var destinations []ui.Choice
+		if standalone && debt {
+			// The global Wails record form has two independent endpoints,
+			// starting with the debt account. Scoped entries still keep
+			// their fixed source and counterparty picker below.
+			children = p.layoutLedgerDebtFields(view, &at)
+		} else if linkedTransfer {
+			children = p.layoutCheckpointTransferFields(view, &at)
+		} else {
+			var items []ui.Choice
+			for _, item := range d.sources.Accounts {
+				if debt && item.IsLiability() {
+					continue
 				}
-				next := any(&d.amount.Editor)
-				if debt || transfer && len(destinations) > 0 {
-					next = &d.destinationPicker.Trigger
+				name := item.Name
+				if item.TrackingMode != domain.TrackingHoldings {
+					name += " · " + item.DefaultCurrency.String()
 				}
-				children = []layout.FlexChild{
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
-							if p.linked != nil || p.account != "" {
-								return view.Message(account.Name, view.Colors.Ink)(gtx)
-							}
-							field := ui.PickerField{Label: labels.account, Origin: at, Disabled: !gtx.Enabled(), Next: next}
-							d.accountPicker.Layout(gtx, view, field, ui.SelectOptions{Items: items, Searchable: true}, d.account.String(), func(value string) {
-								d.chooseSource(domain.AccountID(value))
-							})
-							return layout.Dimensions{Size: image.Pt(width, gtx.Dp(pickerHeight))}
-						})
-					}),
-				}
-				if transfer {
-					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
-							field := ui.PickerField{Label: i18n.TransferTo, Origin: at, Disabled: !gtx.Enabled() || len(destinations) == 0, Next: &d.amount.Editor, Previous: &d.accountPicker.Trigger}
-							d.destinationPicker.Layout(gtx, view, field, ui.SelectOptions{Items: destinations, Searchable: true}, d.destination.String(), func(value string) {
-								d.chooseDestination(domain.AccountID(value))
-							})
-							return layout.Dimensions{Size: image.Pt(width, gtx.Dp(pickerHeight))}
-						})
-					}))
+				choice := ui.Choice{ID: item.ID.String(), Label: name, SearchText: item.Name}
+				items = append(items, choice)
+				if transfer && history.CanTransferTo(account, item) {
+					destinations = append(destinations, choice)
 				}
 			}
-			if debt {
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fieldPosition(gtx, &at, p.checkpointDebtPeer(view, at, account))
-				}))
+			next := any(&d.amount.Editor)
+			if debt || transfer && len(destinations) > 0 {
+				next = &d.destinationPicker.Trigger
 			}
-			currency := d.currency
-			if debt && account.IsLiability() && hasDestination {
-				currency = destination.DefaultCurrency
-			}
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
-					if d.focusAmount && gtx.Enabled() {
-						d.amount.Focus(gtx)
-						d.focusAmount = false
-					}
-					label, currencyLabel := labels.amount, i18n.CashCurrency
-					if crossCurrency {
-						label = i18n.TransferSentAmount
-					}
-					if transfer {
-						currencyLabel = i18n.TransferSentCurrency
-					}
-					if conversion {
-						currencyLabel = i18n.ConversionSoldCurrency
-					}
-					if sourceEditable {
-						return layoutCashCurrencyAmount(gtx, view, at, &d.amount, label, &d.currencyPicker, currencyLabel, d.currency, "", d.chooseCurrency)
-					}
-					options := ui.FieldOptions{Label: label, Hint: i18n.AccountCreateAmountHint}
-					if crossCurrency || debt || p.linked != nil || d.movement == history.CashValueUpdate || account.IsLiability() {
-						return d.amount.LayoutCurrency(gtx, view, options, currency.String())
-					}
-					return d.amount.Layout(gtx, view, options)
-				})
-			}))
-			if d.movement == history.CashDebtPayment {
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return d.fee.LayoutCurrency(gtx, view, ui.FieldOptions{Label: i18n.LiabilityInterest}, currency.String())
-				}))
-			}
-			if d.movement == history.CashValueUpdate {
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
-						value := p.valueCurrent()
-						if value == "" {
-							return layout.Dimensions{}
-						}
-						if p.linked == nil && account.IsLiability() && value != "0" {
-							value = "-" + value
-						}
-						current := portfolioDecimal(view, value) + " " + currency.String()
-						return view.Message(fmt.Sprintf(l.Text(i18n.ReconciliationCurrentValue), current), view.Colors.SecondaryInk)(gtx)
-					})
-				}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					// Hints occupy space before Reason. Keep its popover
-					// origin in sync with the actual trigger position.
-					return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
-						if !p.valueUnchanged() {
-							return layout.Dimensions{}
-						}
-						return view.Message(l.Text(i18n.ReconciliationValueUnchanged), view.Colors.SecondaryInk)(gtx)
-					})
-				}))
-			}
-			if !conversion && !transfer && !debt {
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.layoutCashReason(gtx, view, at)
-				}))
-			}
-			switch {
-			case linkedTransfer && found && hasDestination && !crossCurrency:
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					value := d.amount.Text()
-					if value == "" {
-						value = l.Text(i18n.OverviewNoValue)
-					} else {
-						value += " " + d.toCurrency.String()
-					}
-					return view.Message(l.Text(i18n.TransferReceivedAmount)+" · "+value, view.Colors.SecondaryInk)(gtx)
-				}))
-			case found && (conversion || crossCurrency || targetEditable):
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					label, currencyLabel := i18n.TransferReceivedAmount, i18n.TransferReceivedCurrency
-					var amount *ui.TextField
-					var excluded domain.CurrencyCode
-					if crossCurrency || conversion {
-						amount = &d.received
-					}
-					if conversion {
-						label, currencyLabel, excluded = i18n.ConversionBoughtAmount, i18n.ConversionBoughtCurrency, d.currency
-					}
-					if targetEditable {
-						return layoutCashCurrencyAmount(gtx, view, at, amount, label, &d.toCurrencyPicker, currencyLabel, d.toCurrency, excluded, d.chooseToCurrency)
-					}
-					return d.received.LayoutCurrency(gtx, view, ui.FieldOptions{Label: label}, d.toCurrency.String())
-				}))
-			case transfer && found && !linkedTransfer && len(destinations) == 0:
-				children = append(children, layout.Rigid(view.Message(l.Text(i18n.TransferNoDestination), view.Colors.SecondaryInk)))
-			case found && !sourceEditable && p.linked == nil:
-				children = append(children, layout.Rigid(view.Message(d.currency.String(), view.Colors.SecondaryInk)))
-			}
-			return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
-		}),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			p.syncTransferQuote()
-			pickerOrigin := origin.Add(image.Pt(width+gap, 0))
-			zone := d.sources.Location
-			withQuote := d.fx.pair != (transferPair{})
-			children := []layout.FlexChild{
+			children = []layout.FlexChild{
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return d.layoutMovementTime(gtx, view, pickerOrigin, now, withQuote)
+					return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+						if p.linked != nil || p.account != "" {
+							return view.Message(account.Name, view.Colors.Ink)(gtx)
+						}
+						field := ui.PickerField{Label: labels.account, Origin: at, Disabled: !gtx.Enabled(), Next: next}
+						d.accountPicker.Layout(gtx, view, field, ui.SelectOptions{Items: items, Searchable: true}, d.account.String(), func(value string) {
+							d.chooseSource(domain.AccountID(value))
+						})
+						return layout.Dimensions{Size: image.Pt(width, gtx.Dp(pickerHeight))}
+					})
 				}),
 			}
-			if transfer || conversion {
+			if transfer {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					options := ui.FieldOptions{Label: i18n.TransferFeeInput}
-					if found && (crossCurrency || sourceEditable || linkedTransfer) {
-						return d.fee.LayoutCurrency(gtx, view, options, d.currency.String())
+					return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+						field := ui.PickerField{Label: i18n.TransferTo, Origin: at, Disabled: !gtx.Enabled() || len(destinations) == 0, Next: &d.amount.Editor, Previous: &d.accountPicker.Trigger}
+						d.destinationPicker.Layout(gtx, view, field, ui.SelectOptions{Items: destinations, Searchable: true}, d.destination.String(), func(value string) {
+							d.chooseDestination(domain.AccountID(value))
+						})
+						return layout.Dimensions{Size: image.Pt(width, gtx.Dp(pickerHeight))}
+					})
+				}))
+			}
+		}
+		if debt && !standalone {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return fieldPosition(gtx, &at, p.checkpointDebtPeer(view, at, account))
+			}))
+		}
+		currency := d.currency
+		if debt && account.IsLiability() && hasDestination {
+			currency = destination.DefaultCurrency
+		}
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+				if d.focusAmount && gtx.Enabled() {
+					d.amount.Focus(gtx)
+					d.focusAmount = false
+				}
+				label, currencyLabel := labels.amount, i18n.CashCurrency
+				if crossCurrency {
+					label = i18n.TransferSentAmount
+				}
+				if transfer {
+					currencyLabel = i18n.TransferSentCurrency
+				}
+				if conversion {
+					currencyLabel = i18n.ConversionSoldCurrency
+				}
+				if sourceEditable {
+					return layoutCashCurrencyAmount(gtx, view, at, &d.amount, label, &d.currencyPicker, currencyLabel, d.currency, "", d.chooseCurrency)
+				}
+				options := ui.FieldOptions{Label: label, Hint: i18n.AccountCreateAmountHint}
+				withCurrencyName := crossCurrency || debt || p.linked != nil || d.movement == history.CashValueUpdate || account.IsLiability()
+				if standalone {
+					return layoutLedgerFixedMoney(gtx, view, at, &d.amount, &d.currencyPicker, options, currency, withCurrencyName)
+				}
+				if withCurrencyName {
+					return d.amount.LayoutCurrency(gtx, view, options, currency.String())
+				}
+				return d.amount.Layout(gtx, view, options)
+			})
+		}))
+		if d.movement == history.CashDebtPayment {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+					if standalone {
+						return layoutLedgerFixedMoney(gtx, view, at, &d.fee, &d.feeCurrencyPicker, ui.FieldOptions{Label: i18n.LiabilityInterest}, currency, true)
 					}
-					return d.fee.Layout(gtx, view, options)
-				}))
-			}
-			children = append(children, layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionTimezone), zone), view.Colors.SecondaryInk)))
-			if p.linked != nil {
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if d.useNow.Clicked(gtx) {
-						d.captureCurrentTime(now)
-						gtx.Execute(op.InvalidateCmd{})
+					return d.fee.LayoutCurrency(gtx, view, ui.FieldOptions{Label: i18n.LiabilityInterest}, currency.String())
+				})
+			}))
+		}
+		if d.movement == history.CashValueUpdate {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+					value := p.valueCurrent()
+					if value == "" {
+						return layout.Dimensions{}
 					}
-					return view.Button(&d.useNow, l.Text(i18n.LiabilityUseNow))(gtx)
-				}))
+					if p.linked == nil && account.IsLiability() && value != "0" {
+						value = "-" + value
+					}
+					current := portfolioDecimal(view, value) + " " + currency.String()
+					return view.Message(fmt.Sprintf(l.Text(i18n.ReconciliationCurrentValue), current), view.Colors.SecondaryInk)(gtx)
+				})
+			}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				// Hints occupy space before Reason. Keep its popover
+				// origin in sync with the actual trigger position.
+				return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+					if !p.valueUnchanged() {
+						return layout.Dimensions{}
+					}
+					return view.Message(l.Text(i18n.ReconciliationValueUnchanged), view.Colors.SecondaryInk)(gtx)
+				})
+			}))
+		}
+		if !conversion && !transfer && !debt {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions { return p.layoutCashReason(gtx, view, at) })
+			}))
+		}
+		switch {
+		case standalone && (transfer || conversion):
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+					label, currencyLabel := i18n.TransferReceivedAmount, i18n.TransferReceivedCurrency
+					if conversion {
+						label, currencyLabel = i18n.ConversionBoughtAmount, i18n.ConversionBoughtCurrency
+					}
+					if transfer && found && hasDestination && !crossCurrency {
+						if d.receivedDisplay.Text() != d.amount.Text() {
+							d.receivedDisplay.Editor.SetText(d.amount.Text())
+						}
+						return layoutLedgerMoneyPair(gtx, view, at, &d.receivedDisplay, &d.toCurrencyPicker,
+							ui.FieldOptions{Label: label, ReadOnly: true}, currencyLabel, d.toCurrency, "",
+							targetEditable, true, d.chooseToCurrency)
+					}
+					editable := targetEditable && found && (conversion || hasDestination)
+					return layoutLedgerMoneyPair(gtx, view, at, &d.received, &d.toCurrencyPicker,
+						ui.FieldOptions{Label: label, Disabled: !found || transfer && !hasDestination}, currencyLabel, d.toCurrency,
+						func() domain.CurrencyCode {
+							if conversion {
+								return d.currency
+							}
+							return ""
+						}(),
+						editable, true, d.chooseToCurrency)
+				})
+			}))
+			if transfer && found && len(destinations) == 0 {
+				children = append(children, layout.Rigid(view.Message(l.Text(i18n.TransferNoDestination), view.Colors.SecondaryInk)))
 			}
-			if withQuote {
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.layoutTransferQuote(gtx, view)
-				}))
-			}
-			return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
-		}),
-	)
+		case linkedTransfer && found && hasDestination && !crossCurrency:
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				value := d.amount.Text()
+				if value == "" {
+					value = l.Text(i18n.OverviewNoValue)
+				} else {
+					value += " " + d.toCurrency.String()
+				}
+				return view.Message(l.Text(i18n.TransferReceivedAmount)+" · "+value, view.Colors.SecondaryInk)(gtx)
+			}))
+		case found && (conversion || crossCurrency || targetEditable):
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				label, currencyLabel := i18n.TransferReceivedAmount, i18n.TransferReceivedCurrency
+				var amount *ui.TextField
+				var excluded domain.CurrencyCode
+				if crossCurrency || conversion {
+					amount = &d.received
+				}
+				if conversion {
+					label, currencyLabel, excluded = i18n.ConversionBoughtAmount, i18n.ConversionBoughtCurrency, d.currency
+				}
+				if targetEditable {
+					return layoutCashCurrencyAmount(gtx, view, at, amount, label, &d.toCurrencyPicker, currencyLabel, d.toCurrency, excluded, d.chooseToCurrency)
+				}
+				return d.received.LayoutCurrency(gtx, view, ui.FieldOptions{Label: label}, d.toCurrency.String())
+			}))
+		case transfer && found && !linkedTransfer && len(destinations) == 0:
+			children = append(children, layout.Rigid(view.Message(l.Text(i18n.TransferNoDestination), view.Colors.SecondaryInk)))
+		case found && !sourceEditable && p.linked == nil && !standalone:
+			children = append(children, layout.Rigid(view.Message(d.currency.String(), view.Colors.SecondaryInk)))
+		}
+		dims := layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
+		primaryHeight = dims.Size.Y
+		return dims
+	}
+	secondary := func(gtx layout.Context) layout.Dimensions {
+		p.syncTransferQuote()
+		pickerOrigin := origin.Add(image.Pt(width+gap, 0))
+		if standalone {
+			pickerOrigin = origin.Add(image.Pt(0, primaryHeight+gtx.Dp(8)))
+		}
+		zone := d.sources.Location
+		withQuote := d.fx.pair != (transferPair{})
+		var children []layout.FlexChild
+		at := pickerOrigin
+		timeField := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+				return d.layoutMovementTime(gtx, view, at, now, standalone || withQuote)
+			})
+		})
+		quoteField := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions { return p.layoutTransferQuote(gtx, view) })
+		})
+		if !standalone {
+			children = append(children, timeField)
+		} else if withQuote {
+			children = append(children, quoteField)
+		}
+		if transfer || conversion {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				options := ui.FieldOptions{Label: i18n.TransferFeeInput}
+				if standalone {
+					return fieldPosition(gtx, &at, func(gtx layout.Context) layout.Dimensions {
+						return layoutLedgerFixedMoney(gtx, view, at, &d.fee, &d.feeCurrencyPicker, options, d.currency,
+							found && (crossCurrency || sourceEditable || linkedTransfer))
+					})
+				}
+				if found && (crossCurrency || sourceEditable || linkedTransfer) {
+					return d.fee.LayoutCurrency(gtx, view, options, d.currency.String())
+				}
+				return d.fee.Layout(gtx, view, options)
+			}))
+		}
+		if standalone {
+			children = append(children, timeField)
+		}
+		children = append(children, layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionTimezone), zone), view.Colors.SecondaryInk)))
+		if standalone {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				msg := l.Text(i18n.LedgerManualLocalTime)
+				if captured := d.effectiveAt(); !captured.IsZero() {
+					msg = fmt.Sprintf(l.Text(i18n.LedgerCapturedLocalTime), captured.In(zone).Format("2006-01-02 15:04:05.000"))
+				}
+				return view.Body(ui.TextCaption, msg, view.Colors.SecondaryInk)(gtx)
+			}))
+		}
+		if p.linked != nil || d.ledgerEntry {
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if gtx.Enabled() && d.useNow.Clicked(gtx) {
+					d.captureCurrentTime(now)
+					gtx.Execute(op.InvalidateCmd{})
+				}
+				return view.Button(&d.useNow, l.Text(i18n.LiabilityUseNow))(gtx)
+			}))
+		}
+		if withQuote && !standalone {
+			children = append(children, quoteField)
+		}
+		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
+	}
+	if standalone {
+		return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, layout.Rigid(primary), layout.Rigid(secondary))
+	}
+	return layout.Flex{Gap: gap}.Layout(gtx, layout.Rigid(primary), layout.Flexed(1, secondary))
 }
 
 func checkpointCashReasonLabel(reason domain.ActivityReason) i18n.MessageID {
@@ -488,7 +630,9 @@ func (d *cashMovementDraft) layoutMovementTime(gtx layout.Context, view ui.View,
 	}
 	dates := ui.DateOptions{Min: d.sources.Origin.StartedAt.In(zone).Format(time.DateOnly), Today: today, Max: today, WeekStart: weekStart, Format: view.DateFormat}
 	next := any(&d.preview)
-	if d.movement == history.CashTransfer || d.movement == history.CashConversion {
+	if d.ledgerEntry {
+		next = &d.useNow
+	} else if d.movement == history.CashTransfer || d.movement == history.CashConversion {
 		next = &d.fee.Editor
 	} else if d.secondsPicker {
 		next = &d.useNow
@@ -559,6 +703,43 @@ func layoutCashCurrencyAmount(gtx layout.Context, view ui.View, at image.Point, 
 	)
 }
 
+// layoutLedgerFixedMoney keeps a fixed currency in its own read-only column,
+// so every money row follows the same record-sheet geometry without widening
+// the admissible currencies for simple-value accounts.
+func layoutLedgerFixedMoney(gtx layout.Context, view ui.View, at image.Point, field *ui.TextField, currencyPicker *ui.Select, options ui.FieldOptions, currency domain.CurrencyCode, currencyName bool) layout.Dimensions {
+	return layoutLedgerMoneyPair(gtx, view, at, field, currencyPicker, options, i18n.CashCurrency, currency, "", false, currencyName, nil)
+}
+
+func layoutLedgerMoneyPair(gtx layout.Context, view ui.View, at image.Point, field *ui.TextField, currencyPicker *ui.Select, options ui.FieldOptions, currencyLabel i18n.MessageID, currency, excluded domain.CurrencyCode, editable, currencyName bool, choose func(domain.CurrencyCode)) layout.Dimensions {
+	if currencyName && currency != "" {
+		options.AccessibleName = view.Language.Text(options.Label) + " · " + currency.String()
+	}
+	items := supportedCurrencyChoices
+	if excluded != "" {
+		items = make([]ui.Choice, 0, len(supportedCurrencyChoices))
+		for _, item := range supportedCurrencyChoices {
+			if item.ID != excluded.String() {
+				items = append(items, item)
+			}
+		}
+	}
+	gap := gtx.Dp(8)
+	width := min(gtx.Dp(125), max(0, (gtx.Constraints.Max.X-gap)/2))
+	currencyOrigin := at.Add(image.Pt(gtx.Constraints.Max.X-width, 0))
+	return layout.Flex{Gap: gap}.Layout(gtx,
+		layout.Flexed(1, func(g layout.Context) layout.Dimensions { return field.Layout(g, view, options) }),
+		layout.Rigid(func(g layout.Context) layout.Dimensions {
+			g.Constraints.Min.X, g.Constraints.Max.X = width, width
+			currencyPicker.Layout(g, view, ui.PickerField{Label: currencyLabel, Origin: currencyOrigin, Disabled: !g.Enabled() || !editable},
+				ui.SelectOptions{Items: items, Searchable: editable}, currency.String(), func(id string) {
+					if editable && choose != nil {
+						choose(domain.CurrencyCode(id))
+					}
+				})
+			return layout.Dimensions{Size: image.Pt(width, g.Dp(60))}
+		}))
+}
+
 func contributionTimestamp(view ui.View, instant time.Time, zone *time.Location) string {
 	value := format.LocalDateTime(instant.In(zone), settings.Settings{DateFormat: view.DateFormat, TimeFormat: view.TimeFormat}, settings.Language(view.Language))
 	return fmt.Sprintf(view.Language.Text(i18n.ContributionEffective), value, zone)
@@ -588,10 +769,6 @@ func (p *historyCashMovements) layoutReview(gtx layout.Context, view ui.View) la
 	}
 	children := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if d.focusReview && gtx.Enabled() {
-				gtx.Execute(key.FocusCmd{Tag: &d.post})
-				d.focusReview = false
-			}
 			return view.Label(gtx, l.Text(labels.review), 19, font.Medium, view.Colors.Ink)
 		}),
 		layout.Rigid(view.Message(stamp, view.Colors.SecondaryInk)),
@@ -607,7 +784,6 @@ func (p *historyCashMovements) layoutReview(gtx layout.Context, view ui.View) la
 	}
 	var endpoints []layout.FlexChild
 	for i, item := range review.Preview.Review {
-		currency := item.Currency.String()
 		title := item.AccountName
 		if d.movement == history.CashTransfer || d.movement == history.CashConversion {
 			field := i18n.TransferFrom
@@ -619,9 +795,9 @@ func (p *historyCashMovements) layoutReview(gtx layout.Context, view ui.View) la
 		endpoints = append(endpoints, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(9)}.Layout(gtx,
 				layout.Rigid(view.Message(title, view.Colors.Ink)),
-				layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionBefore), item.Before+" "+currency), view.Colors.SecondaryInk)),
-				layout.Rigid(view.Message(fmt.Sprintf(l.Text(labels.delta), item.Delta+" "+currency), view.Colors.Ink)),
-				layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionAfter), item.After+" "+currency), view.Colors.Ink)),
+				layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionBefore), item.Before+" "+item.Currency.String()), view.Colors.SecondaryInk)),
+				layout.Rigid(view.Message(fmt.Sprintf(l.Text(labels.delta), item.Delta+" "+item.Currency.String()), view.Colors.Ink)),
+				layout.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.ContributionAfter), item.After+" "+item.Currency.String()), view.Colors.Ink)),
 			)
 		}))
 	}
@@ -674,13 +850,26 @@ func (p *historyCashMovements) layoutReview(gtx layout.Context, view ui.View) la
 		children = append(children, layout.Rigid(view.Message(l.Text(i18n.SettingsPending), view.Colors.SecondaryInk)))
 	} else {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			focusPost := func(g layout.Context) {
+				if d.focusReview && g.Enabled() {
+					g.Execute(key.FocusCmd{Tag: &d.post})
+					d.focusReview = false
+				}
+			}
 			if d.uncertain {
+				focusPost(gtx)
 				return view.PrimaryButton(&d.post, l.Text(i18n.ContributionRetryPost))(gtx)
 			}
 			return layout.Flex{Gap: gtx.Dp(8)}.Layout(gtx,
 				layout.Rigid(view.Button(&d.cancel, l.Text(i18n.InstitutionsCancel))),
 				layout.Rigid(view.Button(&d.edit, l.Text(i18n.AccountCreateBackToDetails))),
-				layout.Rigid(view.PrimaryButton(&d.post, l.Text(labels.confirm))),
+				layout.Rigid(func(g layout.Context) layout.Dimensions {
+					focusPost(g)
+					if d.ledgerEntry {
+						return view.ButtonOf(&d.post, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: l.Text(i18n.LedgerConfirm), Name: l.Text(labels.confirm)})(g)
+					}
+					return view.PrimaryButton(&d.post, l.Text(labels.confirm))(g)
+				}),
 			)
 		}))
 	}
@@ -715,4 +904,11 @@ func movementMoney(effect domain.ActivityEffect) string {
 		return ""
 	}
 	return effect.Money.CanonicalAmount() + " " + effect.Money.Currency().String()
+}
+
+func cashPreviewButton(view ui.View, d *cashMovementDraft, labels movementLabels) layout.Widget {
+	if d.ledgerEntry {
+		return view.ButtonOf(&d.preview, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: view.Language.Text(i18n.LedgerPreview), Name: view.Language.Text(labels.preview)})
+	}
+	return view.PrimaryButton(&d.preview, view.Language.Text(labels.preview))
 }

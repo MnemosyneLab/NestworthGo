@@ -51,7 +51,7 @@ type onboardingPage struct {
 
 	name                            ui.TextField
 	members                         []*onboardingMember
-	membersList                     widget.List
+	membersList, setupList          widget.List
 	focusName                       bool
 	focusMember                     *onboardingMember
 	currency                        string
@@ -68,6 +68,7 @@ func newOnboardingPage(ctx context.Context, service onboardingService, clock fun
 		results: make(chan onboardingResult, 1), name: ui.NewTextField(true), currency: onboardingDefaultCurrency.String(), focusName: true,
 		members:     []*onboardingMember{{name: ui.NewTextField(true)}},
 		membersList: widget.List{List: layout.List{Axis: layout.Vertical}},
+		setupList:   widget.List{List: layout.List{Axis: layout.Vertical}},
 	}
 }
 

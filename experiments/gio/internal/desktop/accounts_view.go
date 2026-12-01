@@ -136,7 +136,7 @@ func (p *accountsPage) layout(gtx layout.Context, view ui.View) layout.Dimension
 			}
 			title := l.Text(i18n.AccountReadList)
 			if detail {
-				rows := p.detailRows(view)
+				rows := p.detailRows(view, gtx.Constraints.Max.X >= gtx.Dp(accountWideContent))
 				dims := pageListGap(gtx, view, &p.list, title, len(rows), 0, func(gtx layout.Context, i int) layout.Dimensions { return rows[i](gtx) })
 				if f := p.balanceTarget; f != nil && f.restore == &f.open && p.restoreDetailActionFocus(gtx, &f.open) {
 					f.restore = nil
@@ -559,7 +559,7 @@ func accountReference(lang i18n.Language, name string, archived bool) string {
 	return name
 }
 
-func (p *accountsPage) detailRows(view ui.View) []layout.Widget {
+func (p *accountsPage) detailRows(view ui.View, wide bool) []layout.Widget {
 	l := view.Language
 	row := p.current.rows[0]
 	a := row.record.Account
@@ -623,6 +623,11 @@ func (p *accountsPage) detailRows(view ui.View) []layout.Widget {
 	}
 	debt := p.accountDebtShortcut(view)
 	if a.TrackingMode != domain.TrackingHoldings {
+		// On compact pages, keep the primary balance action before the
+		// optional product card so focus restoration remains visible.
+		if wide {
+			rows = p.appendProducts(rows, view, a)
+		}
 		var actions []layout.Widget
 		if p.canUpdateBalanceTarget() {
 			copy := balanceTargetCopyFor(a)
@@ -630,7 +635,7 @@ func (p *accountsPage) detailRows(view ui.View) []layout.Widget {
 			p.trackDetailActionRow(button, len(rows))
 			actions = append(actions, func(gtx layout.Context) layout.Dimensions {
 				view.Focus.Watch(gtx, button)
-				return view.ButtonOf(button, ui.ButtonSpec{Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: l.Text(copy.action)})(gtx)
+				return view.ButtonOf(button, ui.ButtonSpec{Variant: ui.ButtonPrimary, Size: ui.ButtonSmall, Title: l.Text(copy.action)})(gtx)
 			})
 		}
 		actions = append(actions, p.cashMovementActions(view)...)
@@ -650,7 +655,9 @@ func (p *accountsPage) detailRows(view ui.View) []layout.Widget {
 	if a.TrackingMode == domain.TrackingHoldings && a.AccountType != domain.TypeCashOnHand {
 		rows = append(rows, p.accountPositionRows(view, a, len(rows))...)
 	}
-	rows = p.appendProducts(rows, view, a)
+	if !wide || a.TrackingMode == domain.TrackingHoldings {
+		rows = p.appendProducts(rows, view, a)
+	}
 	if history := p.accountCashHistory(view); history != nil {
 		rows = append(rows, accountSectionGap(history))
 	}

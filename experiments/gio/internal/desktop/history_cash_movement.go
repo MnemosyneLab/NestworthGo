@@ -15,28 +15,28 @@ import (
 )
 
 type cashMovementDraft struct {
-	movement                                          history.CashMovement
-	sources                                           *history.CashMovementSources
-	loading                                           <-chan historyResult[history.CashMovementSources]
-	sourceError                                       i18n.MessageID
-	account, destination                              domain.AccountID
-	currency, toCurrency                              domain.CurrencyCode
-	amount, received, fee, note                       ui.TextField
-	reason                                            domain.ActivityReason
-	reasonPicker                                      ui.Select
-	incoming                                          bool
-	send, receive                                     widget.Clickable
-	defaultTime                                       time.Time
-	timeEdited, secondsPicker                         bool
-	focusReview                                       bool
-	day, time                                         string
-	focusAmount, valueFromCurrent, ledgerEntry        bool
-	accountPicker, destinationPicker                  ui.Select
-	currencyPicker, toCurrencyPicker                  ui.Select
-	datePicker                                        ui.DatePicker
-	timePicker                                        ui.TimePicker
-	cancel, retrySources, preview, edit, post, useNow widget.Clickable
-	fx                                                transferQuote
+	movement                                            history.CashMovement
+	sources                                             *history.CashMovementSources
+	loading                                             <-chan historyResult[history.CashMovementSources]
+	sourceError                                         i18n.MessageID
+	account, destination                                domain.AccountID
+	currency, toCurrency                                domain.CurrencyCode
+	amount, received, receivedDisplay, fee, note        ui.TextField
+	reason                                              domain.ActivityReason
+	reasonPicker                                        ui.Select
+	incoming                                            bool
+	send, receive                                       widget.Clickable
+	defaultTime                                         time.Time
+	timeEdited, secondsPicker                           bool
+	focusReview                                         bool
+	day, time                                           string
+	focusAmount, valueFromCurrent, ledgerEntry          bool
+	accountPicker, destinationPicker                    ui.Select
+	currencyPicker, toCurrencyPicker, feeCurrencyPicker ui.Select
+	datePicker                                          ui.DatePicker
+	timePicker                                          ui.TimePicker
+	cancel, retrySources, preview, edit, post, useNow   widget.Clickable
+	fx                                                  transferQuote
 
 	previewing <-chan historyResult[history.ReviewedCashMovement]
 	review     *history.ReviewedCashMovement
@@ -68,18 +68,15 @@ func newHistoryCashMovements(ctx context.Context, service cashMovementService, c
 
 func (p *historyCashMovements) start(movement history.CashMovement) {
 	p.draft = &cashMovementDraft{
-		movement: movement, amount: ui.NewTextField(true), received: ui.NewTextField(true), fee: ui.NewTextField(true),
+		movement: movement, amount: ui.NewTextField(true), received: ui.NewTextField(true), receivedDisplay: ui.NewTextField(true), fee: ui.NewTextField(true),
 		note: ui.NewTextField(true), reason: domain.ReasonOther,
 		focusAmount:      movement == history.CashContribution || movement == history.CashWithdrawal,
 		valueFromCurrent: movement == history.CashValueUpdate && p.linked == nil,
 		ledgerEntry:      p.linked == nil && p.account == "",
 		defaultTime:      p.clock().UTC().Truncate(time.Millisecond),
 	}
-	if p.linked == nil && p.account == "" && movement == history.CashContribution {
-		// Preserve the existing contribution entry's default. The general
-		// Reason selector now also exposes every ordinary inflow reason.
-		p.draft.reason = domain.ReasonContribution
-	}
+	// A fresh global Money added draft starts with Other, like Wails.
+	// Explicit reasons and restored/reviewed or scoped drafts are not reset.
 	if p.linked != nil {
 		p.draft.focusAmount = true
 		switch movement {
@@ -284,10 +281,8 @@ func (d *cashMovementDraft) chooseSource(id domain.AccountID) {
 				}
 			}
 		} else if before.IsLiability() {
+			// A liability-specific reason cannot describe an ordinary asset entry.
 			d.reason = domain.ReasonOther
-			if d.movement == history.CashContribution {
-				d.reason = domain.ReasonContribution
-			}
 		}
 	}
 	if d.valueFromCurrent {
@@ -464,7 +459,10 @@ func (p *historyCashMovements) update() *domain.Activity {
 				p.loadSources()
 			}
 		} else {
-			d.review, d.focusReview = &result.value, p.linked != nil
+			// The editable Preview button disappears when the global sheet
+			// freezes its draft. Focus the explicit Confirm when it mounts,
+			// matching the Wails record form and the linked review.
+			d.review, d.focusReview = &result.value, d.ledgerEntry || p.linked != nil
 		}
 	default:
 	}
@@ -500,7 +498,7 @@ func (p *historyCashMovements) update() *domain.Activity {
 		} else {
 			// A transport or storage failure may follow the commit. Keep the
 			// exact request frozen until the idempotent retry resolves it.
-			d.uncertain, d.focusReview = true, p.linked != nil
+			d.uncertain, d.focusReview = true, d.ledgerEntry || p.linked != nil
 		}
 	default:
 	}

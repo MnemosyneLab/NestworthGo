@@ -140,6 +140,14 @@ func (p *wealthHistoryPage) allocationRows(gtx layout.Context, view ui.View, res
 			analysisToggle(view, &a.debts, l.Text(i18n.Liabilities), a.liabilities))
 	}
 	rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+		if result.Right == nil {
+			return view.TabTrack(gtx, 2, func(g layout.Context, index int) layout.Dimensions {
+				if index == 0 {
+					return view.TabSegment(&a.byClass, l.Text(i18n.WealthAllocationClasses), !a.currency)(g)
+				}
+				return view.TabSegment(&a.byCurrency, l.Text(i18n.WealthAllocationCurrencies), a.currency)(g)
+			})
+		}
 		return (ui.Wrap{Gap: 8}).Layout(gtx, len(controls), func(gtx layout.Context, index int) layout.Dimensions {
 			return controls[index](gtx)
 		})
@@ -152,14 +160,18 @@ func (p *wealthHistoryPage) allocationRows(gtx layout.Context, view ui.View, res
 	if a.currency {
 		items = state.ByCurrency
 	}
-	rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.WealthAllocationBasis)+" · "+state.Currency, view.Colors.Ink)))
+	rows = append([]ui.ColumnChild{
+		ui.Rigid(view.Body(ui.TextHeading, l.Text(i18n.WealthAllocationTitle), view.Colors.Ink)),
+		ui.Rigid(view.Body(ui.TextCaption, fmt.Sprintf(l.Text(i18n.WealthAllocationScope), state.Currency), view.Colors.SecondaryInk)),
+	}, rows...)
 	if missing := state.DisplayValuation.Assets.Quality.UnpricedCount; missing > 0 {
 		rows = append(rows, ui.Rigid(view.Message(fmt.Sprintf(l.Text(i18n.WealthAllocationPartial), missing), view.Colors.SecondaryInk)))
 	}
 	if len(items) == 0 {
-		return append(rows, ui.Rigid(view.Message(l.Text(i18n.WealthAllocationEmpty), view.Colors.SecondaryInk)))
+		return []ui.ColumnChild{wealthAllocationCard(view, append(rows, ui.Rigid(view.Message(l.Text(i18n.WealthAllocationEmpty), view.Colors.SecondaryInk)))...)}
 	}
 	donut, bar, useDonut := wealthAllocationCharts(view, state, items, a.currency)
+	donut.StackLegend, donut.StackedDiameter = true, 240
 	shown, available := false, false
 	for _, item := range bar.Bars {
 		available = available || item.Value.Valid()
@@ -172,6 +184,7 @@ func (p *wealthHistoryPage) allocationRows(gtx layout.Context, view ui.View, res
 	} else {
 		rows = append(rows, ui.Rigid(view.Message(l.Text(i18n.OverviewNoValue), view.Colors.SecondaryInk)))
 	}
+	rows = []ui.ColumnChild{wealthAllocationCard(view, rows...)}
 	rows = append(rows, ui.Fill(func(gtx layout.Context) layout.Dimensions {
 		return analysisResultList(gtx, view, &a.list, l.Text(i18n.WealthAllocationTable), len(items), func(gtx layout.Context, index int) layout.Dimensions {
 			item := items[index]
@@ -212,28 +225,34 @@ func wealthAllocationCharts(view ui.View, state application.HistoricalOverviewSt
 	return donut, bars, useDonut
 }
 
+func wealthAllocationCard(view ui.View, rows ...ui.ColumnChild) ui.ColumnChild {
+	return ui.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return view.CardPadded(gtx, func(gtx layout.Context) layout.Dimensions {
+			return (ui.Column{Gap: ui.Space8}).Layout(gtx, rows...)
+		})
+	})
+}
+
 func (p *wealthHistoryPage) allocationChart(view ui.View, donut charts.DonutSpec, bar charts.BarSpec, useDonut bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		return view.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			a := &p.allocation
-			var dims layout.Dimensions
-			var events []charts.Event
-			var trigger event.Tag
-			if useDonut {
-				trigger = &a.donut
-				a.watchFocus(gtx, view, trigger)
-				dims, events = a.donut.Layout(gtx, view, donut)
-			} else {
-				trigger = &a.bars
-				a.watchFocus(gtx, view, trigger)
-				dims, events = a.bars.Layout(gtx, view, bar)
-			}
-			if selected := charts.Apply(charts.Selection{}, events); !selected.IsZero() {
-				p.filterAllocation(view, strings.TrimPrefix(string(selected.Item), string(wealthCategoryPrefix)), trigger, false)
-				gtx.Execute(op.InvalidateCmd{})
-			}
-			return dims
-		})
+		a := &p.allocation
+		var dims layout.Dimensions
+		var events []charts.Event
+		var trigger event.Tag
+		if useDonut {
+			trigger = &a.donut
+			a.watchFocus(gtx, view, trigger)
+			dims, events = a.donut.Layout(gtx, view, donut)
+		} else {
+			trigger = &a.bars
+			a.watchFocus(gtx, view, trigger)
+			dims, events = a.bars.Layout(gtx, view, bar)
+		}
+		if selected := charts.Apply(charts.Selection{}, events); !selected.IsZero() {
+			p.filterAllocation(view, strings.TrimPrefix(string(selected.Item), string(wealthCategoryPrefix)), trigger, false)
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		return dims
 	}
 }
 

@@ -217,7 +217,14 @@ func (p *historyPage) layoutRowActionChoices(gtx layout.Context, view ui.View, m
 			r.openAction(menu.id, item.action, trigger)
 			gtx.Execute(op.InvalidateCmd{})
 		}
-		controls = append(controls, returnMonthButton(view, item.button, item.label, nil, true))
+		display := item.label
+		if item.action == historyRowCorrect {
+			display = i18n.LedgerFix
+		}
+		if item.action == historyRowReverse {
+			display = i18n.LedgerUndo
+		}
+		controls = append(controls, view.ButtonOf(item.button, ui.ButtonSpec{Variant: ui.ButtonOutline, Size: ui.ButtonSmall, Title: l.Text(display), Name: l.Text(item.label), ShortName: l.Text(item.label)}))
 	}
 	if product := record.Activity.ProductContext; product != nil && product.ProductKind == domain.ProductTermDeposit && r.openProduct != nil {
 		if name := record.Instruments[product.InstrumentID]; name != "" {

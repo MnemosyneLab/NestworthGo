@@ -387,8 +387,10 @@ func (b *settingsBackup) card(gtx layout.Context, view ui.View, prefs *preferenc
 			rows = append(rows, ui.Rigid(view.Button(&b.retryStatus, l.Text(i18n.HistoryRetry))))
 		}
 		rows = append(rows,
-			ui.Rigid(view.PrimaryButton(&b.createButton, l.Text(i18n.BackupCreateAction))),
-			ui.Rigid(view.Button(&b.restoreButton, l.Text(i18n.BackupRestoreAction))),
+			ui.Rigid(func(g layout.Context) layout.Dimensions {
+				actions := []layout.Widget{view.PrimaryButton(&b.createButton, l.Text(i18n.BackupCreateAction)), view.Button(&b.restoreButton, l.Text(i18n.BackupRestoreAction))}
+				return ui.Wrap{Gap: ui.Space8}.Layout(g, len(actions), func(g layout.Context, i int) layout.Dimensions { return actions[i](g) })
+			}),
 			ui.Rigid(view.Body(ui.TextLabel, l.Text(i18n.BackupExportTitle), view.Colors.Ink)),
 			ui.Rigid(view.Message(l.Text(i18n.BackupExportDescription), view.Colors.SecondaryInk)),
 			ui.Rigid(view.Button(&b.exportButton, l.Text(i18n.BackupExportAction))),

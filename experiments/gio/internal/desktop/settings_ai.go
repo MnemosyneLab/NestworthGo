@@ -334,29 +334,29 @@ func (a *settingsAI) secretEditor(gtx layout.Context, view ui.View, prefs *prefe
 		a.submitSecret(prefs, false)
 		gtx = gtx.Disabled()
 	}
-	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(ui.Space8)}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return a.input.Layout(ui.LimitWidth(gtx, 520), view, ui.FieldOptions{Label: i18n.AISettingsKey, MaxBytes: 4096, Disabled: !gtx.Enabled()})
+	gtx = ui.LimitWidth(gtx, 600)
+	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(6)}.Layout(gtx,
+		layout.Rigid(view.Body(ui.TextLabel, l.Text(i18n.AISettingsKey), view.Colors.Ink)),
+		layout.Rigid(func(g layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Start, Gap: g.Dp(8)}.Layout(g,
+				layout.Flexed(1, func(g layout.Context) layout.Dimensions {
+					return a.input.Layout(g, view, ui.FieldOptions{AccessibleName: l.Text(i18n.AISettingsKey), MaxBytes: 4096, HideByteCount: true, Disabled: !g.Enabled()})
+				}),
+				layout.Rigid(view.ButtonOf(&a.show, ui.ButtonSpec{Variant: ui.ButtonOutline, Title: l.Text(visibility), Toggle: true, Selected: a.visible})))
 		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			count := 2
-			if configured {
-				count++
-			}
-			return (ui.Wrap{Gap: ui.Space8}).Layout(gtx, count, func(gtx layout.Context, i int) layout.Dimensions {
-				switch i {
-				case 0:
-					return view.ButtonOf(&a.show, ui.ButtonSpec{Variant: ui.ButtonOutline, Title: l.Text(visibility), Toggle: true, Selected: a.visible})(gtx)
-				case 1:
-					if strings.TrimSpace(a.input.Text()) == "" || len(a.input.Text()) > 4096 {
-						gtx = gtx.Disabled()
-					}
-					return view.PrimaryButton(&a.save, l.Text(i18n.AISettingsKeySave))(gtx)
-				default:
-					return view.ButtonOf(&a.cancel, ui.ButtonSpec{Variant: ui.ButtonGhost, Title: l.Text(i18n.SettingsCancel)})(gtx)
+		layout.Rigid(func(g layout.Context) layout.Dimensions {
+			buttons := []layout.FlexChild{layout.Flexed(1, func(g layout.Context) layout.Dimensions {
+				if strings.TrimSpace(a.input.Text()) == "" || len(a.input.Text()) > 4096 {
+					g = g.Disabled()
 				}
-			})
+				return view.ButtonOf(&a.save, ui.ButtonSpec{Variant: ui.ButtonPrimary, Fill: true, Title: l.Text(i18n.AISettingsKeySave)})(g)
+			})}
+			if configured {
+				buttons = append(buttons, layout.Rigid(view.ButtonOf(&a.cancel, ui.ButtonSpec{Variant: ui.ButtonGhost, Title: l.Text(i18n.SettingsCancel)})))
+			}
+			return layout.Flex{Gap: g.Dp(8)}.Layout(g, buttons...)
 		}))
+
 }
 
 func (a *settingsAI) modelForm(gtx layout.Context, view ui.View, prefs *preferenceState) layout.Dimensions {
@@ -428,7 +428,7 @@ func (a *settingsAI) modelForm(gtx layout.Context, view ui.View, prefs *preferen
 		func(gtx layout.Context, view ui.View) layout.Dimensions {
 			children := []layout.FlexChild{
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return a.custom.Layout(ui.LimitWidth(gtx, 520), view, ui.FieldOptions{Label: i18n.AISettingsModel, MaxBytes: 96, Disabled: !gtx.Enabled()})
+					return a.custom.Layout(ui.LimitWidth(gtx, 520), view, ui.FieldOptions{Label: i18n.AISettingsModel, MaxBytes: 96, HideByteCount: true, Disabled: !gtx.Enabled()})
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if !a.canAddModel(a.custom.Text()) {
@@ -485,11 +485,12 @@ func (a *settingsAI) modelForm(gtx layout.Context, view ui.View, prefs *preferen
 			return view.Message(l.Text(a.problem), view.Colors.ErrorInk)(gtx)
 		})
 	}
-	return settingsFlow(gtx, view, ui.Space12, rows...)
+	return settingsFlow(gtx, view, ui.Space8, rows...)
 }
 
 func (a *settingsAI) modelGrid(gtx layout.Context, view ui.View, ids []string) layout.Dimensions {
-	return (ui.Grid{MinColumn: 214, Gap: ui.Space8, MaxColumns: 2}).Layout(gtx, view, len(ids), func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
+	gtx = ui.LimitWidth(gtx, 600)
+	return (ui.Grid{MinColumn: 214, Gap: ui.Space4, MaxColumns: 2}).Layout(gtx, view, len(ids), func(gtx layout.Context, view ui.View, i int) layout.Dimensions {
 		id := ids[i]
 		box := a.models[id]
 		return accessibility.Checkbox(gtx, box, id, view.Checkbox(box, id))

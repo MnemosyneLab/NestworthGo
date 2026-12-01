@@ -2,7 +2,9 @@ package desktop
 
 import (
 	"errors"
+	"fmt"
 	"image"
+	"strings"
 	"testing"
 
 	"gioui.org/f32"
@@ -172,6 +174,11 @@ func TestGeneralSettingsTimezoneAndConfirmedReset(t *testing.T) {
 	h.frame()
 	if p.confirming || len(p.edits) != 0 || p.prefs.saved.Timezone != settings.TimezoneSystem {
 		t.Fatal("confirmed reset did not restore defaults")
+	}
+	for _, field := range p.formFields(ui.View{Language: i18n.English}, p.draft()) {
+		if field.label == i18n.SettingsTimezone && !strings.HasPrefix(field.help, fmt.Sprintf("System timezone resolves to %s", p.prefs.systemTimezone)) {
+			t.Fatalf("system timezone helper does not describe the real system zone: %q", field.help)
+		}
 	}
 }
 

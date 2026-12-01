@@ -54,7 +54,7 @@ func TestLedgerBuyInlineCatalogCreationKeepsDirectoryCommitSeparate(t *testing.T
 	settle()
 	click("Ledger activity")
 	click("Record change")
-	click("Record buy")
+	click("Buy or sell")
 	draft := investment.draft
 	if draft == nil || draft.account.ID != ids.account || !investment.canCreateInlineInstrument(draft) {
 		t.Fatal("normal Ledger Buy did not expose inline catalog on its chosen account")

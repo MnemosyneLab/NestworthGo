@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"gioui.org/io/key"
 	"image"
 	"slices"
 	"testing"
@@ -88,7 +89,15 @@ func TestLedgerInvestmentEntrySelectsEligibleAccountsAndMatchesWails(t *testing.
 	open := func(label string, kind domain.ActivityKind) *accountInvestmentDraft {
 		t.Helper()
 		click("Record change")
-		click(label)
+		if kind == domain.ActivityBuy || kind == domain.ActivitySell {
+			click("Buy or sell")
+			if kind == domain.ActivitySell {
+				h.click("Side", true)
+				click("Sell")
+			}
+		} else {
+			click(label)
+		}
 		d := investment.draft
 		if d == nil || d.kind != kind || !d.ledgerEntry || !d.pickAccount {
 			t.Fatalf("wrong general Ledger draft: %+v", d)
@@ -214,6 +223,14 @@ func TestLedgerInvestmentEntrySelectsEligibleAccountsAndMatchesWails(t *testing.
 		d.sources.Holdings[d.instrument].ID != ids.holding || d.day == "" || !d.effectiveAt().Equal(now) {
 		t.Fatal("Dividend did not select the exact holding or retain the general-entry instant")
 	}
+	if d.ledgerDividendHolding != ids.holding {
+		t.Fatal("general dividend did not bind its direct holding selector")
+	}
+	h.click("Holding", true)
+	if h.shell.historyPage.record.overlay.Trigger == nil {
+		t.Fatal("direct holding picker did not open")
+	}
+	h.press(key.NameEscape)
 	setBankField(h, "Cash received · USD", &d.gross, "12.3456")
 	dividendNote := "Synthetic general cash dividend"
 	setBankField(h, "Notes", &d.note, dividendNote)

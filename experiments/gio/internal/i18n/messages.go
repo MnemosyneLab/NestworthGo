@@ -766,6 +766,8 @@ const (
 	WealthBridgeUnexplained
 	WealthBridgeTransfer
 	WealthAllocationTab
+	WealthAllocationTitle
+	WealthAllocationScope
 	WealthAllocationCompare
 	WealthAllocationCapture
 	WealthAllocationFilter
@@ -1196,6 +1198,34 @@ const (
 	NavigationBackTo
 	NavigationForwardTo
 	StartupBlocked
+	OnboardingDuration
+	OnboardingGuideTitle
+	OnboardingValueProposition
+	OnboardingPrivacyGuide
+	OnboardingNextStepGuide
+	OnboardingGuideDescription
+	OnboardingNameHint
+	OnboardingCurrencyHint
+	OnboardingHistoryGuide
+	OnboardingMemberHint
+	OnboardingGetStarted
+	StartupUpgradeTitle
+	StartupUpgradeGuidance
+	StartupNewerTitle
+	StartupNewerGuidance
+	StartupIntegrityTitle
+	StartupIntegrityGuidance
+	StartupInUseTitle
+	StartupInUseGuidance
+	StartupRecoveryTitle
+	StartupRecoveryGuidance
+	StartupUnavailableTitle
+	StartupUnavailableGuidance
+	StartupSchemaSupported
+	StartupWritesBlocked
+	StartupQuitReopen
+	StartupDiagnosis
+	StartupDiagnosisHelp
 	StartupInUse
 	StartupRecoveryPending
 	StartupUnavailable
@@ -1433,6 +1463,30 @@ const (
 	HistorySell
 	HistoryValueUpdate
 	HistoryRecordChange
+	LedgerChangeType
+	LedgerBuyOrSell
+	LedgerTradeSide
+	LedgerQuantityAdjustment
+	LedgerInvestmentQuantityAdjustment
+	LedgerFromHolding
+	LedgerQuantity
+	LedgerOptionalUnitCost
+	LedgerUnitCostHelp
+	LedgerPreview
+	LedgerConfirm
+	LedgerCapturedLocalTime
+	LedgerManualLocalTime
+	LedgerDescription
+	LedgerDetails
+	LedgerSummary
+	LedgerFixChange
+	LedgerFix
+	LedgerUndo
+	HealthHealthyTitle
+	HealthHealthyEvidence
+	HealthHealthyThrough
+	HealthCheckAgain
+	OverviewCoverageComplete
 	HistoryEntryCash
 	HistoryEntryInvestments
 	HistoryEntryDebt
@@ -1772,6 +1826,7 @@ const (
 	SettingsUnsaved
 	SettingsSaveHelp
 	SettingsTimezoneResolved
+	SettingsSystemTimezoneResolved
 	SettingsTimezoneDiff
 	SettingsSave
 	SettingsDiscard
@@ -2959,6 +3014,13 @@ const (
 	CloudRetry
 
 	AssistantTitle
+	AssistantConversations
+	AssistantConversationActions
+	AssistantChooseModel
+	AssistantInformation
+	AssistantSuggestPosition
+	AssistantSuggestChange
+	AssistantSuggestPage
 	AssistantSetup
 	AssistantDisabled
 	AssistantUnavailable

@@ -10,15 +10,20 @@ import (
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui"
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/ui/lucide"
 	"github.com/waltwang/nestworth-go/internal/settings"
 )
 
 func (p *onboardingPage) layout(gtx layout.Context, view ui.View, prefs *preferenceState, brand widget.Image) layout.Dimensions {
 	size := gtx.Constraints.Max
+	if p.form && prefs.ready && ui.WidthAtLeast(gtx, size.X, 980) {
+		return p.layoutGuided(gtx, view, prefs, brand)
+	}
 	width := min(size.X-gtx.Dp(48), gtx.Dp(690))
 	origin := image.Pt((size.X-width)/2, gtx.Dp(16))
 	stack := op.Offset(origin).Push(gtx.Ops)
@@ -47,6 +52,123 @@ func (p *onboardingPage) layout(gtx layout.Context, view ui.View, prefs *prefere
 			return p.layoutForm(gtx, view, prefs, origin)
 		}),
 	)
+	return layout.Dimensions{Size: size}
+}
+
+// The wide first-use surface follows the shipped app's two-column guide:
+// explanation and restore on the left, language and ordered setup on the right.
+// The same draft controls and application transaction serve both sizes.
+func (p *onboardingPage) layoutGuided(gtx layout.Context, view ui.View, prefs *preferenceState, brand widget.Image) layout.Dimensions {
+	size := gtx.Constraints.Max
+	width := min(size.X-gtx.Dp(48), gtx.Dp(1040))
+	x := (size.X - width) / 2
+	pad := gtx.Dp(16)
+	area := gtx
+	area.Constraints = layout.Exact(image.Pt(width, max(0, size.Y-2*pad)))
+	at := image.Pt(x, pad)
+	stack := op.Offset(at).Push(gtx.Ops)
+	defer stack.Pop()
+	view.Origin = at
+	l := view.Language
+	disabled := p.writing || prefs.busy || p.backup != nil && p.backup.busy()
+	note := func(id i18n.MessageID) layout.Widget { return view.Message(l.Text(id), view.Colors.SecondaryInk) }
+	plain := func(w layout.Widget) func(layout.Context, ui.View) layout.Dimensions {
+		return func(g layout.Context, _ ui.View) layout.Dimensions { return w(g) }
+	}
+	cardNote := func(id i18n.MessageID, glyph ui.Glyph) func(layout.Context, ui.View) layout.Dimensions {
+		return func(g layout.Context, v ui.View) layout.Dimensions {
+			return v.Card(g, func(g layout.Context) layout.Dimensions {
+				return layout.UniformInset(14).Layout(g, func(g layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle, Gap: g.Dp(12)}.Layout(g,
+						layout.Rigid(func(g layout.Context) layout.Dimensions {
+							return v.IconTile(g, glyph, 36, ui.Mix(v.Colors.Surface, v.Colors.Category[0], .18), v.Colors.Category[0])
+						}),
+						layout.Flexed(1, note(id)))
+				})
+			})
+		}
+	}
+	guide := func(g layout.Context, v ui.View) layout.Dimensions {
+		return settingsFlow(g, v, 12,
+			plain(func(g layout.Context) layout.Dimensions {
+				g.Constraints = layout.Exact(image.Pt(g.Dp(146), g.Dp(29)))
+				return brand.Layout(g)
+			}),
+			plain(v.Body(ui.TextLabel, l.Text(i18n.OnboardingDuration), v.Colors.Accent)),
+			plain(v.Body(ui.TextPageTitle, l.Text(i18n.OnboardingGuideTitle), v.Colors.Ink)),
+			plain(note(i18n.OnboardingValueProposition)),
+			cardNote(i18n.OnboardingPrivacyGuide, lucide.Lock),
+			cardNote(i18n.OnboardingNextStepGuide, lucide.Sparkles),
+			func(g layout.Context, v ui.View) layout.Dimensions {
+				if p.backup == nil || !p.backup.available() {
+					return layout.Dimensions{}
+				}
+				return settingsParityCard(g, v, l.Text(i18n.BackupOnboardingTitle), func(g layout.Context, v ui.View) layout.Dimensions {
+					return settingsFlow(g, v, 8, plain(note(i18n.BackupOnboardingHelp)), func(g layout.Context, v ui.View) layout.Dimensions {
+						if disabled {
+							g = g.Disabled()
+						}
+						return p.backup.restoreTrigger(g, v, restoreOnboarding)
+					})
+				})
+			})
+	}
+	form := func(g layout.Context, v ui.View) layout.Dimensions {
+		return settingsFlow(g, v, 12, func(g layout.Context, v ui.View) layout.Dimensions { return p.layoutLanguage(g, v, prefs) }, func(g layout.Context, v ui.View) layout.Dimensions {
+			return settingsParityCard(g, v, l.Text(i18n.OnboardingGuideTitle), func(g layout.Context, v ui.View) layout.Dimensions {
+				return settingsFlow(g, v, 12, plain(note(i18n.OnboardingGuideDescription)),
+					func(g layout.Context, v ui.View) layout.Dimensions {
+						if disabled {
+							g = g.Disabled()
+						}
+						return p.layoutHousehold(g, v, v.Origin, true)
+					},
+					func(g layout.Context, v ui.View) layout.Dimensions {
+						if disabled {
+							g = g.Disabled()
+						}
+						g.Constraints.Max.Y = g.Dp(unit.Dp(min(180, max(95, len(p.members)*65+45))))
+						return p.layoutMembers(g, v)
+					},
+					plain(note(i18n.OnboardingMemberHint)),
+					func(g layout.Context, v ui.View) layout.Dimensions {
+						id, ink := p.problem, v.Colors.ErrorInk
+						if p.writing {
+							id, ink = i18n.OnboardingSaving, v.Colors.SecondaryInk
+						} else if prefs.err != nil {
+							id = i18n.SettingsSaveError
+						}
+						if id == i18n.NoMessage {
+							return layout.Dimensions{}
+						}
+						return v.Message(l.Text(id), ink)(g)
+					},
+					func(g layout.Context, v ui.View) layout.Dimensions {
+						if disabled {
+							g = g.Disabled()
+						}
+						if p.create.Clicked(g) {
+							p.submit(v.TimeLocation)
+							g.Execute(op.InvalidateCmd{})
+						}
+						return v.ButtonOf(&p.create, ui.ButtonSpec{Title: l.Text(i18n.OnboardingGetStarted), Name: l.Text(i18n.OnboardingCreate), Variant: ui.ButtonPrimary, Fill: true})(g)
+					})
+			})
+		})
+	}
+	// Keep the entire form reachable on a short desktop window without
+	// independently scrolling its field groups or losing popup anchoring.
+	bounds := image.Rectangle{Min: at, Max: at.Add(area.Constraints.Max)}
+	view.Overlay.ScrollOutsidePanel(area, &p.setupList, bounds)
+	view.List(&p.setupList).Layout(area, 1, func(g layout.Context, _ int) layout.Dimensions {
+		left := (g.Constraints.Max.X - g.Dp(30)) * 45 / 100
+		right := g.Constraints.Max.X - g.Dp(30) - left
+		v := view.WithScrollAnchors(&p.setupList)
+		a := ui.Place(g, v, image.Pt(0, g.Dp(62)), left, guide)
+		b := ui.Place(g, v, image.Pt(left+g.Dp(30), 0), right, form)
+		return layout.Dimensions{Size: image.Pt(g.Constraints.Max.X, max(a.Size.Y+g.Dp(62), b.Size.Y))}
+	})
+	view.Overlay.OffsetScrollAnchor(&p.setupList, bounds)
 	return layout.Dimensions{Size: size}
 }
 
@@ -92,7 +214,7 @@ func (p *onboardingPage) layoutForm(gtx layout.Context, view ui.View, prefs *pre
 			return layout.Flex{Gap: columnGap}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X, gtx.Constraints.Max.X = width, width
-					return p.layoutHousehold(gtx, view, origin)
+					return p.layoutHousehold(gtx, view, origin, false)
 				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					return p.layoutInitialMembers(gtx, view, prefs, origin.Add(image.Pt(width+columnGap, 0)))
@@ -139,7 +261,7 @@ func fieldPosition(gtx layout.Context, origin *image.Point, draw layout.Widget) 
 	return dims
 }
 
-func (p *onboardingPage) layoutHousehold(gtx layout.Context, view ui.View, origin image.Point) layout.Dimensions {
+func (p *onboardingPage) layoutHousehold(gtx layout.Context, view ui.View, origin image.Point, guided bool) layout.Dimensions {
 	l := view.Language
 	day := p.day
 	today := p.today(view.TimeLocation)
@@ -153,7 +275,12 @@ func (p *onboardingPage) layoutHousehold(gtx layout.Context, view ui.View, origi
 				p.focusName = false
 			}
 			return fieldPosition(gtx, &origin, func(gtx layout.Context) layout.Dimensions {
-				dims := p.name.Layout(gtx, view, ui.FieldOptions{Label: i18n.OnboardingName})
+				dims := p.name.Layout(gtx, view, ui.FieldOptions{Label: i18n.OnboardingName, Help: func() i18n.MessageID {
+					if guided {
+						return i18n.OnboardingNameHint
+					}
+					return i18n.NoMessage
+				}()})
 				if p.problem == i18n.OnboardingNameRequired && strings.TrimSpace(p.name.Text()) != "" {
 					p.problem = i18n.NoMessage
 					gtx.Execute(op.InvalidateCmd{})
@@ -166,6 +293,18 @@ func (p *onboardingPage) layoutHousehold(gtx layout.Context, view ui.View, origi
 				ui.SelectOptions{Items: supportedCurrencyChoices}, p.currency, func(id string) { p.currency = id })
 			origin.Y += gtx.Dp(68)
 			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(60))}
+		}),
+		layout.Rigid(func(g layout.Context) layout.Dimensions {
+			if !guided {
+				return layout.Dimensions{}
+			}
+			return fieldPosition(g, &origin, view.Message(l.Text(i18n.OnboardingCurrencyHint), view.Colors.SecondaryInk))
+		}),
+		layout.Rigid(func(g layout.Context) layout.Dimensions {
+			if !guided {
+				return layout.Dimensions{}
+			}
+			return fieldPosition(g, &origin, view.Body(ui.TextLabel, l.Text(i18n.OnboardingHistoryGuide), view.Colors.Ink))
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return fieldPosition(gtx, &origin, view.Message(fmt.Sprintf(l.Text(i18n.OnboardingTimezone), view.TimeLocation.String()), view.Colors.SecondaryInk))
@@ -201,26 +340,35 @@ func (p *onboardingPage) layoutHousehold(gtx layout.Context, view ui.View, origi
 	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx, children...)
 }
 
+func (p *onboardingPage) layoutLanguage(gtx layout.Context, view ui.View, prefs *preferenceState) layout.Dimensions {
+	l := view.Language
+	p.languagePicker.Layout(gtx, view, ui.PickerField{Label: i18n.SettingsLanguage, Origin: view.Origin, Disabled: !gtx.Enabled() || prefs.busy},
+		ui.SelectOptions{Items: []ui.Choice{
+			{ID: string(settings.LanguageSystem), Label: l.Text(i18n.SettingsLanguageSystem)},
+			{ID: string(i18n.English), Label: l.Text(i18n.SettingsLanguageEn)},
+			{ID: string(i18n.SimplifiedChinese), Label: l.Text(i18n.SettingsLanguageZhCN)},
+			{ID: string(i18n.TraditionalChinese), Label: l.Text(i18n.SettingsLanguageZhTW)},
+			{ID: string(i18n.Japanese), Label: l.Text(i18n.SettingsLanguageJa)},
+		}}, string(prefs.saved.Language), func(id string) {
+			after := prefs.saved
+			after.Language = settings.Language(id)
+			prefs.save(prefs.saved, after, nil)
+		})
+	return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(60))}
+}
+
 func (p *onboardingPage) layoutInitialMembers(gtx layout.Context, view ui.View, prefs *preferenceState, origin image.Point) layout.Dimensions {
+	view.Origin = origin
+	return layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutLanguage(gtx, view, prefs) }),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return p.layoutMembers(gtx, view) }))
+}
+
+func (p *onboardingPage) layoutMembers(gtx layout.Context, view ui.View) layout.Dimensions {
 	l := view.Language
 	added := false
 	var remove *onboardingMember
 	dims := layout.Flex{Axis: layout.Vertical, Gap: gtx.Dp(8)}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			p.languagePicker.Layout(gtx, view, ui.PickerField{Label: i18n.SettingsLanguage, Origin: origin, Disabled: !gtx.Enabled() || prefs.busy},
-				ui.SelectOptions{Items: []ui.Choice{
-					{ID: string(settings.LanguageSystem), Label: l.Text(i18n.SettingsLanguageSystem)},
-					{ID: string(i18n.English), Label: l.Text(i18n.SettingsLanguageEn)},
-					{ID: string(i18n.SimplifiedChinese), Label: l.Text(i18n.SettingsLanguageZhCN)},
-					{ID: string(i18n.TraditionalChinese), Label: l.Text(i18n.SettingsLanguageZhTW)},
-					{ID: string(i18n.Japanese), Label: l.Text(i18n.SettingsLanguageJa)},
-				}}, string(prefs.saved.Language), func(id string) {
-					after := prefs.saved
-					after.Language = settings.Language(id)
-					prefs.save(prefs.saved, after, nil)
-				})
-			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(60))}
-		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle, Gap: gtx.Dp(5)}.Layout(gtx,
 				layout.Flexed(1, view.Message(l.Text(i18n.OnboardingMembers), view.Colors.Ink)),

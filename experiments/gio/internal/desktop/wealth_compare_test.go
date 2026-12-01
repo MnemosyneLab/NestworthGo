@@ -3,6 +3,8 @@ package desktop
 import (
 	"context"
 	"errors"
+	"fmt"
+	"github.com/waltwang/nestworth-go/experiments/gio/internal/i18n"
 	"image"
 	"sync"
 	"sync/atomic"
@@ -114,14 +116,15 @@ func TestWealthComparisonKeepsResultsWithTheirDates(t *testing.T) {
 	}
 	settle()
 	assertPageLabel(t, &h.router, "US$38,416.02")
-	assertPageLabel(t, &h.router, "Valued assets · USD")
+	scope := fmt.Sprintf(i18n.English.Text(i18n.WealthAllocationScope), "USD")
+	assertPageLabel(t, &h.router, scope)
 	h.click("Compare dates", false)
 	await(latestStarted, "start the default A/B read from a mode click")
 	if tab := findPageLabel(&h.router, "Changes overview"); tab == nil || !tab.Desc.Selected {
 		t.Fatal("mode switch did not select Changes overview")
 	}
 	assertPageLabel(t, &h.router, "Loading account capture…")
-	without("US$38,416.02", "Valued assets · USD")
+	without("US$38,416.02", scope)
 
 	h.click("B comparison", true)
 	h.press(key.NameLeftArrow)

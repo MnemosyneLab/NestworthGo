@@ -42,7 +42,11 @@ func (p *historyPage) layoutDetailSheet(gtx layout.Context, view ui.View) {
 			return
 		}
 	}
-	d.sheet.layoutPanel(gtx, view, view.Language.Text(i18n.HistoryDetailTitle), func(gtx layout.Context, view ui.View) layout.Dimensions {
+	title := i18n.HistoryDetailTitle
+	if d.amendment != nil && d.amendment.action == history.CorrectActivity {
+		title = i18n.LedgerFixChange
+	}
+	d.sheet.layoutPanel(gtx, view, view.Language.Text(title), func(gtx layout.Context, view ui.View) layout.Dimensions {
 		return p.layoutDetail(gtx, view)
 	}, nil, canClose)
 	d.overlay.Layout(gtx, view)
@@ -148,18 +152,21 @@ func (p *historyPage) layoutDetail(gtx layout.Context, view ui.View) layout.Dime
 		}
 		if known.Amendable {
 			correct := historyCorrectionLabel(known)
-			action := func(button *widget.Clickable, label i18n.MessageID) layout.FlexChild {
+			action := func(button *widget.Clickable, label, display i18n.MessageID) layout.FlexChild {
 				return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if d.amendmentFocus == button {
 						gtx.Execute(key.FocusCmd{Tag: button})
 						d.amendmentFocus = nil
 					}
+					if d.contextual {
+						return view.ButtonOf(button, ui.ButtonSpec{Variant: ui.ButtonOutline, Title: l.Text(display), Name: l.Text(label), ShortName: l.Text(label)})(gtx)
+					}
 					return view.Button(button, l.Text(label))(gtx)
 				})
 			}
-			buttons := []layout.FlexChild{action(&d.correct, correct)}
+			buttons := []layout.FlexChild{action(&d.correct, correct, i18n.LedgerFix)}
 			if known.Reversible {
-				buttons = append(buttons, action(&d.reverse, i18n.HistoryReverseAction))
+				buttons = append(buttons, action(&d.reverse, i18n.HistoryReverseAction, i18n.LedgerUndo))
 			}
 			children = append(children, ui.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Gap: gtx.Dp(8)}.Layout(gtx, buttons...)
@@ -175,7 +182,13 @@ func (p *historyPage) layoutDetail(gtx layout.Context, view ui.View) layout.Dime
 		if known.Links != (history.AmendmentLinks{}) {
 			children = append(children, ui.Rigid(r.amendmentLinks(view)))
 		}
-		facts := append(r.accountLinks(view, *known), r.instrumentLinks(view, *known)...)
+		var facts []layout.Widget
+		if d.contextual {
+			summary := historyListSentence(view, known.Activity, r.rowNames)
+			facts = append(facts, view.Body(ui.TextLabel, l.Text(i18n.LedgerSummary), view.Colors.SecondaryInk), view.Message(summary, view.Colors.Ink))
+		}
+		facts = append(facts, r.accountLinks(view, *known)...)
+		facts = append(facts, r.instrumentLinks(view, *known)...)
 		facts = append(facts, activityFacts(view, *known, d.contextual)...)
 		children = append(children, ui.Fill(func(gtx layout.Context) layout.Dimensions {
 			return view.List(&d.scroll).Layout(gtx, len(facts), func(gtx layout.Context, i int) layout.Dimensions {

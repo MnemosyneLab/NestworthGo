@@ -19,7 +19,10 @@ import (
 	"github.com/waltwang/nestworth-go/internal/domain"
 )
 
-const wealthCaptureDateWidth = 210
+const (
+	wealthCaptureDateWidth          = 210
+	wealthCaptureInlineRefreshWidth = 470
+)
 
 func (p *wealthHistoryPage) layoutWealthTabs(gtx layout.Context, view ui.View) layout.Dimensions {
 	l := view.Language
@@ -72,6 +75,8 @@ func (p *wealthHistoryPage) layoutWealthTabs(gtx layout.Context, view ui.View) l
 		return view.TabSegment(t.button, l.Text(t.label), t.selected)(gtx)
 	})
 }
+
+const wealthSummaryBeforeLensWidth = 900
 
 func (p *wealthHistoryPage) layoutWealthAccounts(gtx layout.Context, view ui.View, now time.Time) layout.Dimensions {
 	p.updateAccounts()
@@ -132,7 +137,15 @@ func (p *wealthHistoryPage) layoutWealthAccounts(gtx layout.Context, view ui.Vie
 	})
 	offset := controls.Size.Y + gtx.Dp(ui.Space12)
 	body := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-		rows := []ui.ColumnChild{ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutWealthTabs(gtx, view) })}
+		var rows []ui.ColumnChild
+		// Wails places the concise single-date summary before its lenses.
+		// Keep tabs within reach before the potentially tall comparison
+		// summary, and on narrower windows where controls already wrap.
+		lens := ui.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutWealthTabs(gtx, view) })
+		summaryFirst := width >= gtx.Dp(wealthSummaryBeforeLensWidth) && a.draft.mode == wealthSingleDay
+		if !summaryFirst {
+			rows = append(rows, lens)
+		}
 		result := a.visibleCapture()
 		if !p.validAccountDates(a.draft, now) {
 			result = nil
@@ -152,6 +165,9 @@ func (p *wealthHistoryPage) layoutWealthAccounts(gtx layout.Context, view ui.Vie
 			if result.Reconciliation != nil {
 				rows = append(rows, ui.Rigid(p.reconciliationSummary(view, result)))
 			}
+		}
+		if summaryFirst {
+			rows = append(rows, lens)
 		}
 		if result != nil {
 			switch p.lens {
@@ -193,6 +209,23 @@ func (p *wealthHistoryPage) layoutWealthCaptureControls(gtx layout.Context, view
 		view.Focus.Watch(gtx, &a.modes[index])
 		return view.TabSegment(&a.modes[index], l.Text(labels[index]), a.draft.mode == wealthAccountMode(index))(gtx)
 	})
+	label := i18n.WealthAccountCapture
+	if p.lens == wealthAllocationLens {
+		label = i18n.WealthAllocationCapture
+	}
+	switch {
+	case a.request != nil:
+		label = i18n.WealthAccountLoading
+	case a.err != nil:
+		label = i18n.HistoryRetry
+	case a.visibleCapture() != nil:
+		label = i18n.WealthRefreshDate
+		if a.draft.mode != wealthSingleDay {
+			label = i18n.WealthRefreshComparison
+		}
+	}
+	reload := returnMonthButton(view, &a.reload, label, nil, p.validAccountDates(a.draft, now) && a.request == nil)
+	inlineReload := a.draft.mode == wealthSingleDay && width >= gtx.Dp(wealthCaptureInlineRefreshWidth)
 	offset := modes.Size.Y + gap
 	dates := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
 		options := ui.DateOptions{Today: last, Min: p.origin.first, Max: last, Format: view.DateFormat, WeekStart: time.Monday}
@@ -225,6 +258,36 @@ func (p *wealthHistoryPage) layoutWealthCaptureControls(gtx layout.Context, view
 					}))
 			})
 		}
+		if a.draft.mode == wealthSingleDay {
+			arrows := p.wealthCaptureShortcutWidgets(view, now)
+			// Date arrows stay beside their date in both wide and narrow layouts;
+			// the refresh action shares the row only when there's enough space.
+			const arrowWidth = 32
+			dateWidth := min(gtx.Dp(wealthCaptureDateWidth), max(gtx.Dp(100), width-gtx.Dp(2*arrowWidth+16)))
+			dateRow := func(g layout.Context) layout.Dimensions {
+				leftWidth := g.Dp(arrowWidth)
+				return layout.Flex{Alignment: layout.End, Gap: g.Dp(ui.Space4)}.Layout(g,
+					layout.Rigid(func(g layout.Context) layout.Dimensions {
+						g.Constraints.Min.X, g.Constraints.Max.X = leftWidth, leftWidth
+						return arrows[0](g)
+					}),
+					layout.Rigid(func(g layout.Context) layout.Dimensions {
+						g.Constraints.Min.X, g.Constraints.Max.X = dateWidth, dateWidth
+						v := view
+						v.Origin.X += leftWidth + g.Dp(ui.Space4)
+						return fields[0](g, v)
+					}),
+					layout.Rigid(func(g layout.Context) layout.Dimensions {
+						g.Constraints.Min.X, g.Constraints.Max.X = leftWidth, leftWidth
+						return arrows[1](g)
+					}))
+			}
+			if inlineReload {
+				return layout.Flex{Alignment: layout.End, Gap: gtx.Dp(ui.Space8)}.Layout(gtx, layout.Rigid(dateRow),
+					layout.Flexed(1, func(g layout.Context) layout.Dimensions { return layout.E.Layout(g, reload) }))
+			}
+			return dateRow(gtx)
+		}
 		const dateGap = ui.Space8
 		dateWidth := len(fields)*gtx.Dp(wealthCaptureDateWidth) + (len(fields)-1)*gtx.Dp(dateGap)
 		return ui.Place(gtx, view, image.Point{}, min(width, dateWidth), func(gtx layout.Context, view ui.View) layout.Dimensions {
@@ -234,26 +297,13 @@ func (p *wealthHistoryPage) layoutWealthCaptureControls(gtx layout.Context, view
 	})
 	offset += dates.Size.Y + gap
 	shortcuts := ui.Place(gtx, view, image.Pt(0, offset), width, func(gtx layout.Context, view ui.View) layout.Dimensions {
-		label := i18n.WealthAccountCapture
-		if p.lens == wealthAllocationLens {
-			label = i18n.WealthAllocationCapture
-		}
-		switch {
-		case a.request != nil:
-			label = i18n.WealthAccountLoading
-		case a.err != nil:
-			label = i18n.HistoryRetry
-		case a.visibleCapture() != nil:
-			label = i18n.WealthRefreshDate
-			if a.draft.mode != wealthSingleDay {
-				label = i18n.WealthRefreshComparison
-			}
-		}
 		var actions []layout.Widget
 		if a.draft.mode == wealthCompareDate {
 			actions = append(actions, returnMonthButton(view, &a.swap, i18n.WealthAccountSwap, nil, a.draft.from != a.draft.to))
 		}
-		actions = append(actions, returnMonthButton(view, &a.reload, label, nil, p.validAccountDates(a.draft, now) && a.request == nil))
+		if !inlineReload {
+			actions = append(actions, reload)
+		}
 		return p.layoutWealthCaptureShortcuts(gtx, view, now, actions...)
 	})
 	offset += shortcuts.Size.Y + gap

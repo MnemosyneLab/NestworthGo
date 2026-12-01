@@ -147,6 +147,7 @@ func TestLedgerPostRefreshesThreeViewsAndPreservesFilteredHistory(t *testing.T) 
 	if draft.account != bank || draft.sources == nil || len(draft.sources.Accounts) != 2 {
 		t.Fatal("the unique ordinary cash default was lost or the expanded liability choice was excluded")
 	}
+	chooseLedgerContribution(h, settle)
 	setBankField(h, "Contribution amount", &draft.amount, "25")
 	click("Preview contribution")
 	label("Resulting balance · 120 USD")

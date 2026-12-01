@@ -40,47 +40,59 @@ func (p *accountsPage) investmentRuntime() investmentRuntime {
 }
 
 type accountInvestmentDraft struct {
-	kind                                 domain.ActivityKind
-	createInstrument                     widget.Clickable
-	inlineCatalog                        *portfolioCatalogDraft
-	inlinePending                        <-chan historyResult[domain.Instrument]
-	pendingInstrument                    domain.InstrumentID
-	focusCreate                          bool
-	link                                 func() *domain.ReconciliationLink
-	lockedHolding                        domain.Holding
-	originAction                         *widget.Clickable
-	dividendCurrency                     domain.CurrencyCode
-	selectDividendCurrency               ui.Select
-	custody                              *custodyTransferDraft
-	adjustment                           *quantityAdjustmentDraft
-	existing                             bool
-	account                              domain.Account
-	instrument                           domain.InstrumentID
-	currency                             domain.CurrencyCode
-	quantity, gross, fee, unitCost, note ui.TextField
-	day, time                            string
-	defaultTime                          time.Time
-	selectInstrument                     ui.Select
-	selectAccount                        ui.Select
-	accounts                             []domain.Account
-	pickAccount, focusAccount            bool
-	ledgerEntry, accountsLoaded          bool
-	ledgerCaptured                       time.Time
-	accountsLoading                      <-chan historyResult[history.PositionSources]
-	contextualSheet                      bool
-	datePicker                           ui.DatePicker
-	timePicker                           ui.TimePicker
-	cancel, retry, preview, edit         widget.Clickable
-	confirm, retryConfirm                widget.Clickable
-	useNow                               widget.Clickable
-	sourceProblem, problem               i18n.MessageID
-	quote                                tradeQuoteState
-	sources                              *history.InvestmentSources
-	loading                              <-chan historyResult[history.InvestmentSources]
-	previewing                           <-chan historyResult[history.ReviewedInvestment]
-	review                               *history.ReviewedInvestment
-	posting                              <-chan historyResult[domain.ChangePreview]
-	uncertain, focusReview, focusInput   bool
+	kind, pendingSide                      domain.ActivityKind
+	createInstrument                       widget.Clickable
+	inlineCatalog                          *portfolioCatalogDraft
+	inlinePending                          <-chan historyResult[domain.Instrument]
+	pendingInstrument                      domain.InstrumentID
+	focusCreate                            bool
+	link                                   func() *domain.ReconciliationLink
+	lockedHolding                          domain.Holding
+	originAction                           *widget.Clickable
+	dividendCurrency                       domain.CurrencyCode
+	selectDividendCurrency                 ui.Select
+	custody                                *custodyTransferDraft
+	adjustment                             *quantityAdjustmentDraft
+	existing                               bool
+	account                                domain.Account
+	instrument                             domain.InstrumentID
+	currency                               domain.CurrencyCode
+	quantity, gross, fee, unitCost, note   ui.TextField
+	day, time                              string
+	defaultTime                            time.Time
+	selectInstrument                       ui.Select
+	selectAccount, selectSide              ui.Select
+	selectLedgerHolding                    ui.Select
+	grossCurrencyPicker, feeCurrencyPicker ui.Select
+	ledgerPositions                        *history.PositionSources
+	ledgerDividendHolding                  domain.HoldingID
+	accounts                               []domain.Account
+	pickAccount, focusAccount              bool
+	ledgerEntry, accountsLoaded            bool
+	ledgerCaptured                         time.Time
+	accountsLoading                        <-chan historyResult[history.PositionSources]
+	contextualSheet                        bool
+	datePicker                             ui.DatePicker
+	timePicker                             ui.TimePicker
+	cancel, retry, preview, edit           widget.Clickable
+	confirm, retryConfirm                  widget.Clickable
+	useNow                                 widget.Clickable
+	sourceProblem, problem                 i18n.MessageID
+	quote                                  tradeQuoteState
+	sources                                *history.InvestmentSources
+	loading                                <-chan historyResult[history.InvestmentSources]
+	previewing                             <-chan historyResult[history.ReviewedInvestment]
+	review                                 *history.ReviewedInvestment
+	posting                                <-chan historyResult[domain.ChangePreview]
+	uncertain, focusReview, focusInput     bool
+}
+
+// generalRecordForm identifies drafts opened by the global Ledger record
+// sheet. Custody and quantity adjustment retain their own position-source
+// loaders; only their presentation shares the standalone form.
+func (d *accountInvestmentDraft) generalRecordForm() bool {
+	return d.ledgerEntry || d.custody != nil && d.custody.scope.account.ID == "" ||
+		d.adjustment != nil && d.adjustment.scope.account.ID == ""
 }
 
 func (p *accountsPage) canFirstBuy() bool {
@@ -273,8 +285,21 @@ func (d *accountInvestmentDraft) chooseInstrument(id domain.InstrumentID) {
 	d.currency = currency
 }
 
+func (d *accountInvestmentDraft) investmentClock() (domain.HistoryOrigin, *time.Location) {
+	if d.sources != nil {
+		return d.sources.Origin, d.sources.Location
+	}
+	if d.ledgerPositions != nil {
+		return d.ledgerPositions.Origin, d.ledgerPositions.Location
+	}
+	return domain.HistoryOrigin{}, nil
+}
 func (d *accountInvestmentDraft) captureTime(now time.Time) {
-	now = now.In(d.sources.Location)
+	_, zone := d.investmentClock()
+	if zone == nil {
+		return
+	}
+	now = now.In(zone)
 	d.day, d.time = now.Format(time.DateOnly), now.Format("15:04")
 	if d.kind != domain.ActivityCashDividend || d.link != nil || d.ledgerEntry {
 		d.time, d.defaultTime = now.Format(time.TimeOnly), now
@@ -391,6 +416,10 @@ func (f *accountInvestment) poll(run investmentRuntime) {
 		if result.err != nil {
 			d.sourceProblem = tradeProblem(result.err, labels, i18n.BuySourcesFailed)
 		} else {
+			if d.ledgerEntry && d.kind == domain.ActivityCashDividend && d.ledgerDividendHolding != "" {
+				op := &result.value
+				op.Instruments = slices.DeleteFunc(op.Instruments, func(i domain.Instrument) bool { return op.Holdings[i.ID].ID != d.ledgerDividendHolding })
+			}
 			if locked := d.lockedHolding; locked.ID != "" {
 				op := &result.value
 				op.Instruments = slices.DeleteFunc(op.Instruments, func(i domain.Instrument) bool {
