@@ -119,6 +119,11 @@ func (p *historyPage) layoutRecord(gtx layout.Context, view ui.View) {
 	// makes the review and its explicit confirmation reachable even when the
 	// draft is taller than the viewport, without hiding the preceding fields.
 	reviewing := cash.draft != nil && cash.draft.review != nil
+	if reviewing && canClose && !cash.draft.uncertain && r.overlay.Trigger == nil {
+		// All original draft controls are now frozen. Keep both Tab
+		// boundaries inside the live review: Close through Confirm.
+		catalogSheetWrapFocus(gtx, &r.sheet.close, &cash.draft.post)
+	}
 	r.sheet.list.ScrollToEnd = false
 	if reviewing && r.reviewedCash != cash.draft {
 		r.reviewedCash = cash.draft

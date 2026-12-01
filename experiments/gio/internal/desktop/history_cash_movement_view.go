@@ -769,10 +769,6 @@ func (p *historyCashMovements) layoutReview(gtx layout.Context, view ui.View) la
 	}
 	children := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if d.focusReview && gtx.Enabled() {
-				gtx.Execute(key.FocusCmd{Tag: &d.post})
-				d.focusReview = false
-			}
 			return view.Label(gtx, l.Text(labels.review), 19, font.Medium, view.Colors.Ink)
 		}),
 		layout.Rigid(view.Message(stamp, view.Colors.SecondaryInk)),
@@ -854,13 +850,21 @@ func (p *historyCashMovements) layoutReview(gtx layout.Context, view ui.View) la
 		children = append(children, layout.Rigid(view.Message(l.Text(i18n.SettingsPending), view.Colors.SecondaryInk)))
 	} else {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			focusPost := func(g layout.Context) {
+				if d.focusReview && g.Enabled() {
+					g.Execute(key.FocusCmd{Tag: &d.post})
+					d.focusReview = false
+				}
+			}
 			if d.uncertain {
+				focusPost(gtx)
 				return view.PrimaryButton(&d.post, l.Text(i18n.ContributionRetryPost))(gtx)
 			}
 			return layout.Flex{Gap: gtx.Dp(8)}.Layout(gtx,
 				layout.Rigid(view.Button(&d.cancel, l.Text(i18n.InstitutionsCancel))),
 				layout.Rigid(view.Button(&d.edit, l.Text(i18n.AccountCreateBackToDetails))),
 				layout.Rigid(func(g layout.Context) layout.Dimensions {
+					focusPost(g)
 					if d.ledgerEntry {
 						return view.ButtonOf(&d.post, ui.ButtonSpec{Variant: ui.ButtonPrimary, Title: l.Text(i18n.LedgerConfirm), Name: l.Text(labels.confirm)})(g)
 					}

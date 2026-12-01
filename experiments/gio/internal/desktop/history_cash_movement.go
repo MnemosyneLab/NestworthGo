@@ -459,7 +459,10 @@ func (p *historyCashMovements) update() *domain.Activity {
 				p.loadSources()
 			}
 		} else {
-			d.review, d.focusReview = &result.value, p.linked != nil
+			// The editable Preview button disappears when the global sheet
+			// freezes its draft. Focus the explicit Confirm when it mounts,
+			// matching the Wails record form and the linked review.
+			d.review, d.focusReview = &result.value, d.ledgerEntry || p.linked != nil
 		}
 	default:
 	}
@@ -495,7 +498,7 @@ func (p *historyCashMovements) update() *domain.Activity {
 		} else {
 			// A transport or storage failure may follow the commit. Keep the
 			// exact request frozen until the idempotent retry resolves it.
-			d.uncertain, d.focusReview = true, p.linked != nil
+			d.uncertain, d.focusReview = true, d.ledgerEntry || p.linked != nil
 		}
 	default:
 	}
