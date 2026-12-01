@@ -36,30 +36,44 @@ func TestHistoryLedgerWatcherChecksWithoutDrawingAndStopsOffRoute(t *testing.T) 
 		}
 
 		version.Store(2)
-		time.Sleep(3 * ledgerPollInterval)
+		time.Sleep(ledgerPollInterval)
 		synctest.Wait()
 		if wakes.Load() != 1 {
-			t.Fatalf("a changed version should request one frame even before acknowledgement, got %d", wakes.Load())
+			t.Fatalf("a changed version should request a frame, got %d", wakes.Load())
+		}
+		// Simulate Gio coalescing the request with a frame that had already
+		// sampled the old version. Only frame acknowledgement ends retries.
+		time.Sleep(ledgerPollInterval)
+		synctest.Wait()
+		if wakes.Load() != 2 {
+			t.Fatalf("a lost redraw should be retried, got %d requests", wakes.Load())
+		}
+		w.update(historyLedgerFrame{active: true, version: "changed"})
+		synctest.Wait()
+		time.Sleep(ledgerPollInterval)
+		synctest.Wait()
+		if wakes.Load() != 2 {
+			t.Fatal("watcher requested a frame after the new version was acknowledged")
 		}
 		w.update(historyLedgerFrame{})
 		synctest.Wait()
 		before := samples.Load()
 		time.Sleep(3 * ledgerPollInterval)
 		synctest.Wait()
-		if samples.Load() != before || wakes.Load() != 1 {
+		if samples.Load() != before || wakes.Load() != 2 {
 			t.Fatal("watcher still sampled or requested a frame after leaving Ledger activity")
 		}
 
 		w.update(historyLedgerFrame{active: true, version: "changed"})
 		synctest.Wait()
-		if samples.Load() == before || wakes.Load() != 1 {
+		if samples.Load() == before || wakes.Load() != 2 {
 			t.Fatal("returning to Ledger activity did not restart quiet checks")
 		}
 		cancel()
 		<-w.done
 		before = samples.Load()
 		time.Sleep(3 * ledgerPollInterval)
-		if samples.Load() != before || wakes.Load() != 1 {
+		if samples.Load() != before || wakes.Load() != 2 {
 			t.Fatal("watcher sampled or requested a frame after shutdown")
 		}
 	})
@@ -127,12 +141,17 @@ func TestLedgerActivityWaitsForRealVersionChangeAndReadsBackUnconfirmedWrite(t *
 	ctx, cancel := context.WithCancel(t.Context())
 	clock := func() time.Time { return accountTestClock }
 	ledger := newLedgerHistory(ctx, service, clock, func() {})
-	wake := make(chan struct{}, 4)
+	wake := make(chan struct{}, 1)
 	h := newShellHarnessWithPages(t, ledgerPages{history: ledger, version: service.MobileDataVersion})
 	h.shell.prefs.saved.Language = settings.LanguageEnglish
 	h.shell.trail = newNavigationTrail(historyRoute)
 	h.now = clock()
-	w := startHistoryLedgerWatcher(ctx, service.MobileDataVersion, clock, func() { wake <- struct{}{} })
+	w := startHistoryLedgerWatcher(ctx, service.MobileDataVersion, clock, func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
 	h.shell.historyLedgerWatch = w
 	t.Cleanup(func() { cancel(); <-w.done; ledger.model.Wait(); ledger.reads.workers.Wait() })
 

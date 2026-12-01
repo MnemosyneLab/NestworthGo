@@ -38,9 +38,8 @@ type historyLedgerWatcher struct {
 	changed    chan struct{}
 	done       chan struct{}
 
-	mu      sync.Mutex
-	frame   historyLedgerFrame
-	sampled historyLedgerFrame
+	mu    sync.Mutex
+	frame historyLedgerFrame
 }
 
 func startHistoryLedgerWatcher(ctx context.Context, version func() string, clock func() time.Time, invalidate func()) *historyLedgerWatcher {
@@ -57,9 +56,6 @@ func (w *historyLedgerWatcher) update(frame historyLedgerFrame) {
 	defer w.mu.Unlock()
 	if w.frame == frame {
 		return
-	}
-	if !frame.active || w.frame.location != frame.location {
-		w.sampled = historyLedgerFrame{}
 	}
 	w.frame = frame
 	select {
@@ -100,11 +96,11 @@ func (w *historyLedgerWatcher) check() time.Duration {
 
 	now := w.clock()
 	version, day := w.version(), civilDayAt(now, f.location)
-	if version != f.version && version != w.sampled.version ||
-		day != f.day && day != w.sampled.day {
+	if version != f.version || day != f.day {
+		// Gio can coalesce an invalidation into a frame already in flight.
+		// Retry at the next check until a frame has observed the change.
 		w.invalidate()
 	}
-	w.sampled.version, w.sampled.day = version, day
 	// Check the wall date on every sample so a resume or wall-clock change
 	// is noticed even when the timer itself uses a clock that paused in sleep.
 	if f.location != nil {
