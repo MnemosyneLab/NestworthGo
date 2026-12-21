@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -221,7 +222,7 @@ func TestDurableHistoryIdempotencyAndPublicPrivacy(t *testing.T) {
 }
 func TestCancelTimeoutFailureAndTaintNeverAdvanceHistory(t *testing.T) {
 	for _, mode := range []string{"cancel", "timeout", "failure", "text_key", "history_key", "oversize", "panic"} {
-		t.Run(mode, func(t *testing.T) {
+		check := func(t *testing.T) {
 			started := make(chan struct{})
 			var calls atomic.Int32
 			f := factory(func(ctx context.Context, h []byte, p string) (ai.Completion, error) {
@@ -255,13 +256,20 @@ func TestCancelTimeoutFailureAndTaintNeverAdvanceHistory(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			<-started
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				t.Fatal("provider did not start")
+			}
 			if mode == "cancel" {
 				if e := r.Cancel(t.Context(), q.Epoch, q.ConversationID, run.ID); e != nil {
 					t.Fatal(e)
 				}
 			}
 			got := waitRun(t, r, q)
+			if mode == "timeout" && (got.State != "failed" || got.Code != "timeout") {
+				t.Fatalf("expected deadline failure: %+v", got)
+			}
 			if got.State == "succeeded" || got.Text != "" || strings.Contains(got.Code, canary) {
 				t.Fatalf("unsafe completion: %+v", got)
 			}
@@ -272,6 +280,15 @@ func TestCancelTimeoutFailureAndTaintNeverAdvanceHistory(t *testing.T) {
 			if _, e := r.Start(t.Context(), q); e != nil || calls.Load() != 1 {
 				t.Fatal("failed/cancelled request replayed")
 			}
+		}
+		t.Run(mode, func(t *testing.T) {
+			if mode == "timeout" {
+				// Virtual time cannot advance past the deadline while the worker
+				// is runnable, even if the host delays dispatch.
+				synctest.Test(t, check)
+				return
+			}
+			check(t)
 		})
 	}
 }
