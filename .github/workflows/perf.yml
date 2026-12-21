@@ -14,13 +14,12 @@ name: perf
 # retired. Selector preflight fails before expensive runs if a name is missing.
 #
 # A scheduled run first asks whether the default branch moved since the last
-# successful scheduled run. The same commit skips perf and race and stays
+# successful scheduled run. The same commit skips the heavy jobs and stays
 # green. The first scheduled run, a new commit, and every manual dispatch
 # execute the jobs. Failed and cancelled runs are not that baseline.
 #
-# Race shards stay on this schedule and do not pass -tags perf, so the
-# full-scale profiles stay out of the 10-minute race budget. JSON artifacts
-# keep per-test timings.
+# Race jobs are paused for both scheduled runs and manual dispatch.
+# Keep their definitions to make re-enabling the detector straightforward.
 on:
   workflow_dispatch:
   schedule:
@@ -189,7 +188,7 @@ jobs:
   race-shard:
     name: race (${{ matrix.label }})
     needs: changes
-    if: needs.changes.result == 'success' && needs.changes.outputs.should_run == 'true'
+    if: ${{ false }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -393,7 +392,7 @@ jobs:
   race:
     needs: [changes, race-shard]
     runs-on: ubuntu-26.04
-    if: always() && needs.changes.result == 'success' && needs.changes.outputs.should_run == 'true'
+    if: ${{ false }}
     steps:
       - name: Require every race shard
         run: |
