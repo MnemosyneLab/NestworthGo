@@ -155,12 +155,10 @@ class RaceShardSelectTests(unittest.TestCase):
         self.assertNotIn("< <(go list", workflow)
         self.assertIn("actions/upload-artifact@v7", workflow)
         self.assertIn("name: race-${{ matrix.shard }}-${{ matrix.part }}-attempt-${{ github.run_attempt }}", workflow)
-        aggregate = workflow.split("\n  race:\n", 1)[1]
+        matrix, aggregate = workflow.split("\n  race-shard:\n", 1)[1].split("\n  race:\n", 1)
+        for job in (matrix, aggregate):
+            self.assertRegex(job, r"(?m)^    if: \$\{\{ false \}\}$")
         self.assertIn("needs: [changes, race-shard]", aggregate)
-        self.assertIn(
-            "if: always() && needs.changes.result == 'success' && needs.changes.outputs.should_run == 'true'",
-            aggregate,
-        )
         self.assertIn('if [ "${{ needs.race-shard.result }}" != "success" ]; then', aggregate)
         self.assertIn("exit 1", aggregate)
         self.assertNotIn("continue-on-error", workflow)

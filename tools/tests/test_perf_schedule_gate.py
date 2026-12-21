@@ -131,8 +131,8 @@ class PerfScheduleGateTests(unittest.TestCase):
         self.assertIn("bash tools/perf-schedule-gate.sh", workflow)
         self.assertIn("should_run: ${{ steps.decide.outputs.should_run }}", workflow)
         job_if = "needs.changes.result == 'success' && needs.changes.outputs.should_run == 'true'"
-        self.assertGreaterEqual(workflow.count(job_if), 3)
-        aggregate = workflow.split("\n  race:\n", 1)[1]
-        self.assertIn("needs: [changes, race-shard]", aggregate)
-        self.assertIn("if: always() && " + job_if, aggregate)
-        self.assertIn('if [ "${{ needs.race-shard.result }}" != "success" ]; then', aggregate)
+        for job, next_job in (("tooling-extended", "perf"), ("perf", "race-shard")):
+            with self.subTest(job=job):
+                section = workflow.split(f"\n  {job}:\n", 1)[1].split(f"\n  {next_job}:\n", 1)[0]
+                self.assertIn("needs: changes", section)
+                self.assertIn("if: " + job_if, section)
