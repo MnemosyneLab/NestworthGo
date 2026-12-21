@@ -12,7 +12,7 @@ import (
 )
 
 func TestSourceTrackingProviderRefreshEvidence(t *testing.T) {
-	db, service, fake, account, _ := newRefreshFixture(t)
+	db, service, fake, account, qqq := newRefreshFixture(t)
 	now := time.Date(2026, 8, 23, 12, 0, 0, 0, time.UTC)
 	service.setClock(func() time.Time { return now })
 	price, err := domain.ParseUnitPrice("100.0001")
@@ -32,6 +32,22 @@ func TestSourceTrackingProviderRefreshEvidence(t *testing.T) {
 			quote LatestInstrumentQuote
 			err   error
 		}{quote: LatestInstrumentQuote{Price: price, Currency: "CNY", SourceKey: "fake", QuotedAt: now}}
+	}
+	// Staging records quantities only. Seed opening costs without preloading
+	// quotes so the first refresh must still fetch every instrument.
+	snapshot, err := service.repository.ReadPortfolioSnapshot(t.Context(), domain.AccountFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	costs := make(map[domain.HoldingID]string, len(snapshot.Holdings))
+	for _, holding := range snapshot.Holdings {
+		costs[holding.ID] = "90"
+		if holding.InstrumentID == qqq.ID {
+			costs[holding.ID] = "600"
+		}
+	}
+	if _, err := service.CaptureSyntheticOriginWithCosts(t.Context(), "UTC", costs); err != nil {
+		t.Fatal(err)
 	}
 	for repeat := 0; repeat < 2; repeat++ {
 		if err = db.CheckpointWAL(t.Context()); err != nil {
